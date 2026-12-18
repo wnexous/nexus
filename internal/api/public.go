@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"nexus/internal/agent"
 	"nexus/internal/caller"
 	"nexus/internal/db"
 	"nexus/internal/files"
@@ -105,7 +106,10 @@ func (s *Server) whoCalls(r *http.Request) string {
 // is only shown: a page in it can't act as Nexus, and what a browser would
 // run is downloaded instead.
 func (s *Server) publicFile(w http.ResponseWriter, r *http.Request) {
-	gone := func() { http.Error(w, "Este link não existe mais.", http.StatusNotFound) }
+	refuse := func(why agent.Words, status int) { http.Error(w, why.In(agent.Language(r.Context(), s.q)), status) }
+	gone := func() {
+		refuse(agent.Words{EN: "This link no longer exists.", PT: "Este link não existe mais."}, http.StatusNotFound)
+	}
 	p, err := s.q.PublicByToken(r.Context(), r.PathValue("token"))
 	if err != nil || s.files.Store == nil {
 		gone()
@@ -116,7 +120,7 @@ func (s *Server) publicFile(w http.ResponseWriter, r *http.Request) {
 		gone()
 		return
 	} else if err != nil {
-		http.Error(w, "Não deu pra abrir o arquivo agora.", http.StatusInternalServerError)
+		refuse(agent.Words{EN: "The file can't be opened right now.", PT: "Não deu pra abrir o arquivo agora."}, http.StatusInternalServerError)
 		return
 	}
 	media, _, _ := mime.ParseMediaType(f.Type)

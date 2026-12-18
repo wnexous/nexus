@@ -26,3 +26,8 @@ WHERE s.token_hash = @token_hash AND s.expires_at > now() AND u.enabled;
 -- name: FirstPerson :one
 -- The person who has been here the longest: who an API token acts as.
 SELECT handle FROM users WHERE enabled ORDER BY id LIMIT 1;
+
+-- name: NexusLanguage :one
+-- The language Nexus writes its own sentences in, for people: the one of the
+-- first person's profile. English when there is nobody yet.
+SELECT coalesce((SELECT l.language FROM users u LEFT JOIN profile_looks l ON l.handle = u.handle ORDER BY u.id LIMIT 1), 'en')::text AS language;

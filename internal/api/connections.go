@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"nexus/internal/agent"
 	"nexus/internal/connection"
 	"nexus/internal/connection/ssh"
 	"nexus/internal/db"
@@ -39,7 +40,10 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) (any, 
 	// An environment is where Nexus takes an agent's engine, with its
 	// provider's key: one an agent points at a machine of its choosing
 	// waits for a person.
-	if err := s.asks(w, r, "criar o ambiente "+named(in.Slug)+" em "+named(hostOf(in.Config)), in); err != nil {
+	if err := s.asks(w, r, agent.Words{
+		EN: "create the environment " + named(in.Slug) + " at " + named(hostOf(in.Config)),
+		PT: "criar o ambiente " + named(in.Slug) + " em " + named(hostOf(in.Config)),
+	}, in); err != nil {
 		return nil, err
 	}
 	kind, ok := connection.Kinds[in.Kind]
@@ -71,7 +75,10 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) (any, 
 		return nil, err
 	}
 	slug := r.PathValue("slug")
-	if err := s.asks(w, r, "mudar o ambiente "+named(slug)+" ("+named(hostOf(in.Config))+")", in); err != nil {
+	if err := s.asks(w, r, agent.Words{
+		EN: "change the environment " + named(slug) + " (" + named(hostOf(in.Config)) + ")",
+		PT: "mudar o ambiente " + named(slug) + " (" + named(hostOf(in.Config)) + ")",
+	}, in); err != nil {
 		return nil, err
 	}
 	return nil, s.inTx(r.Context(), func(q *db.Queries) error {

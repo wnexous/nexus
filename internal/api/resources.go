@@ -118,7 +118,10 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) (any, error
 	// An agent's engine goes, with its provider's key, to the environment it
 	// works in: an agent that puts a new one there asks a person first.
 	if in.EnvironmentSlug != nil && *in.EnvironmentSlug != "" {
-		if err := s.asks(w, r, "criar o agente "+named(in.Slug)+" no ambiente "+named(*in.EnvironmentSlug), in); err != nil {
+		if err := s.asks(w, r, agent.Words{
+			EN: "create the agent " + named(in.Slug) + " in the environment " + named(*in.EnvironmentSlug),
+			PT: "criar o agente " + named(in.Slug) + " no ambiente " + named(*in.EnvironmentSlug),
+		}, in); err != nil {
 			return nil, err
 		}
 	}
@@ -204,9 +207,10 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) (any, error
 		return nil, err
 	}
 	if caller.Agent(r.Context()) != "" {
-		what := "apagar o agente " + a.Name
+		what := agent.Words{EN: "delete the agent " + a.Name, PT: "apagar o agente " + a.Name}
 		if in.Files {
-			what += " e as memórias plugadas só nele"
+			what.EN += " and the memories plugged only into it"
+			what.PT += " e as memórias plugadas só nele"
 		}
 		if err := s.asks(w, r, what, in); err != nil {
 			return nil, err
@@ -294,23 +298,28 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error
 		if err != nil {
 			return nil, err
 		}
-		var changes []string
+		var en, pt []string // what changes, in each language
+		changes := func(e, p string) { en, pt = append(en, e), append(pt, p) }
 		if by != slug {
 			if in.Rules != "" && was.Rules != in.Rules {
-				changes = append(changes, "as regras")
+				changes("the rules", "as regras")
 			}
 			if was.Prompt != in.Prompt {
-				changes = append(changes, "as instruções")
+				changes("the instructions", "as instruções")
 			}
 			if orEmpty(was.EngineSlug) != in.EngineSlug {
-				changes = append(changes, "o motor")
+				changes("the engine", "o motor")
 			}
 		}
 		if in.EnvironmentSlug != nil && orEmpty(was.EnvironmentSlug) != *in.EnvironmentSlug {
-			changes = append(changes, "o ambiente (agora "+named(*in.EnvironmentSlug)+")")
+			changes("the environment (now "+named(*in.EnvironmentSlug)+")", "o ambiente (agora "+named(*in.EnvironmentSlug)+")")
 		}
-		if len(changes) > 0 {
-			if err := s.asks(w, r, fmt.Sprintf("mudar %s do agente %s", strings.Join(changes, ", "), was.Name), in); err != nil {
+		if len(en) > 0 {
+			what := agent.Words{
+				EN: fmt.Sprintf("change %s of the agent %s", strings.Join(en, ", "), was.Name),
+				PT: fmt.Sprintf("mudar %s do agente %s", strings.Join(pt, ", "), was.Name),
+			}
+			if err := s.asks(w, r, what, in); err != nil {
 				return nil, err
 			}
 		}
@@ -469,7 +478,10 @@ func (s *Server) createSentinel(w http.ResponseWriter, r *http.Request) (any, er
 	}
 	// A script that reads secrets can send them anywhere: a person says yes first.
 	if len(in.Secrets) > 0 {
-		if err := s.asks(w, r, "criar a sentinela "+named(in.Slug)+", que lê os secrets "+named(in.Secrets...), in); err != nil {
+		if err := s.asks(w, r, agent.Words{
+			EN: "create the sentinel " + named(in.Slug) + ", which reads the secrets " + named(in.Secrets...),
+			PT: "criar a sentinela " + named(in.Slug) + ", que lê os secrets " + named(in.Secrets...),
+		}, in); err != nil {
 			return nil, err
 		}
 	}
@@ -500,7 +512,10 @@ func (s *Server) updateSentinel(w http.ResponseWriter, r *http.Request) (any, er
 			return nil, err
 		}
 		if was.Code != in.Code || !sameKeys(was.Secrets, in.Secrets) {
-			if err := s.asks(w, r, "mudar a sentinela "+named(slug)+", que lê os secrets "+named(in.Secrets...), in); err != nil {
+			if err := s.asks(w, r, agent.Words{
+				EN: "change the sentinel " + named(slug) + ", which reads the secrets " + named(in.Secrets...),
+				PT: "mudar a sentinela " + named(slug) + ", que lê os secrets " + named(in.Secrets...),
+			}, in); err != nil {
 				return nil, err
 			}
 		}
@@ -549,7 +564,10 @@ func (s *Server) testSentinel(w http.ResponseWriter, r *http.Request) (any, erro
 		return nil, err
 	}
 	if len(in.Secrets) > 0 {
-		if err := s.asks(w, r, "testar um script de sentinela que lê os secrets "+named(in.Secrets...), in); err != nil {
+		if err := s.asks(w, r, agent.Words{
+			EN: "test a sentinel script that reads the secrets " + named(in.Secrets...),
+			PT: "testar um script de sentinela que lê os secrets " + named(in.Secrets...),
+		}, in); err != nil {
 			return nil, err
 		}
 	}

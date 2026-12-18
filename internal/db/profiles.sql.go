@@ -88,6 +88,19 @@ func (q *Queries) ListProfiles(ctx context.Context) ([]Profile, error) {
 	return items, nil
 }
 
+const nexusLanguage = `-- name: NexusLanguage :one
+SELECT coalesce((SELECT l.language FROM users u LEFT JOIN profile_looks l ON l.handle = u.handle ORDER BY u.id LIMIT 1), 'en')::text AS language
+`
+
+// The language Nexus writes its own sentences in, for people: the one of the
+// first person's profile. English when there is nobody yet.
+func (q *Queries) NexusLanguage(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, nexusLanguage)
+	var language string
+	err := row.Scan(&language)
+	return language, err
+}
+
 const renameAgent = `-- name: RenameAgent :exec
 UPDATE agents SET name = $1 WHERE slug = $2
 `

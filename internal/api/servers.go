@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"nexus/internal/agent"
 	"nexus/internal/db"
 	"nexus/internal/whatsapp"
 )
@@ -82,7 +83,10 @@ func (s *Server) createIntegration(w http.ResponseWriter, r *http.Request) (any,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.asksInside(w, r, in.URL, "criar a integração "+named(in.Slug), in); err != nil {
+	if err := s.asksInside(w, r, in.URL, agent.Words{
+		EN: "create the integration " + named(in.Slug),
+		PT: "criar a integração " + named(in.Slug),
+	}, in); err != nil {
 		return nil, err
 	}
 	if !slices.Contains(integrationKinds, in.Kind) {
@@ -111,7 +115,10 @@ func (s *Server) updateIntegration(w http.ResponseWriter, r *http.Request) (any,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.asksInside(w, r, in.URL, "mudar a integração "+named(r.PathValue("slug")), in); err != nil {
+	if err := s.asksInside(w, r, in.URL, agent.Words{
+		EN: "change the integration " + named(r.PathValue("slug")),
+		PT: "mudar a integração " + named(r.PathValue("slug")),
+	}, in); err != nil {
 		return nil, err
 	}
 	old, err := s.q.GetIntegration(r.Context(), r.PathValue("slug"))

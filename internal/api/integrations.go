@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"nexus/internal/agent"
 	"nexus/internal/db"
 	"nexus/internal/webhook"
 )
@@ -33,7 +34,10 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) (any, error
 		return nil, err
 	}
 	// A token acts as a person, outside of any turn: a person says yes first.
-	if err := s.asks(w, r, "criar um token de API chamado "+named(in.Name)+", que dá acesso a tudo no Nexus", in); err != nil {
+	if err := s.asks(w, r, agent.Words{
+		EN: "create an API token named " + named(in.Name) + ", which gives access to everything in Nexus",
+		PT: "criar um token de API chamado " + named(in.Name) + ", que dá acesso a tudo no Nexus",
+	}, in); err != nil {
 		return nil, err
 	}
 	token := tokenPrefix + rand.Text()
@@ -128,7 +132,10 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) (any, err
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	if err := s.asksInside(w, r, in.URL, "criar o webhook "+named(in.Slug), in); err != nil {
+	if err := s.asksInside(w, r, in.URL, agent.Words{
+		EN: "create the webhook " + named(in.Slug),
+		PT: "criar o webhook " + named(in.Slug),
+	}, in); err != nil {
 		return nil, err
 	}
 	headers, err := webhookHeaders(in.Headers, nil)
@@ -153,7 +160,10 @@ func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) (any, err
 		return nil, err
 	}
 	slug := r.PathValue("slug")
-	if err := s.asksInside(w, r, in.URL, "mudar o webhook "+named(slug), in); err != nil {
+	if err := s.asksInside(w, r, in.URL, agent.Words{
+		EN: "change the webhook " + named(slug),
+		PT: "mudar o webhook " + named(slug),
+	}, in); err != nil {
 		return nil, err
 	}
 	return nil, s.inTx(r.Context(), func(q *db.Queries) error {

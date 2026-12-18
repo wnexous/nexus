@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/home.png" alt="Início do Nexus: agentes trabalhando, eventos e o que precisa de você" width="900">
+  <img src="docs/images/home.jpg" alt="Início do Nexus: agentes trabalhando, eventos e o que precisa de você" width="900">
 </p>
 
 O Nexus roda no seu computador. Seus agentes, com a memória, os arquivos e os logins deles, ficam lá, junto com as suas chaves. Nada vai para um serviço nosso, porque não existe nenhum.
@@ -44,7 +44,7 @@ O Nexus roda no seu computador. Seus agentes, com a memória, os arquivos e os l
 - **Tudo mais que quem opera precisa:** quadro de tarefas, planos, crons, sentinelas (scripts Deno isolados), webhooks, tokens de API, WhatsApp pelo Evolution Go, um chat que aceita imagem, áudio e documento, um mapa 3D do que está ligado em quê, usuários com login em duas etapas, e interface em português ou inglês.
 
 <p align="center">
-  <img src="docs/images/agent.png" alt="A página de um agente: o plano, o trabalho ao vivo e a memória" width="900">
+  <img src="docs/images/agent.jpg" alt="A página de um agente: o plano, o trabalho ao vivo e a memória" width="900">
 </p>
 
 ## Começando
@@ -93,7 +93,7 @@ Três palavras formam um agente:
 Cada um muda sem mexer nos outros. Um agente sem ambiente funciona do mesmo jeito, com as ferramentas do próprio Nexus (arquivos, web, navegadores, eventos).
 
 <p align="center">
-  <img src="docs/images/map.png" alt="O mapa: cada agente com seu motor, memórias, navegadores e ambiente, ligados" width="900">
+  <img src="docs/images/map.jpg" alt="O mapa: cada agente com seu motor, memórias, navegadores e ambiente, ligados" width="900">
 </p>
 
 Mais detalhes em [como o Nexus funciona](docs/how-it-works.md) (em inglês) e na [API HTTP](internal/api/API.md), também servida em `/api/docs`. Os agentes usam a mesma API pela ferramenta `nexus_api`.

@@ -204,7 +204,10 @@ func (s *Server) plugCards(w http.ResponseWriter, r *http.Request) (any, error) 
 		in.Cards[i].Folder = folder
 	}
 	if by := caller.Agent(r.Context()); by != "" && by != slug {
-		if err := s.asks(w, r, "mudar as memórias plugadas no agente "+a.Name, in); err != nil {
+		if err := s.asks(w, r, agent.Words{
+			EN: "change the memories plugged into the agent " + a.Name,
+			PT: "mudar as memórias plugadas no agente " + a.Name,
+		}, in); err != nil {
 			return nil, err
 		}
 	} else if by != "" {
@@ -223,7 +226,10 @@ func (s *Server) plugCards(w http.ResponseWriter, r *http.Request) (any, error) 
 				kept = kept || (n.Folder == c.Folder && !n.Writable)
 			}
 			if !kept {
-				if err := s.asks(w, r, "tirar ou liberar para escrita a memória "+named(c.Folder)+", que está só para leitura no agente "+a.Name, in); err != nil {
+				if err := s.asks(w, r, agent.Words{
+					EN: "unplug or make writable the memory " + named(c.Folder) + ", which is read-only for the agent " + a.Name,
+					PT: "tirar ou liberar para escrita a memória " + named(c.Folder) + ", que está só para leitura no agente " + a.Name,
+				}, in); err != nil {
 					return nil, err
 				}
 				break

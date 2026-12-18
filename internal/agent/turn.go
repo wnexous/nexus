@@ -339,7 +339,7 @@ func (run *run) cantBegin(ctx context.Context, resuming bool, events []db.Event,
 		if err := run.end(ctx, "failed", reason, "pending"); err != nil {
 			return err
 		}
-		run.notice(ctx, "falha", fmt.Sprintf("%s falhou: %s. O que ele fez ficou guardado, e os eventos esperam como pendentes.", run.agent.Name, reason))
+		run.notice(ctx, "falha", failed(run.agent.Name, reason))
 		return errEnded
 	}
 	first := false
@@ -351,9 +351,20 @@ func (run *run) cantBegin(ctx context.Context, resuming bool, events []db.Event,
 		first = first || attempts == 1
 	}
 	if first && !fromNexus(events) {
-		run.r.notice(ctx, run.agent.Slug, "falha", fmt.Sprintf("%s não conseguiu começar o turno: %s. Tenta de novo sozinho, cada vez mais devagar, até 8 vezes.", run.agent.Name, reason))
+		run.r.notice(ctx, run.agent.Slug, "falha", Words{
+			EN: fmt.Sprintf("%s couldn't start its turn: %s. It tries again by itself, waiting longer each time, up to 8 times.", run.agent.Name, reason),
+			PT: fmt.Sprintf("%s não conseguiu começar o turno: %s. Tenta de novo sozinho, cada vez mais devagar, até 8 vezes.", run.agent.Name, reason),
+		})
 	}
 	return nil
+}
+
+// failed tells a person that an agent's turn failed, and what became of it.
+func failed(name, reason string) Words {
+	return Words{
+		EN: fmt.Sprintf("%s failed: %s. What it did is saved, and the events wait as pending.", name, reason),
+		PT: fmt.Sprintf("%s falhou: %s. O que ele fez ficou guardado, e os eventos esperam como pendentes.", name, reason),
+	}
 }
 
 // fromNexus tells whether every event is something Nexus itself told: a turn
@@ -370,9 +381,9 @@ func fromNexus(events []db.Event) bool {
 
 // notice tells a person about the turn, unless the turn is itself about
 // what Nexus told.
-func (run *run) notice(ctx context.Context, kind, text string) {
+func (run *run) notice(ctx context.Context, kind string, text Words) {
 	if run.t != nil && fromNexus(run.t.events) {
-		log.Printf("agent %s: %s (not told: the turn is about a notice)", run.agent.Slug, text)
+		log.Printf("agent %s: %s (not told: the turn is about a notice)", run.agent.Slug, text.EN)
 		return
 	}
 	run.r.notice(ctx, run.agent.Slug, kind, text)
@@ -883,7 +894,10 @@ func (run *run) stop(ctx context.Context, reason, events string) error {
 	}
 	run.killJobs(ctx) // what the turn left running stops with it
 	if events == "pending" {
-		run.notice(ctx, "falha", fmt.Sprintf("%s parou: %s.", run.agent.Name, reason))
+		run.notice(ctx, "falha", Words{
+			EN: fmt.Sprintf("%s stopped: %s.", run.agent.Name, reason),
+			PT: fmt.Sprintf("%s parou: %s.", run.agent.Name, reason),
+		})
 	}
 	return nil
 }
@@ -928,8 +942,11 @@ func (run *run) settle(ctx context.Context, cause error) (again bool, err error)
 			return false, err
 		}
 		if turn.Waits == 1 && turn.Stop == nil {
-			run.notice(ctx, "espera", fmt.Sprintf("%s tá esperando o provider (%s). Nada se perdeu: tenta de novo sozinho às %s.",
-				run.agent.Name, clean(cause.Error()), turn.RetryAt.Local().Format("15:04")))
+			why, at := clean(cause.Error()), turn.RetryAt.Local().Format("15:04")
+			run.notice(ctx, "espera", Words{
+				EN: fmt.Sprintf("%s is waiting for the provider (%s). Nothing was lost: it tries again by itself at %s.", run.agent.Name, why, at),
+				PT: fmt.Sprintf("%s tá esperando o provider (%s). Nada se perdeu: tenta de novo sozinho às %s.", run.agent.Name, why, at),
+			})
 		}
 		return false, nil
 	}
@@ -940,7 +957,7 @@ func (run *run) settle(ctx context.Context, cause error) (again bool, err error)
 	if err := run.end(ctx, "failed", reason, "pending"); err != nil {
 		return false, err
 	}
-	run.notice(ctx, "falha", fmt.Sprintf("%s falhou: %s. O que ele fez ficou guardado, e os eventos esperam como pendentes.", run.agent.Name, reason))
+	run.notice(ctx, "falha", failed(run.agent.Name, reason))
 	return true, nil
 }
 
@@ -1176,9 +1193,10 @@ func describe(events []db.Event) string {
 // event nexus.agent.<slug>.<kind>, in the person's words, for whoever
 // listens; and, if the setting alerts_whatsapp says where, the same sentence
 // on WhatsApp, sent by Nexus itself, since the agent may be the one that
-// can't speak.
-func (r *Runner) notice(ctx context.Context, slug, kind, text string) {
-	Notice(ctx, db.New(r.Pool), slug, kind, text)
+// can't speak. It is in Nexus's language.
+func (r *Runner) notice(ctx context.Context, slug, kind string, text Words) {
+	q := db.New(r.Pool)
+	Notice(ctx, q, slug, kind, text.In(Language(ctx, q)))
 }
 
 // Notice tells a person something about an agent, as the runner does.

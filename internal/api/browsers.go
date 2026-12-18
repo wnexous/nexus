@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
 
+	"nexus/internal/agent"
 	"nexus/internal/browser"
 	"nexus/internal/caller"
 	"nexus/internal/db"
@@ -175,7 +176,10 @@ func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, err
 		}
 		for _, b := range list {
 			if b.Slug == slug && (b.AllAgents != in.All || !sameSet(b.Agents, in.Agents)) {
-				if err := s.asks(w, r, "mudar quais agentes usam o navegador "+named(slug), in); err != nil {
+				if err := s.asks(w, r, agent.Words{
+					EN: "change which agents use the browser " + named(slug),
+					PT: "mudar quais agentes usam o navegador " + named(slug),
+				}, in); err != nil {
 					return nil, err
 				}
 			}

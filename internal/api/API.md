@@ -206,7 +206,8 @@ GET /api/profiles
 : Each with handle, kind (person or agent), name, bio, color (0 to 7, or null for the one its handle
   gives), mark (what its mark is drawn from, or "" for its handle), photo (the path, in the
   files, of the photo it shows instead of its mark, or "") and language (en or pt-BR): what the web
-  app shows a person in, and what an agent writes in, as Nexus tells it at every call.
+  app shows a person in, and what an agent writes in, as Nexus tells it at every call. The first
+  person's is also the one Nexus writes its own sentences in: notices, and the what of approvals.
 
 PUT /api/profiles/{handle}
 : {bio, color, mark, name, photo, language}: what the profile shows of itself. language, if given,

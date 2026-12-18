@@ -61,8 +61,10 @@ type Manager struct {
 	q      *db.Queries
 	client *http.Client
 	local  bool // tests: pages of the local network open too
-	// Notify tells a person something about an agent, as the runner does.
-	Notify func(ctx context.Context, agent, kind, text string)
+	// Notify tells a person something about an agent, as the runner does:
+	// the sentence comes in English and in Portuguese, and is told in Nexus's
+	// language.
+	Notify func(ctx context.Context, agent, kind, en, pt string)
 
 	starting sync.Mutex // one browser starts at a time
 	mu       sync.Mutex

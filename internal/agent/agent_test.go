@@ -477,7 +477,7 @@ func TestFailedTurn(t *testing.T) {
 	if status, reason := lastTurn(t, pool, "ana"); status != "failed" || reason != "model is down" {
 		t.Errorf("turn: %s, %s", status, reason)
 	}
-	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.falha: ana falhou: model is down.") {
+	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.falha: ana failed: model is down.") {
 		t.Errorf("notices: %q", notices)
 	}
 	if again, err := r.Turn(ctx, "ana"); again || err != nil {
@@ -559,7 +559,7 @@ func TestProviderOut(t *testing.T) {
 	if d := get(t, q, e.ID); d.Status != "new" || !strings.Contains(strings.ReplaceAll(string(d.Deliveries), " ", ""), `"waiting":true`) {
 		t.Errorf("the event while it waits: %s, %s", d.Status, d.Deliveries)
 	}
-	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.espera: ana tá esperando o provider") {
+	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.espera: ana is waiting for the provider") {
 		t.Errorf("notices: %q", notices)
 	}
 	before := len(fake.Requests())
@@ -2132,7 +2132,7 @@ func TestAlerts(t *testing.T) {
 	turn1(t, r, "ana")
 	notices := noticed(t, pool)
 	if len(notices) != 2 || !strings.HasPrefix(notices[0], "nexus.agent.ana.falha: ") ||
-		notices[1] != `whatsapp.zap.enviar: {"text":"[Nexus] ana falhou: model is down. O que ele fez ficou guardado, e os eventos esperam como pendentes.","to":"5541999990000"}` {
+		notices[1] != `whatsapp.zap.enviar: {"text":"[Nexus] ana failed: model is down. What it did is saved, and the events wait as pending.","to":"5541999990000"}` {
 		t.Errorf("notices: %q", notices)
 	}
 	tools := newTurn(q, nil, "ana", nil)

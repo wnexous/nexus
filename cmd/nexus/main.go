@@ -208,7 +208,10 @@ func serve(ctx context.Context) error {
 		},
 	}
 	if browsers != nil {
-		browsers.Notify = func(ctx context.Context, slug, kind, text string) { agent.Notice(ctx, db.New(pool), slug, kind, text) }
+		browsers.Notify = func(ctx context.Context, slug, kind, en, pt string) {
+			q := db.New(pool)
+			agent.Notice(ctx, q, slug, kind, agent.Words{EN: en, PT: pt}.In(agent.Language(ctx, q)))
+		}
 		parts = append(parts, func() error { return browsers.Run(ctx) })
 	}
 	errs := make(chan error)

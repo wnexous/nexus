@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/home.png" alt="Nexus home: agents at work, events and what needs you" width="900">
+  <img src="docs/images/home.jpg" alt="Nexus home: agents at work, events and what needs you" width="900">
 </p>
 
 Nexus runs on your own computer. Your agents live there with their memory, their files and their logins, and so do your keys. Nothing goes to a service of ours: there is none.
@@ -44,7 +44,7 @@ Nexus runs on your own computer. Your agents live there with their memory, their
 - **Everything else an operator needs:** a tasks board, plans, crons, sentinels (sandboxed Deno scripts), webhooks, API tokens, WhatsApp through Evolution Go, a chat that takes images, audio and documents, a 3D map of what is plugged into what, users with two-step login, and English or Portuguese.
 
 <p align="center">
-  <img src="docs/images/agent.png" alt="An agent's page: its plan, its live log and its memory" width="900">
+  <img src="docs/images/agent.jpg" alt="An agent's page: its plan, its live log and its memory" width="900">
 </p>
 
 ## Quick start
@@ -115,7 +115,7 @@ Three words make an agent:
 Each one changes without the others. An agent with no environment still works, with Nexus's own tools (files, web, browsers, events).
 
 <p align="center">
-  <img src="docs/images/map.png" alt="The map: every agent with its engine, memories, browsers and environment, wired" width="900">
+  <img src="docs/images/map.jpg" alt="The map: every agent with its engine, memories, browsers and environment, wired" width="900">
 </p>
 
 More: [how Nexus works](docs/how-it-works.md) and the [HTTP API](internal/api/API.md) (also served at `/api/docs`). Agents use the same API through their `nexus_api` tool.

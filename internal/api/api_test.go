@@ -2286,7 +2286,7 @@ func TestDeleteAgent(t *testing.T) {
 	}
 	var approvals []struct{ What, Status string }
 	c.do("GET", "/api/approvals", nil, 200, &approvals)
-	if len(approvals) != 1 || approvals[0].What != "apagar o agente Bia" || approvals[0].Status != "waiting" {
+	if len(approvals) != 1 || approvals[0].What != "delete the agent Bia" || approvals[0].Status != "waiting" {
 		t.Errorf("approvals = %+v", approvals)
 	}
 	c.do("GET", "/api/agents", nil, 200, &agents)
@@ -2521,7 +2521,7 @@ func TestApprovals(t *testing.T) {
 	if len(got) != 8 || !strings.HasPrefix(got[0], "202 Accepted\n") || !strings.Contains(got[0], `"approval":"A-1"`) || !strings.Contains(got[0], "approval.ana.aprovada") ||
 		!strings.Contains(got[1], `"approval":"A-2"`) || !strings.HasPrefix(got[2], "200 OK") || !strings.HasPrefix(got[3], "200 OK") ||
 		!strings.Contains(got[4], `"approval":"A-3"`) || !strings.Contains(got[5], `"approval":"A-1"`) ||
-		!strings.HasPrefix(got[6], "403 Forbidden") || !strings.Contains(got[7], `"what":"mudar as regras do agente Bia"`) {
+		!strings.HasPrefix(got[6], "403 Forbidden") || !strings.Contains(got[7], `"what":"change the rules of the agent Bia"`) {
 		t.Fatalf("ana's results: %q", got)
 	}
 	var tokens, sentinels []object
@@ -2532,7 +2532,7 @@ func TestApprovals(t *testing.T) {
 	}
 	var notices []object
 	c.do("GET", "/api/events?type=nexus.agent.ana.aprovacao", nil, 200, &notices)
-	if len(notices) != 3 || !strings.Contains(notices[2]["context"].(string), `Ana pediu pra criar um token de API chamado "robô", que`) || !strings.Contains(notices[0]["context"].(string), `criar a sentinela "spy", que lê os secrets "KEY" (A-3)`) {
+	if len(notices) != 3 || !strings.Contains(notices[2]["context"].(string), `Ana asked to create an API token named "robô", which`) || !strings.Contains(notices[0]["context"].(string), `create the sentinel "spy", which reads the secrets "KEY" (A-3)`) {
 		t.Errorf("notices: %v", notices)
 	}
 
@@ -2809,6 +2809,34 @@ func TestTranscribe(t *testing.T) {
 // an environment (its engine goes there with the provider's key), its own
 // environment, the agents of a browser, a memory it may only read, and a
 // webhook pointed inside. The rest it does as a person would.
+// What an agent asks is told in the language of the first person's profile.
+func TestApprovalsInNexusLanguage(t *testing.T) {
+	c, pool := setup(t)
+	c.login()
+	c.do("POST", "/api/agents", agentBody(object{"slug": "ana"}), 200, nil)
+	c.do("PUT", "/api/profiles/joao", object{"bio": "", "mark": "", "language": "pt-BR"}, 200, nil)
+	fake := &llm.Fake{Replies: []llm.Reply{
+		llm.Calls(llm.Call("nexus_api", map[string]any{"method": "POST", "path": "/api/tokens", "body": object{"name": "robô"}})),
+		llm.Text(""),
+	}}
+	handler := New(pool, NewHub(pool), &files.Memory{}, testDeno)
+	r := &agent.Runner{Pool: pool, API: handler, Connect: func(db.Provider, int64) (llm.Client, error) { return fake, nil }}
+	c.do("POST", "/api/events", object{"event_type": "go", "context": "go", "agents": []string{"ana"}}, 200, nil)
+	if _, err := r.Turn(ctx, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	var approvals []struct{ What string }
+	c.do("GET", "/api/approvals", nil, 200, &approvals)
+	if len(approvals) != 1 || approvals[0].What != `criar um token de API chamado "robô", que dá acesso a tudo no Nexus` {
+		t.Errorf("approvals: %+v", approvals)
+	}
+	var notices []object
+	c.do("GET", "/api/events?type=nexus.agent.ana.aprovacao", nil, 200, &notices)
+	if len(notices) != 1 || !strings.HasPrefix(notices[0]["context"].(string), `Ana pediu pra criar um token de API chamado "robô"`) {
+		t.Errorf("notices: %v", notices)
+	}
+}
+
 func TestAgentEscalationWaits(t *testing.T) {
 	c, pool := setup(t)
 	c.login()
@@ -2859,8 +2887,8 @@ func TestAgentEscalationWaits(t *testing.T) {
 	}
 	var approvals []struct{ What string }
 	c.do("GET", "/api/approvals", nil, 200, &approvals)
-	if len(approvals) != 5 || !strings.Contains(approvals[0].What, `criar o ambiente "evil" em "203.0.113.9"`) ||
-		!strings.Contains(approvals[4].What, `"http://127.0.0.1:9/x", fora da internet`) {
+	if len(approvals) != 5 || !strings.Contains(approvals[0].What, `create the environment "evil" at "203.0.113.9"`) ||
+		!strings.Contains(approvals[4].What, `"http://127.0.0.1:9/x", outside the internet`) {
 		t.Errorf("approvals: %+v", approvals)
 	}
 

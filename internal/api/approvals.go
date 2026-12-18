@@ -35,8 +35,8 @@ const maxApprovalAnswer = 20_000
 // asks makes an agent's call wait for a person: it answers 202 with the
 // approval and returns errWritten. It returns nil for a person, and for a
 // call that was approved and runs now. what says the call in a sentence, for
-// the person, and in is what the agent sent.
-func (s *Server) asks(w http.ResponseWriter, r *http.Request, what string, in any) error {
+// the person, kept in Nexus's language; in is what the agent sent.
+func (s *Server) asks(w http.ResponseWriter, r *http.Request, what agent.Words, in any) error {
 	slug := caller.Agent(r.Context())
 	if slug == "" || r.Context().Value(approvedKey{}) != nil {
 		return nil
@@ -45,8 +45,9 @@ func (s *Server) asks(w http.ResponseWriter, r *http.Request, what string, in an
 	if err != nil {
 		return err
 	}
+	lang := agent.Language(r.Context(), s.q)
 	asked, err := s.q.AskApproval(r.Context(), db.AskApprovalParams{
-		AgentSlug: slug, What: what, Method: r.Method, Path: r.URL.Path, Body: string(body),
+		AgentSlug: slug, What: what.In(lang), Method: r.Method, Path: r.URL.Path, Body: string(body),
 	})
 	if err != nil {
 		return err
@@ -56,7 +57,10 @@ func (s *Server) asks(w http.ResponseWriter, r *http.Request, what string, in an
 		if a, err := s.q.GetAgent(r.Context(), slug); err == nil {
 			name = a.Name
 		}
-		agent.Notice(r.Context(), s.q, slug, "aprovacao", fmt.Sprintf("%s pediu pra %s (A-%d). Só roda se você aprovar, no Início.", name, what, asked.ID))
+		agent.Notice(r.Context(), s.q, slug, "aprovacao", agent.Words{
+			EN: fmt.Sprintf("%s asked to %s (A-%d). It only runs if you approve it, on Home.", name, what.EN, asked.ID),
+			PT: fmt.Sprintf("%s pediu pra %s (A-%d). Só roda se você aprovar, no Início.", name, what.PT, asked.ID),
+		}.In(lang))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -73,11 +77,14 @@ func (s *Server) asks(w http.ResponseWriter, r *http.Request, what string, in an
 // asksInside makes an agent's call wait for a person when it points Nexus at
 // an address that isn't on the internet: this machine, its network, or a
 // cloud's metadata. Nexus reaches those where agents' own tools don't.
-func (s *Server) asksInside(w http.ResponseWriter, r *http.Request, url, what string, in any) error {
+func (s *Server) asksInside(w http.ResponseWriter, r *http.Request, url string, what agent.Words, in any) error {
 	if caller.Agent(r.Context()) == "" || web.Outside(r.Context(), url) {
 		return nil
 	}
-	return s.asks(w, r, what+", que aponta para "+named(url)+", fora da internet", in)
+	return s.asks(w, r, agent.Words{
+		EN: what.EN + ", which points at " + named(url) + ", outside the internet",
+		PT: what.PT + ", que aponta para " + named(url) + ", fora da internet",
+	}, in)
 }
 
 // named quotes what an agent wrote, for the sentence a person reads: it
@@ -92,7 +99,7 @@ func named(names ...string) string {
 		quoted = append(quoted, strconv.Quote(string(r)))
 	}
 	if len(names) > 10 {
-		quoted = append(quoted, fmt.Sprintf("e mais %d", len(names)-10))
+		quoted = append(quoted, fmt.Sprintf("+%d", len(names)-10))
 	}
 	return strings.Join(quoted, ", ")
 }

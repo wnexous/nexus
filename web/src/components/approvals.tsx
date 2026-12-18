@@ -47,7 +47,7 @@ export function ApprovalRow({ approval, agents }: { approval: Approval; agents: 
         <Mark name={approval.agent_slug} size={28} />
         <button type="button" className="grid min-w-0 flex-1 gap-0.5 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="text-sm">
-            <span className="font-medium">{name}</span> <span className="text-ocre">{t('wants')}</span> {approval.what}
+            <span className="font-medium">{name}</span> <span className="text-ocre">{t('wants to')}</span> {approval.what}
           </span>
           <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <ChevronRight className={cn('size-3.5 shrink-0 transition-transform duration-150', open && 'rotate-90')} />
