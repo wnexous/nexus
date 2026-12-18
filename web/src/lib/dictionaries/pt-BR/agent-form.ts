@@ -1,0 +1,37 @@
+// components/agent-form.tsx
+export default {
+  'Agent saved': 'Agente salvo',
+  'New agent': 'Novo agente',
+  Save: 'Salvar',
+  Profile: 'Perfil',
+  'Identifies the agent and does not change later. Lowercase letters, numbers, hyphen and _.':
+    'Identifica o agente e não muda depois. Letras minúsculas, números, traço e _.',
+  Name: 'Nome',
+  'Who it is': 'O que ele é',
+  'Changes to the prompt, the rules or the engine apply from the next turn, in the same conversation. A running turn ends as it began; one waiting for the provider goes on at once with the new engine.':
+    'Mudanças no prompt, nas regras ou no motor valem no próximo turno, na mesma conversa. Um turno rodando termina como começou; um que espera o provider continua na hora com o motor novo.',
+  Rules: 'Regras',
+  'They come before the prompt above, in the system prompt. A new agent starts with a copy of the default rules, from Settings.':
+    'Vêm antes do prompt acima, no prompt de sistema. Um agente novo começa com uma cópia das regras padrão, de Configurações.',
+  'Use the default rules': 'Usar as regras padrão',
+  "What Nexus says before the rules (you don't edit it: it changes with its environments and numbers)":
+    'O que o Nexus diz antes das regras (você não edita: muda com os ambientes e números dele)',
+  'How and where it works': 'Como e onde trabalha',
+  Engine: 'Motor',
+  'What makes it think: the model, the provider and the effort belong to the engine, and are changed in Engines.':
+    'O que faz ele pensar: o modelo, o provider e o esforço são do motor, e mudam em Motores.',
+  Environment: 'Ambiente',
+  "Where it works: only one. Several agents can work in the same one. With no environment, it has only Nexus's files and the environments it is allowed to use.":
+    'Onde ele trabalha: um só. Vários agentes podem trabalhar no mesmo. Sem ambiente, ele só tem os arquivos do Nexus e os ambientes que deixarem ele usar.',
+  None: 'Nenhum',
+  '(off)': '(desligado)',
+  'Working folder': 'Pasta de trabalho',
+  'Its commands in this environment start here, like a program opened in a folder. It locks nothing: it can leave. Empty is the home folder. The folder must exist on the server.':
+    'Os comandos dele nesse ambiente começam aqui, como um programa aberto numa pasta. Não trava nada: ele pode sair. Vazio é a home. A pasta precisa existir no servidor.',
+  '~/project': '~/projeto',
+  Subscriptions: 'Inscrições',
+  'Event types it receives, separated by commas or spaces. Takes *, as in order.*, or just * to receive them all (each event is a call to the model).':
+    'Tipos de evento que ele recebe, separados por vírgula ou espaço. Aceita *, como em pedido.*, ou só * pra receber todos (cada evento é uma chamada ao modelo).',
+  'order.*, client.new': 'pedido.*, cliente.novo',
+  'None: it waits, with what comes for it': 'Nenhum: ele espera, com o que chegar pra ele',
+}

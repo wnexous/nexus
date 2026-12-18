@@ -1,0 +1,514 @@
+import { t } from '@/lib/i18n'
+
+// User is who is logged in. must_change: its password was chosen by someone
+// else, and it chooses one before anything. two_step: it logs in with a code too.
+export type User = { email: string; name: string; handle: string; must_change: boolean; two_step: boolean }
+
+// Person is a user, as the others see it.
+export type Person = {
+  handle: string
+  email: string
+  name: string
+  enabled: boolean
+  must_change: boolean
+  two_step: boolean
+  created_at: string
+  last_login: string | null
+  sessions: number // where it is logged in now
+}
+
+// LoginAttempt is an attempt to log in that was checked.
+export type LoginAttempt = {
+  id: number
+  at: string
+  email: string
+  handle: string // '' if the email is nobody's
+  ok: boolean
+  why: '' | 'password' | 'code' | 'off'
+  ip: string
+  agent: string // the browser
+}
+
+// What the server says when a login needs the code of the authenticator app.
+export const codeNeeded = 'the code of your authenticator app is needed'
+
+// A profile: a person's or an agent's, under its handle.
+export type Profile = {
+  handle: string // an agent's slug, or a person's handle
+  kind: 'person' | 'agent'
+  name: string
+  bio: string
+  color: number | null // of its mark, 0 to 7; null: the one its handle gives
+  mark: string // what its mark is drawn from; "": its handle
+  photo: string // the path, in the files, of the photo it shows instead of its mark; "": none
+  language: 'en' | 'pt-BR' // what Nexus shows a person in, and what an agent writes in
+}
+
+export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done'
+
+// A call an agent asked for that waits, or waited, for a person.
+export type Approval = {
+  id: number
+  agent_slug: string
+  what: string // the call in a sentence
+  method: string
+  path: string
+  body: string // the JSON the agent sent
+  status: 'waiting' | 'approved' | 'denied'
+  decided_by: string
+  decided_at: string | null
+  note: string
+  answer_code: number | null
+  created_at: string
+}
+
+// Work that someone asked of a profile.
+export type Task = {
+  id: number
+  title: string
+  body: string
+  status: TaskStatus
+  waiting_for: string
+  owner: string // a handle
+  requester: string // a handle
+  result: string
+  position: number
+  created_at: string
+  updated_at: string
+  done_at: string | null
+}
+
+export type TaskNote = { id: number; task_id: number; author: string; text: string; created_at: string }
+
+export type DeliveryStatus = 'new' | 'pending' | 'done'
+
+export type Delivery = {
+  status: DeliveryStatus
+  directed: boolean // or else by subscription
+  reason?: string
+  attempts?: number
+  retry_at?: number // unix time
+  reading?: boolean // a turn of the agent has it and has not finished
+  waiting?: boolean // that turn waits for its provider
+}
+
+export type Event = {
+  id: string
+  seq: number // the order
+  event_type: string
+  context: string
+  deliveries: Record<string, Delivery> // by agent
+  status: DeliveryStatus
+  status_context: string | null
+  source: string
+  parent_ids: string[]
+  hops: number
+  created_at: string
+}
+
+export type Agent = {
+  slug: string
+  name: string
+  prompt: string
+  rules: string
+  engine_slug: string | null // what makes it think: see Engine; null, unplugged
+  // What its engine is, to show: they are changed in the engine. Null
+  // without an engine; provider_slug also on an engine without a provider.
+  engine_kind: string | null
+  engine_name: string | null
+  provider_slug: string | null
+  model: string | null
+  effort: string | null
+  environment_slug: string | null // where it works: an Environment
+  workdir: string // the folder its commands start in there; "" for the home
+  enabled: boolean
+  event_types: string[]
+  turn: Turn | null // its open turn, or else its last one
+  jobs: Job[] // the commands it left running on servers
+  wake: { at: string; note: string; created_at: string } | null // when it asked to be called again
+  preamble: string // what Nexus says in front of its rules
+  // What it wrote as text in its open turn, the oldest first: what it says
+  // while it works. It reaches no one as a message.
+  said: { at: string; text: string }[]
+  plan: PlanStep[] // the plan it keeps of its work
+  plan_at: string | null // when the plan last changed
+}
+
+// agentBody is what saving an agent sends, with what changes.
+export function agentBody(a: Agent, changes: Partial<Agent> = {}) {
+  const { name, prompt, rules, engine_slug, event_types, enabled, environment_slug, workdir } = { ...a, ...changes }
+  return { name, prompt, rules, engine_slug, event_types, enabled, environment_slug: environment_slug ?? '', workdir }
+}
+
+// An engine is what makes agents think: a loop on a model of a provider.
+export type Engine = {
+  slug: string
+  kind: string
+  name: string
+  provider_slug: string | null // null: unplugged, its agents wait
+  model: string
+  effort: string
+  summary_at: number // tokens of a conversation when it is summed up; 0 for Nexus's own number
+  instructions: string // what it is told before anything, in the place of its maker's own; '' keeps those
+  agents: string[] // the agents on it
+}
+
+// A kind of engine, and the kinds of provider it runs on. ready tells
+// whether one can run here now, and note what it runs on, or why it can't.
+// installs is what an engine of the kind needs installed in the environment
+// of an agent that works in one; "" for a kind that needs nothing there.
+export type EngineKind = { kind: string; name: string; providers: string[]; ready: boolean; note: string; installs: string }
+
+// What an engine that runs inside an environment finds on that machine.
+export type EngineThere = { kind: string; name: string; has: string; needs: string; ok: boolean }
+
+// The answer of testing an environment, and of installing an engine in one.
+export type EnvironmentCheck = { ok: boolean; result: string; engines: EngineThere[] }
+
+// A step of the plan an agent keeps: what it did, is doing or will do.
+export type PlanStep = {
+  text: string
+  status: 'done' | 'doing' | 'todo'
+  since?: string // when it got its status, as Nexus saw it
+}
+
+// A command that runs on an SSH server by itself.
+export type Job = {
+  id: string
+  connection: string
+  command: string
+  last_line: string | null // the last it wrote, when Nexus last looked
+  started_at: string
+}
+
+// A turn of an agent: it is saved as it happens, and goes on if interrupted.
+export type Turn = {
+  id: string
+  agent_slug: string
+  status: 'running' | 'waiting' | 'done' | 'failed' | 'stopped'
+  reason: string | null // why it waits, failed or was stopped
+  retry_at: string | null // when a waiting one goes on
+  calls: number // to the model, so far
+  doing: string | null // "model", "summary", or a tool and its main arguments
+  doing_since: string | null
+  stop: string | null // who asked it to stop
+  started_at: string
+  ended_at: string | null
+}
+
+// One message of a turn's journal, as the model got or wrote it.
+export type TurnMessage = {
+  at: string // "<session>:<seq>"
+  created_at: string
+  took_ms?: number
+  tokens_in?: number
+  tokens_out?: number
+  tokens_cached?: number
+  message: {
+    role: 'user' | 'assistant' | 'tool'
+    content: string | null | unknown[]
+    tool_call_id?: string
+    tool_calls?: { id: string; function: { name: string; arguments: string } }[]
+  }
+}
+
+// Nexus's settings.
+export type Settings = {
+  agent_rules: string // the default, that each new agent copies
+  audio_transcription: string // "<provider>/<model>", or "" for the first of the kind Groq
+  alerts_whatsapp: string // "<whatsapp slug>:<number>" that Nexus's notices go to, or ""
+}
+
+// One account of a kind of provider, like OpenCode Go.
+export type Provider = {
+  slug: string
+  kind: string
+  name: string
+  connected: boolean // has a key
+}
+
+// A kind of provider. auth is "token", a key of an API, which any engine
+// may use, or "subscription", a person's plan, which only the engines made
+// for it may.
+// engines: the names of the kinds of engine that run on it.
+// sign_in: a plan with no key, which a person signs in to by a code.
+export type ProviderKind = { kind: string; name: string; need_key: boolean; auth: 'token' | 'subscription'; engines: string[]; sign_in: boolean }
+
+// SignIn is whether a provider's plan is signed in, as the motor says.
+export type SignIn = { signed_in: boolean; status: string; signing: boolean }
+
+export type Model = { id: string; name?: string }
+
+export type Cron = {
+  slug: string
+  name: string
+  description: string
+  expression: string
+  event_type: string
+  enabled: boolean
+  last_run_at: string | null
+  next_run_at: string | null
+}
+
+export type Sentinel = {
+  slug: string
+  name: string
+  description: string
+  enabled: boolean
+  code: string
+  fires: 'change' | 'output'
+  event_type: string // of its events
+  secrets: string[] // the keys of those it may read
+  event_types: string[] // that it runs for
+  last_output: string | null // null if it never ran
+  last_run_at: string | null
+  last_error: string | null
+  last_log: string
+}
+
+// A connection's config and info depend on its kind.
+// An environment is where agents work: a Linux that Nexus reaches by SSH.
+export type Environment = {
+  slug: string
+  kind: string
+  name: string
+  enabled: boolean
+  config: Record<string, unknown>
+  info: Record<string, unknown>
+  agents: string[] // that may use it
+  all_agents: boolean // every agent may, the new ones too
+  homes: { agent: string; dir: string }[] // the agents that work there, each with the folder it starts in
+}
+
+// A browser: a Chrome with its own saved logins, which agents drive and
+// people watch and drive.
+export type Browser = {
+  slug: string
+  name: string
+  description: string // for agents: what it is for
+  enabled: boolean
+  agents: string[] // that may use it
+  all_agents: boolean
+  idle_minutes: number // without use, it closes by itself
+  keep_open: boolean // it never closes by itself, and Nexus opens it again when it finds it closed
+  watchers: BrowserWatcher[] // scripts that watch its pages and tell what happens there
+  memory: number // bytes its Chrome uses, 0 if closed
+  disk: number // bytes of its saved data
+  state: BrowserState | null // null if it is closed
+  request: BrowserRequest | null // what an agent asked a person to do in it
+}
+
+export type BrowserState = {
+  open: boolean
+  driver: string // "", user or agent:<slug>
+  waiting?: string // the agent that is told when the person gives it back
+  tabs: { n: number; url: string; title: string; current: boolean; loading: boolean; width: number; height: number; mobile: boolean }[]
+  dialog?: { type: string; message: string }
+  cursor?: { x: number; y: number; label: string } // where an agent last clicked
+  viewers: number
+}
+
+// A script that runs in the pages of a site and tells Nexus what happens
+// there: what it tells becomes an event browser.<browser>.vigia.<slug>.
+export type BrowserWatcher = {
+  browser_slug: string
+  slug: string
+  name: string
+  url: string // the page to keep open; the script runs in the pages of its site
+  script: string
+  agents: string[] // to direct its events to
+  only_changes: boolean
+  max_per_hour: number
+  enabled: boolean
+  last_payload: string | null // what it last told
+  last_event_at: string | null
+  last_error: string
+}
+
+export type BrowserRequest = { id: string; browser_slug: string; agent_slug: string; reason: string; created_at: string }
+
+export type BrowserAction = { id: number; at: string; actor: string; kind: string; url: string; detail: string }
+
+export type Browsers = {
+  browsers: Browser[]
+  host: { chrome: string; sandbox: boolean; memory: number; memory_limit: number; disk_free: number } | null
+  setup: boolean // whether this Nexus has browsers at all
+  max_open: number
+  max_tabs: number
+}
+
+// How much memory the browsers used: [unix seconds, bytes], the oldest first,
+// a point every step seconds while open.
+export type BrowserMemory = {
+  step: number
+  limit: number // the container's, 0 if unknown
+  container: [number, number][]
+  browsers: Record<string, [number, number][]>
+}
+
+export type FileInfo = { path: string; size: number; modified: string }
+
+// What is right inside a folder.
+export type Dir = {
+  folders: string[] // ending in /
+  files: FileInfo[]
+  more: boolean // if there was more than the server lists
+}
+
+export class ApiError extends Error {
+  status: number
+  raw: string // what the server said, as it said it
+
+  constructor(status: number, message: string, raw = message) {
+    super(message)
+    this.status = status
+    this.raw = raw
+  }
+}
+
+// What the server says most often. The rest is shown as it comes.
+const messages: Record<string, string> = {
+  'wrong email or password': 'Wrong email or password',
+  'too many attempts, wait a little': 'Too many attempts. Wait a little.',
+  'log in first': 'Log in again',
+  [codeNeeded]: 'Type the code from your authenticator app',
+  'wrong code': 'Wrong code. Check it is the newest one in the app.',
+  'wrong password': 'Wrong password',
+  'this user is turned off': 'This user is turned off',
+  'choose a new password first': 'Choose a new password first',
+  'the password needs at least 12 characters': 'The password needs at least 12 characters',
+  'the password takes up to 72 bytes': 'The password is too long: it takes up to 72 simple characters',
+  'the new password is the old one': 'The new password is the same as the old one',
+  "the email isn't one": "That email isn't valid",
+  "you can't turn yourself off: someone else does it": "You can't turn yourself off: someone else does it",
+  'only a person, logged in on the web, does this': 'Only a person logged in on the web does this',
+  'already exists': 'Already exists',
+  'not found': 'Not found',
+  'the file changed or already exists: open it again': 'The file changed or already exists: open it again',
+  'internal error': 'Server error',
+  "the sign-in is kept by Codex, in the motor, which isn't set up here: Nexus needs NEXUS_ENGINE_URL and the motor it names":
+    "The sign-in is kept by Codex, in the engine, which isn't set up here",
+}
+
+export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch('/api' + path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (response.ok) {
+    return (response.status === 204 ? undefined : await response.json()) as T
+  }
+  const error = await response.json().then(
+    (e: { error: string }) => e.error,
+    () => t('Error {status}', { status: response.status }),
+  )
+  throw new ApiError(response.status, t(messages[error] ?? error), error)
+}
+
+export type Skill = {
+  name: string
+  title: string
+  description: string
+  files: number
+  modified: string
+  missing: boolean
+}
+
+export type Token = {
+  id: number
+  name: string
+  created_at: string
+  last_used_at: string | null
+}
+
+export type Webhook = {
+  slug: string
+  name: string
+  url: string
+  headers: string[] // the names of its own headers; their values are never shown
+  enabled: boolean
+  event_types: string[]
+  waiting: number // events still to send
+  last_sent_at: string | null
+  last_status: number | null
+  last_error: string | null
+}
+
+// An integration: an outside server Nexus is joined to, one of many of its
+// kind. The only kind is evolution, an Evolution Go server whose instances
+// are WhatsApp numbers. Its key is never shown.
+export type Integration = {
+  slug: string
+  kind: string
+  name: string
+  url: string
+  created_at: string
+  updated_at: string
+}
+
+// A WhatsApp number, an instance that already exists in Evolution Go.
+export type Whatsapp = {
+  slug: string
+  name: string
+  integration: string // the slug of its server
+  kinds: string[] // that become events whatsapp.<slug>.<kind>
+  enabled: boolean // whether Nexus listens to it
+  connected: boolean // linked and online
+  listening: boolean // Nexus gets its events now
+  phone: string
+  last_event_at: string | null
+  last_error: string
+  instance_id: string
+}
+
+// An instance of the Evolution Go server, without its token.
+export type EvolutionInstance = {
+  id: string
+  name: string
+  connected: boolean
+  phone: string
+  events: string // the categories it sends
+  websocket: boolean
+  webhook: boolean // whether it has one, for another system
+  used_by: string // the slug of its number in Nexus, or ""
+}
+
+export type Whatsapps = {
+  numbers: Whatsapp[]
+  kinds: string[]
+  default_kinds: string[]
+}
+
+// A memory, as a card: a folder of memory/, of no agent.
+// See GET /api/memories.
+export type MemoryCard = {
+  folder: string
+  files: number // its files of memory
+  tokens: number // what it puts in a prompt, an estimate
+  updated: string | null
+  plugged: { agent: string; writable: boolean }[] // besides its own
+  contents?: (FileInfo & { prompt: boolean })[] // when one is asked for
+}
+
+// A memory plugged into an agent, and what an agent's prompt carries.
+export type Card = { folder: string; writable: boolean }
+export type PromptFile = { path: string; card: string; writable: boolean; exists: boolean; chars: number; tokens: number }
+export type AgentMemory = { cards: Card[]; files: PromptFile[]; tokens: number }
+
+// The bucket has two folders: memory/, a folder for each memory, which the
+// Memórias page shows, and files/, the rest, which is Arquivos.
+export const memoryDir = 'memory/'
+export const workDir = 'files/'
+
+// memoryOf is the folder of the memory a path is in.
+export function memoryOf(path: string) {
+  return /^memory\/[^/]+\//.exec(path)?.[0]
+}
+
+// A file of Arquivos made public: anyone with the url opens it.
+export type PublicFile = { token: string; path: string; made_by: string; created_at: string; url: string; exists: boolean }
+
+// The cover a new memory gets, as the server writes it.
+export const memoryCover = (name: string) =>
+  `# ${name}\n\nThe cover of this memory: what everyone who has it plugged must always know, short and current, with dates.\n`

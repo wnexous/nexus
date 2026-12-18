@@ -1,0 +1,10 @@
+-- +goose Up
+
+-- web_fetch tells how to search the web, on DuckDuckGo: open sessions get the
+-- new description.
+UPDATE agent_sessions SET tools = replace(tools, $old${"type":"function","function":{"name":"web_fetch","description":"Open a URL of the internet and get its text, with the links of the page, 20000 characters at a time. With save, what it answers goes as it is to the files instead, of any kind and up to 20 MB, like an image or a PDF to look at with fs_look, or a video to send on WhatsApp. It doesn't reach the local network.","parameters":$old$, $new${"type":"function","function":{"name":"web_fetch","description":"Open a URL of the internet and get its text, with the links of the page, 20000 characters at a time. To search the web, open https://html.duckduckgo.com/html/?q=<the words>. With save, what it answers goes as it is to the files instead, of any kind and up to 20 MB, like an image or a PDF to look at with fs_look, or a video to send on WhatsApp. It doesn't reach the local network.","parameters":$new$)
+WHERE closed_at IS NULL;
+
+-- +goose Down
+UPDATE agent_sessions SET tools = replace(tools, $new${"type":"function","function":{"name":"web_fetch","description":"Open a URL of the internet and get its text, with the links of the page, 20000 characters at a time. To search the web, open https://html.duckduckgo.com/html/?q=<the words>. With save, what it answers goes as it is to the files instead, of any kind and up to 20 MB, like an image or a PDF to look at with fs_look, or a video to send on WhatsApp. It doesn't reach the local network.","parameters":$new$, $old${"type":"function","function":{"name":"web_fetch","description":"Open a URL of the internet and get its text, with the links of the page, 20000 characters at a time. With save, what it answers goes as it is to the files instead, of any kind and up to 20 MB, like an image or a PDF to look at with fs_look, or a video to send on WhatsApp. It doesn't reach the local network.","parameters":$old$)
+WHERE closed_at IS NULL;

@@ -1,0 +1,135 @@
+# Nexus on your own machine: `scripts/env.sh` once, then `docker compose up -d --build`.
+# It answers on http://localhost:8080 and nowhere else. The other services have
+# no port of their own, and each one shares a network only with Nexus, so none
+# of them can reach another. See README.md.
+name: nexus
+
+services:
+  nexus:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      files:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${NEXUS_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://nexus:${POSTGRES_PASSWORD:?run scripts/env.sh first}@db:5432/nexus?sslmode=disable
+      S3_ENDPOINT: http://files:8333
+      S3_BUCKET: nexus
+      S3_ACCESS_KEY: nexus
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?run scripts/env.sh first}
+      NEXUS_ENGINE_URL: http://motor:9444
+      NEXUS_ENGINE_TOKEN: ${NEXUS_ENGINE_TOKEN:?run scripts/env.sh first}
+      NEXUS_BROWSER_URL: http://browser:9333
+      NEXUS_BROWSER_TOKEN: ${NEXUS_BROWSER_TOKEN:?run scripts/env.sh first}
+      NEXUS_SENTINEL_URL: http://sentinels:9555
+      NEXUS_SENTINEL_TOKEN: ${NEXUS_SENTINEL_TOKEN:?run scripts/env.sh first}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL:-}
+      EMBEDDINGS_KEY: ${EMBEDDINGS_KEY:-}
+      NEXUS_PUBLIC_URL: ${NEXUS_PUBLIC_URL:-http://localhost:8080}
+      NEXUS_CLIENT_IP_HEADER: ${NEXUS_CLIENT_IP_HEADER:-}
+      TZ: ${TZ:-UTC}
+    networks: [front, db, files, motor, browser, sentinels, embeddings]
+
+  # Postgres, where everything but the files is kept.
+  db:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_DB: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/env.sh first}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "nexus", "-d", "nexus"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [db]
+
+  # The agents' files and memory, in an S3 bucket (SeaweedFS). Only S3 listens.
+  files:
+    build: deploy/seaweedfs
+    restart: unless-stopped
+    environment:
+      AWS_ACCESS_KEY_ID: nexus
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?run scripts/env.sh first}
+    volumes:
+      - files:/data
+    networks: [files]
+
+  # The motor: Claude Agent SDK, Codex and OpenCode, for the engines of those kinds.
+  motor:
+    build:
+      context: .
+      dockerfile: deploy/motor/Dockerfile
+    restart: unless-stopped
+    environment:
+      NEXUS_ENGINE_TOKEN: ${NEXUS_ENGINE_TOKEN:?run scripts/env.sh first}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - motor:/data
+    mem_limit: 2g
+    networks: [motor]
+
+  # Real Chrome browsers that agents drive and you watch. Its volume keeps
+  # their logins: treat it like passwords.
+  browser:
+    build:
+      context: .
+      dockerfile: deploy/browser/Dockerfile
+    platform: linux/amd64 # Google Chrome is made for x86-64 only
+    restart: unless-stopped
+    environment:
+      NEXUS_BROWSER_TOKEN: ${NEXUS_BROWSER_TOKEN:?run scripts/env.sh first}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - browsers:/data
+    mem_limit: 2g
+    networks: [browser]
+
+  # The sentinels' scripts run here, in a sandbox that holds no secret of
+  # Nexus's: the same image, another command.
+  sentinels:
+    build: .
+    command: ["nexus", "sentinel-host"]
+    restart: unless-stopped
+    environment:
+      NEXUS_SENTINEL_TOKEN: ${NEXUS_SENTINEL_TOKEN:?run scripts/env.sh first}
+      TZ: ${TZ:-UTC}
+    mem_limit: 512m
+    networks: [sentinels]
+
+  # Optional: a small local model that finds files by meaning (about 330 MB,
+  # downloaded at its first start). Turn it on with `--profile search` and
+  # EMBEDDINGS_URL=http://embeddings:8080/v1 in .env.
+  embeddings:
+    build: deploy/embeddings
+    profiles: [search]
+    restart: unless-stopped
+    environment:
+      LLAMA_API_KEY: ${EMBEDDINGS_KEY:-}
+    volumes:
+      - models:/root/.cache
+    mem_limit: 1536m
+    networks: [embeddings]
+
+networks:
+  front: {}
+  db: { internal: true }
+  files: { internal: true }
+  motor: {}
+  browser: {}
+  sentinels: {}
+  embeddings: {}
+
+volumes:
+  db:
+  files:
+  motor:
+  browsers:
+  models:

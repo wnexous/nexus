@@ -1,0 +1,11 @@
+.env
+/nexus
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+nexus.log
+nexus.pid
+.env.*
+!.env.example
+research_notes/
+reports/

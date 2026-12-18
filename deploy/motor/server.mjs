@@ -1,0 +1,385 @@
+// The motor: it runs the engines that are not Nexus's own. This file is the
+// Claude Agent SDK, which is how an engine of kind claude thinks; codex.mjs
+// is OpenAI's Codex, for an engine of kind codex; opencode.mjs is OpenCode,
+// for one of kind opencode. Nexus calls it, never the other way: one WebSocket
+// for each turn of an agent, on which Nexus says what the agent is and what
+// arrived, and gets back what the model said and the tools it called. The
+// tools are Nexus's own, served to the model as an MCP server that lives in
+// this process: a call comes here, goes to Nexus on the same socket, and its
+// result comes back the same way.
+//
+// An agent with no environment runs here, with none of Claude Code's own
+// tools: only Nexus's. An agent with an environment runs there: this process
+// asks Nexus to start Claude Code on that machine (Nexus has the SSH) and only
+// carries its input and output.
+//
+// It holds nothing of Nexus: no database, no files, no keys but the token of
+// the model, which comes with each turn and is kept only in the memory of
+// that turn's process.
+import { timingSafeEqual } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { mkdirSync, readFileSync } from 'node:fs'
+import http from 'node:http'
+import { dirname, join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { WebSocketServer } from 'ws'
+
+const token = process.env.NEXUS_ENGINE_TOKEN ?? ''
+const data = process.env.NEXUS_ENGINE_DATA ?? '/data'
+const port = Number(process.env.NEXUS_ENGINE_PORT ?? 9444)
+if (token.length < 16) {
+  console.error('NEXUS_ENGINE_TOKEN must be set, with 16 characters or more')
+  process.exit(2)
+}
+
+// Each engine is loaded by itself, and is the newest there was when this was
+// built: one whose SDK no longer loads leaves the others running, and Nexus
+// is told why it is out.
+const errors = {}
+async function load(name, from) {
+  try {
+    return await from()
+  } catch (error) {
+    errors[name] = String(error?.message ?? error).slice(0, 500)
+    console.error(`motor: the engine ${name} doesn't load: ${errors[name]}`)
+    return null
+  }
+}
+const claudeSDK = await load('claude', () => import('@anthropic-ai/claude-agent-sdk'))
+const codex = await load('codex', () => import('./codex.mjs'))
+// OpenCode has a folder of its own, with what it needs installed beside it: see the Dockerfile.
+const opencode = await load('opencode', () => import('./opencode/opencode.mjs'))
+
+// What this is made of, for Nexus to tell: the SDK, and the Claude Code it
+// carries, which is the version an environment must have; and Codex.
+const versions = { sdk: '', claude: '', codex: codex?.codexVersion ?? '', opencode: opencode?.opencodeVersion ?? '' }
+if (claudeSDK) {
+  const sdk = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/claude-agent-sdk'))), 'package.json'), 'utf8'))
+  versions.sdk = sdk.version
+  versions.claude = sdk.claudeCodeVersion
+}
+
+// Claude Code's own tools, which an agent has where it works: those that do
+// the work on that machine, its commands and its files, and nothing that
+// Nexus does itself. So no fetching of pages (web_fetch), no subagents, whose
+// work no turn's page shows (other agents, tasks), no list of its own (plan)
+// and no skills of its own (Nexus's skills). The web search stays: Nexus has
+// none. All are let through without asking: nobody is there to answer, and
+// the environment is the agent's to work in.
+const builtin = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'NotebookEdit', 'WebSearch']
+
+// ownBrowser is a command that opens, installs or looks for a browser of the
+// machine's own, where a web page is Nexus's browser's to open: the one the
+// owner sees and can take over. Running a project's own tests with
+// Playwright stays allowed. It is a guard against the usual ways, not a wall:
+// a script that opens one from a file isn't seen.
+const ownBrowser =
+  /\b(playwright|puppeteer|pyppeteer|selenium|webdriver|chromedriver|geckodriver|msedgedriver|chromium(-browser)?|google-chrome(-stable)?|chrome-headless-shell|headless[_-]?chrome|firefox|msedge|ms-playwright|agent-browser|lightpanda)\b/i
+const notOwnBrowser =
+  "Not done: here a web page is opened only in Nexus's browser, which the owner sees and can take over. Use mcp__nexus__browser_open, then browser_read, " +
+  'browser_click, browser_type, browser_mouse and browser_see; or mcp__nexus__web_fetch to just read a page. Never install, run or look for a browser of ' +
+  "this machine's own (Playwright, Puppeteer, Selenium, Chrome, Chromium, Firefox). A project's own tests may run with `playwright test`."
+const hooks = {
+  PreToolUse: [
+    {
+      matcher: 'Bash',
+      hooks: [
+        async (input) => {
+          const command = String(input?.tool_input?.command ?? '').replace(/\bplaywright\s+test\b/gi, '')
+          if (!ownBrowser.test(command)) return { continue: true }
+          return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: notOwnBrowser } }
+        },
+      ],
+    },
+  ],
+}
+const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
+
+// settings are Claude Code's own that an agent of Nexus runs with. No memory
+// of Claude Code's own (auto-memory, and its consolidation): an agent's
+// memory is Nexus's files, which people see and plug into agents; a second
+// one, hidden on the machine, said other things, and each note written there
+// changed the prompt and so lost the cache.
+const settings = { autoMemoryEnabled: false, autoDreamEnabled: false }
+
+function authorized(req) {
+  const given = Buffer.from((req.headers.authorization ?? '').replace(/^Bearer /, ''))
+  const want = Buffer.from(token)
+  return given.length === want.length && timingSafeEqual(given, want)
+}
+
+// What Nexus asks about Codex besides a turn: its models, and the sign-in of
+// a ChatGPT plan, which is kept here, for a provider (home).
+const asks = {
+  'GET /v1/codex/models': () => codex.codexModels(),
+  'GET /v1/codex/account': (q) => codex.codexAccount(q.home),
+  'POST /v1/codex/login': (q) => codex.codexSignIn(q.home),
+  'POST /v1/codex/logout': (q) => codex.codexSignOut(q.home),
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://motor')
+  const ask = asks[`${req.method} ${url.pathname}`]
+  const json = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+  if (!authorized(req)) {
+    res.writeHead(401).end()
+  } else if (req.method === 'GET' && url.pathname === '/v1/health') {
+    json(200, { ok: true, ...versions, errors, runs: wss.clients.size })
+  } else if (ask && !codex) {
+    json(503, { error: `Codex doesn't load in the motor: ${errors.codex}` })
+  } else if (ask) {
+    Promise.resolve()
+      .then(() => ask(Object.fromEntries(url.searchParams)))
+      .then(
+        (out) => json(200, out),
+        (error) => json(500, { error: String(error?.message ?? error) }),
+      )
+  } else {
+    res.writeHead(404).end()
+  }
+})
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 })
+// out answers a run of an engine that didn't load.
+const out = (name) => (ws) => {
+  ws.send(JSON.stringify({ type: 'error', error: `the engine ${name} doesn't load in the motor: ${errors[name]}` }))
+  ws.close()
+}
+const kinds = {
+  '/v1/run': claudeSDK ? run : out('claude'),
+  '/v1/codex/run': codex ? codex.codexRun : out('codex'),
+  '/v1/opencode/run': opencode ? opencode.opencodeRun : out('opencode'),
+}
+server.on('upgrade', (req, socket, head) => {
+  if (!authorized(req) || !kinds[req.url]) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
+    socket.destroy()
+    return
+  }
+  wss.handleUpgrade(req, socket, head, kinds[req.url])
+})
+server.listen(port, () => console.log(`motor: listening on :${port}, Agent SDK ${versions.sdk}, Claude Code ${versions.claude}, Codex ${versions.codex}, OpenCode ${versions.opencode}`))
+process.on('SIGTERM', () => {
+  for (const ws of wss.clients) ws.close(1001)
+  server.close(() => process.exit(0))
+  setTimeout(() => process.exit(0), 5000).unref()
+})
+
+// Channel is what Nexus says to the model, as it comes: the SDK reads it for
+// as long as the turn may go on.
+class Channel {
+  #items = []
+  #wake = null
+  #done = false
+  push(item) {
+    this.#items.push(item)
+    this.#wake?.()
+  }
+  end() {
+    this.#done = true
+    this.#wake?.()
+  }
+  async *[Symbol.asyncIterator]() {
+    for (;;) {
+      if (this.#items.length > 0) yield this.#items.shift()
+      else if (this.#done) return
+      else await new Promise((wake) => (this.#wake = wake))
+      this.#wake = null
+    }
+  }
+}
+
+// parts are a text and images as the blocks of a message, or of a tool's result.
+function parts(text, images, image) {
+  const out = []
+  if (text) out.push({ type: 'text', text })
+  for (const i of images ?? []) out.push(image(i))
+  return out
+}
+
+function run(ws) {
+  const send = (frame) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(frame))
+  const input = new Channel()
+  const calls = new Map() // the calls of Nexus's tools that wait for their results
+  let started = false
+  let asked = 0
+  let q = null // the query
+  let proc = null // Claude Code where the agent works, which Nexus started
+  let stderr = ''
+
+  const fail = (error) => {
+    const text = String(error?.message ?? error)
+    send({ type: 'error', error: stderr.trim() ? `${text}\n${stderr.trim().slice(-2000)}` : text })
+    ws.close()
+  }
+
+  ws.on('message', (raw) => {
+    let m
+    try {
+      m = JSON.parse(raw)
+    } catch {
+      return
+    }
+    switch (m.type) {
+      case 'start':
+        if (started) return
+        started = true
+        begin(m).catch(fail)
+        break
+      case 'say':
+        input.push({
+          type: 'user',
+          parent_tool_use_id: null,
+          message: {
+            role: 'user',
+            content: parts(m.text, m.images, (i) => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } })),
+          },
+        })
+        break
+      case 'result':
+        calls.get(m.id)?.(m)
+        calls.delete(m.id)
+        break
+      case 'interrupt':
+        q?.interrupt().catch(() => {})
+        break
+      case 'end':
+        input.end()
+        break
+      case 'proc_out':
+        proc?.out(m.data)
+        break
+      case 'proc_exit':
+        proc?.exit(m.code ?? 1)
+        break
+    }
+  })
+  ws.on('close', () => {
+    // Nexus went away: nothing of the turn goes on without it.
+    input.end()
+    for (const answer of calls.values()) answer({ error: true, text: 'Nexus went away before this call was answered.' })
+    calls.clear()
+    proc?.exit(143)
+    q?.close()
+  })
+
+  // nexus is the MCP server of Nexus's tools, with their schemas as Nexus
+  // wrote them.
+  function nexus(tools) {
+    const mcp = new McpServer({ name: 'nexus', version: '1' }, { capabilities: { tools: {} } })
+    mcp.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.schema })),
+    }))
+    mcp.server.setRequestHandler(
+      CallToolRequestSchema,
+      (request) =>
+        new Promise((resolve) => {
+          const id = ++asked
+          calls.set(id, (m) =>
+            resolve({
+              content: parts(m.text || '(no output)', m.images, (i) => ({ type: 'image', data: i.data, mimeType: i.media_type })),
+              isError: m.error === true,
+            }),
+          )
+          send({ type: 'call', id, name: request.params.name, input: request.params.arguments ?? {}, meta: request.params._meta })
+        }),
+    )
+    return { type: 'sdk', name: 'nexus', instance: mcp, timeout: 30 * 60_000 }
+  }
+
+  // elsewhere starts Claude Code where the agent works: Nexus runs it there,
+  // and this is the process as the SDK sees it.
+  function elsewhere(spawned) {
+    const events = new EventEmitter()
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const p = {
+      stdin,
+      stdout,
+      killed: false,
+      exitCode: null,
+      kill(signal) {
+        p.killed = true
+        send({ type: 'proc_kill', signal })
+        return true
+      },
+      on: (event, listener) => void events.on(event, listener),
+      once: (event, listener) => void events.once(event, listener),
+      off: (event, listener) => void events.off(event, listener),
+    }
+    stdin.on('data', (chunk) => send({ type: 'proc_in', data: chunk.toString('base64') }))
+    stdin.on('end', () => send({ type: 'proc_end' }))
+    spawned.signal.addEventListener('abort', () => p.exitCode === null && p.kill('SIGTERM'))
+    proc = {
+      out: (chunk) => stdout.write(Buffer.from(chunk, 'base64')),
+      exit(code) {
+        if (p.exitCode !== null) return
+        p.exitCode = code
+        stdout.end()
+        events.emit('exit', code, null)
+      },
+    }
+    // Only what the SDK and the model's account need goes there: nothing of
+    // this machine's own.
+    const env = {}
+    for (const [name, value] of Object.entries(spawned.env)) {
+      if (/^(CLAUDE_|ANTHROPIC_|MCP_|DISABLE_|ENABLE_|MAX_|API_)/.test(name) && typeof value === 'string' && !/[\r\n]/.test(value)) env[name] = value
+    }
+    send({ type: 'spawn', args: spawned.args, env })
+    return p
+  }
+
+  async function begin(m) {
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(m.agent ?? '')) throw new Error('start: agent must be a slug')
+    const there = m.place != null
+    const options = {
+      model: m.model || undefined,
+      effort: efforts.includes(m.effort) ? m.effort : undefined,
+      resume: m.resume || undefined,
+      mcpServers: { nexus: nexus(m.tools ?? []) },
+      strictMcpConfig: true,
+      permissionMode: 'dontAsk',
+      stderr: (text) => (stderr = (stderr + text).slice(-8000)),
+    }
+    if (there) {
+      // Where the agent works: Claude Code's tools for the work there, in its
+      // folder, with what that folder says of itself (CLAUDE.md, .claude/).
+      options.tools = builtin
+      options.allowedTools = [...builtin, 'mcp__nexus']
+      options.hooks = hooks
+      // Claude Code's own instructions, and Nexus's after them; or, if the
+      // engine's owner wrote some, those in their place. The prompt is
+      // recorded once for the conversation (snapshot) and sent as it was
+      // at every turn: rendered again at each launch, Claude Code's own
+      // words could change between two turns, and the whole conversation
+      // was written to the cache again. What Nexus says there that changes
+      // later is told in a message (internal/agent, promptNote).
+      options.systemPrompt = m.instructions
+        ? { type: 'custom', prompt: m.instructions + '\n\n' + (m.system ?? ''), snapshot: true }
+        : { type: 'preset', preset: 'claude_code', append: m.system ?? '', snapshot: true }
+      options.settingSources = ['project']
+      options.settings = settings
+      options.cwd = m.place.dir || undefined
+      options.env = { ...m.auth }
+      options.pathToClaudeCodeExecutable = 'claude'
+      options.spawnClaudeCodeProcess = elsewhere
+    } else {
+      // Nowhere: the model and Nexus's tools, and no way to touch this machine.
+      const home = join(data, 'agents', m.agent)
+      mkdirSync(join(home, 'work'), { recursive: true })
+      options.tools = []
+      options.allowedTools = ['mcp__nexus']
+      options.systemPrompt = { type: 'custom', prompt: (m.instructions ? m.instructions + '\n\n' : '') + (m.system ?? ''), snapshot: true }
+      options.settingSources = []
+      options.settings = settings
+      options.cwd = join(home, 'work')
+      options.env = { PATH: process.env.PATH, HOME: home, TZ: process.env.TZ, CLAUDE_CONFIG_DIR: join(home, 'claude'), ...m.auth }
+    }
+    q = claudeSDK.query({ prompt: input, options })
+    for await (const message of q) send({ type: 'message', message })
+    send({ type: 'done' })
+    ws.close()
+  }
+}

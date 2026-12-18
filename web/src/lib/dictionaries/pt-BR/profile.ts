@@ -1,0 +1,32 @@
+// components/profile.tsx
+export default {
+  mist: 'névoa',
+  sand: 'areia',
+  slate: 'ardósia',
+  ivory: 'marfim',
+  silver: 'prata',
+  graphite: 'grafite',
+  clay: 'argila',
+  'The image is over 20 MB.': 'A imagem passa de 20 MB.',
+  "Couldn't send the image.": 'Não consegui enviar a imagem.',
+  'Sending...': 'Enviando...',
+  'Change the photo': 'Trocar a foto',
+  'Use a photo': 'Usar uma foto',
+  'Remove the photo': 'Tirar a foto',
+  'Draw another mark': 'Sortear outra marca',
+  "Back to the name's mark": 'Voltar pra marca do nome',
+  'With no photo, the profile shows its mark, drawn from the name or at random. The photo can be JPEG, PNG, WebP or GIF, up to 20 MB: Nexus keeps only its middle, square, at 256 pixels.':
+    'Sem foto, o perfil mostra a marca, desenhada a partir do nome ou sorteada. A foto pode ser JPEG, PNG, WebP ou GIF, de até 20 MB: o Nexus guarda só o meio dela, quadrado, com 256 pixels.',
+  'Mark color': 'Cor da marca',
+  About: 'Sobre',
+  'One or two lines: who it is and what it does. Up to 500 characters.': 'Uma ou duas linhas: quem é e o que faz. Até 500 caracteres.',
+  'Profile saved': 'Perfil salvo',
+  Save: 'Salvar',
+  Name: 'Nome',
+  Email: 'E-mail',
+  'The person logs in with it.': 'É com ele que a pessoa entra.',
+  Language: 'Idioma',
+  'What Nexus shows this person in.': 'O idioma em que o Nexus aparece pra essa pessoa.',
+  'What it writes in: what it emits, says while it works, plans and notes. Nexus tells it at every call.':
+    'O idioma em que ele escreve: o que emite, o que diz enquanto trabalha, planos e notas. O Nexus diz isso a ele em toda chamada.',
+}

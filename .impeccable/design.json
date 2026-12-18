@@ -1,0 +1,571 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T05:53:15.518Z",
+  "title": "Design System: Nexus",
+  "extensions": {
+    "colorMeta": {
+      "ink-0": {
+        "role": "neutral",
+        "displayName": "Ink 0, the rail",
+        "canonical": "oklch(0.15 0.03 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ink-1": {
+        "role": "neutral",
+        "displayName": "Ink 1, the ground",
+        "canonical": "oklch(0.185 0.032 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2, raised",
+        "canonical": "oklch(0.225 0.034 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Ink 3, fills",
+        "canonical": "oklch(0.265 0.036 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ink-4": {
+        "role": "neutral",
+        "displayName": "Ink 4, seams",
+        "canonical": "oklch(0.31 0.036 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ink-5": {
+        "role": "neutral",
+        "displayName": "Ink 5, control borders",
+        "canonical": "oklch(0.4 0.036 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ink-6": {
+        "role": "neutral",
+        "displayName": "Ink 6, quiet text",
+        "canonical": "oklch(0.7 0.03 268)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "paper-dim": {
+        "role": "neutral",
+        "displayName": "Paper dim",
+        "canonical": "oklch(0.84 0.022 88)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper, cream ink",
+        "canonical": "oklch(0.94 0.024 88)",
+        "tonalRamp": [
+          "oklch(0.15 0.03 268)",
+          "oklch(0.185 0.032 268)",
+          "oklch(0.225 0.034 268)",
+          "oklch(0.265 0.036 268)",
+          "oklch(0.31 0.036 268)",
+          "oklch(0.4 0.036 268)",
+          "oklch(0.7 0.03 268)",
+          "oklch(0.84 0.022 88)",
+          "oklch(0.94 0.024 88)"
+        ]
+      },
+      "ocre": {
+        "role": "primary",
+        "displayName": "Ocre",
+        "canonical": "oklch(0.81 0.135 82)",
+        "tonalRamp": [
+          "oklch(0.15 0.135 82)",
+          "oklch(0.26 0.135 82)",
+          "oklch(0.38 0.135 82)",
+          "oklch(0.49 0.135 82)",
+          "oklch(0.61 0.135 82)",
+          "oklch(0.72 0.135 82)",
+          "oklch(0.84 0.135 82)",
+          "oklch(0.95 0.135 82)"
+        ]
+      },
+      "ocre-strong": {
+        "role": "primary",
+        "displayName": "Ocre forte",
+        "canonical": "oklch(0.87 0.13 86)",
+        "tonalRamp": [
+          "oklch(0.15 0.13 86)",
+          "oklch(0.26 0.13 86)",
+          "oklch(0.38 0.13 86)",
+          "oklch(0.49 0.13 86)",
+          "oklch(0.61 0.13 86)",
+          "oklch(0.72 0.13 86)",
+          "oklch(0.84 0.13 86)",
+          "oklch(0.95 0.13 86)"
+        ]
+      },
+      "tijolo": {
+        "role": "secondary",
+        "displayName": "Tijolo",
+        "canonical": "oklch(0.67 0.165 32)",
+        "tonalRamp": [
+          "oklch(0.15 0.165 32)",
+          "oklch(0.26 0.165 32)",
+          "oklch(0.38 0.165 32)",
+          "oklch(0.49 0.165 32)",
+          "oklch(0.61 0.165 32)",
+          "oklch(0.72 0.165 32)",
+          "oklch(0.84 0.165 32)",
+          "oklch(0.95 0.165 32)"
+        ]
+      },
+      "mark-0": {
+        "role": "tertiary",
+        "displayName": "Cerúleo",
+        "canonical": "oklch(0.74 0.1 235)",
+        "tonalRamp": [
+          "oklch(0.15 0.1 235)",
+          "oklch(0.26 0.1 235)",
+          "oklch(0.38 0.1 235)",
+          "oklch(0.49 0.1 235)",
+          "oklch(0.61 0.1 235)",
+          "oklch(0.72 0.1 235)",
+          "oklch(0.84 0.1 235)",
+          "oklch(0.95 0.1 235)"
+        ]
+      },
+      "mark-1": {
+        "role": "tertiary",
+        "displayName": "Turquesa",
+        "canonical": "oklch(0.77 0.09 200)",
+        "tonalRamp": [
+          "oklch(0.15 0.09 200)",
+          "oklch(0.26 0.09 200)",
+          "oklch(0.38 0.09 200)",
+          "oklch(0.49 0.09 200)",
+          "oklch(0.61 0.09 200)",
+          "oklch(0.72 0.09 200)",
+          "oklch(0.84 0.09 200)",
+          "oklch(0.95 0.09 200)"
+        ]
+      },
+      "mark-2": {
+        "role": "tertiary",
+        "displayName": "Verde-mar",
+        "canonical": "oklch(0.76 0.1 165)",
+        "tonalRamp": [
+          "oklch(0.15 0.1 165)",
+          "oklch(0.26 0.1 165)",
+          "oklch(0.38 0.1 165)",
+          "oklch(0.49 0.1 165)",
+          "oklch(0.61 0.1 165)",
+          "oklch(0.72 0.1 165)",
+          "oklch(0.84 0.1 165)",
+          "oklch(0.95 0.1 165)"
+        ]
+      },
+      "mark-3": {
+        "role": "tertiary",
+        "displayName": "Oliva",
+        "canonical": "oklch(0.78 0.1 125)",
+        "tonalRamp": [
+          "oklch(0.15 0.1 125)",
+          "oklch(0.26 0.1 125)",
+          "oklch(0.38 0.1 125)",
+          "oklch(0.49 0.1 125)",
+          "oklch(0.61 0.1 125)",
+          "oklch(0.72 0.1 125)",
+          "oklch(0.84 0.1 125)",
+          "oklch(0.95 0.1 125)"
+        ]
+      },
+      "mark-4": {
+        "role": "tertiary",
+        "displayName": "Rosa",
+        "canonical": "oklch(0.8 0.1 5)",
+        "tonalRamp": [
+          "oklch(0.15 0.1 5)",
+          "oklch(0.26 0.1 5)",
+          "oklch(0.38 0.1 5)",
+          "oklch(0.49 0.1 5)",
+          "oklch(0.61 0.1 5)",
+          "oklch(0.72 0.1 5)",
+          "oklch(0.84 0.1 5)",
+          "oklch(0.95 0.1 5)"
+        ]
+      },
+      "mark-5": {
+        "role": "tertiary",
+        "displayName": "Lilás",
+        "canonical": "oklch(0.7 0.115 305)",
+        "tonalRamp": [
+          "oklch(0.15 0.115 305)",
+          "oklch(0.26 0.115 305)",
+          "oklch(0.38 0.115 305)",
+          "oklch(0.49 0.115 305)",
+          "oklch(0.61 0.115 305)",
+          "oklch(0.72 0.115 305)",
+          "oklch(0.84 0.115 305)",
+          "oklch(0.95 0.115 305)"
+        ]
+      },
+      "mark-6": {
+        "role": "tertiary",
+        "displayName": "Anil",
+        "canonical": "oklch(0.66 0.11 262)",
+        "tonalRamp": [
+          "oklch(0.15 0.11 262)",
+          "oklch(0.26 0.11 262)",
+          "oklch(0.38 0.11 262)",
+          "oklch(0.49 0.11 262)",
+          "oklch(0.61 0.11 262)",
+          "oklch(0.72 0.11 262)",
+          "oklch(0.84 0.11 262)",
+          "oklch(0.95 0.11 262)"
+        ]
+      },
+      "mark-7": {
+        "role": "tertiary",
+        "displayName": "Areia",
+        "canonical": "oklch(0.8 0.075 60)",
+        "tonalRamp": [
+          "oklch(0.15 0.075 60)",
+          "oklch(0.26 0.075 60)",
+          "oklch(0.38 0.075 60)",
+          "oklch(0.49 0.075 60)",
+          "oklch(0.61 0.075 60)",
+          "oklch(0.72 0.075 60)",
+          "oklch(0.84 0.075 60)",
+          "oklch(0.95 0.075 60)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "The word \"Nexus\" beside the logo. The only expanded text."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The page title, one per page."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The title of a dialog and of the login."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Table cells, navigation, buttons, limits and explanations, at a 68ch measure for running text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "The label above a field."
+      },
+      "label-caps": {
+        "displayName": "Label caps",
+        "purpose": "Table headers and the live indicator, in condensed caps."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Hints under fields, badges, tooltips, the line of who and when on a phone."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Ids, slugs, paths, cron expressions, code and logs, narrowed to 85%."
+      }
+    },
+    "shadows": [
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px color-mix(in oklch, oklch(0.81 0.135 82) 50%, transparent)",
+        "purpose": "The focused button, field, select or switch, with the border turning ochre. Panels have no shadows."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "150ms",
+        "purpose": "Colour, border and ring changes on buttons, fields and table rows; a dialog fading and scaling in from 95%."
+      },
+      {
+        "name": "sign-turn",
+        "value": "rotate 360deg, 3.2s linear infinite",
+        "purpose": "The reading sign turns while an agent has the event."
+      },
+      {
+        "name": "sign-breathe",
+        "value": "opacity to 0.45 and back, 2.8s ease-in-out infinite",
+        "purpose": "The live sign."
+      },
+      {
+        "name": "sign-breathe-fast",
+        "value": "opacity to 0.45 and back, 1.2s ease-in-out infinite",
+        "purpose": "The down sign, while reconnecting."
+      },
+      {
+        "name": "press",
+        "value": "translateY(1px)",
+        "purpose": "A pressed button."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation and transition durations 0.01ms",
+        "purpose": "Everything stops under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Brand Lockup",
+      "kind": "custom",
+      "description": "The logo (an N of two stems with quarter-disc shoulders and an ochre disc between them) followed by the expanded wordmark. Heads the rail, the phone's top seam and the login.",
+      "html": "<span class=\"ds-brand\"><svg viewBox=\"0 0 32 32\" width=\"22\" height=\"22\" role=\"img\" aria-label=\"Nexus\"><path d=\"M3 3h6a7 7 0 0 1 7 7H9v19H3zM29 29h-6a7 7 0 0 1-7-7h7V3h6z\" fill=\"var(--paper)\"/><circle cx=\"16\" cy=\"16\" r=\"3.6\" fill=\"var(--ocre)\"/></svg><span class=\"ds-wordmark\">Nexus</span></span>",
+      "css": ".ds-brand { display: inline-flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--ink-0); } .ds-wordmark { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; font-size: 14px; font-weight: 700; font-stretch: 118%; letter-spacing: 0.14em; text-transform: uppercase; color: var(--paper); }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action of a page, a dialog or an editor pane, in ochre. A button that creates starts with a plus.",
+      "html": "<button class=\"ds-btn-primary\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg> Novo evento</button>",
+      "css": ".ds-btn-primary { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 4px; background: var(--ocre); color: var(--ink-0); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 150ms, border-color 150ms, box-shadow 150ms, transform 150ms; } .ds-btn-primary:hover { background: var(--ocre-strong); } .ds-btn-primary:focus-visible { outline: none; border-color: var(--ocre); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ocre) 50%, transparent); } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:disabled { opacity: 0.5; pointer-events: none; }"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "Row actions: 28px ghost squares with a line icon, named by a tooltip. The destructive one turns brick only under the pointer.",
+      "html": "<span class=\"ds-icon-row\"><button class=\"ds-btn-icon\" aria-label=\"Nova sessão\" title=\"Nova sessão\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/></svg></button><button class=\"ds-btn-icon\" aria-label=\"Editar\" title=\"Editar\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/></svg></button><button class=\"ds-btn-icon ds-btn-icon-danger\" aria-label=\"Apagar\" title=\"Apagar\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/></svg></button></span>",
+      "css": ".ds-icon-row { display: inline-flex; gap: 4px; } .ds-btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--paper); cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms, box-shadow 150ms; } .ds-btn-icon:hover { background: color-mix(in oklch, var(--ink-3) 50%, transparent); } .ds-btn-icon-danger:hover { background: color-mix(in oklch, var(--tijolo) 10%, transparent); color: var(--tijolo); } .ds-btn-icon:focus-visible { outline: none; border-color: var(--ocre); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ocre) 50%, transparent); } .ds-btn-icon:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Choice",
+      "kind": "chip",
+      "refersTo": "choice",
+      "description": "A toggle for picking from a few values. The selected one fills with ink and gets the ochre disc.",
+      "html": "<span class=\"ds-choices\" role=\"group\" aria-label=\"Direcionar para\"><button class=\"ds-choice ds-choice-selected\" aria-pressed=\"true\"><span class=\"ds-choice-disc\" aria-hidden=\"true\"></span>Só os inscritos</button><button class=\"ds-choice\" aria-pressed=\"false\">Claudão</button><button class=\"ds-choice\" aria-pressed=\"false\">Íris</button></span>",
+      "css": ".ds-choices { display: inline-flex; flex-wrap: wrap; gap: 8px; } .ds-choice { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid var(--ink-5); border-radius: 3px; background: color-mix(in oklch, var(--ink-5) 30%, transparent); color: var(--paper-dim); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms, box-shadow 150ms; } .ds-choice:hover { background: color-mix(in oklch, var(--ink-5) 50%, transparent); color: var(--paper); } .ds-choice-selected { background: var(--ink-3); color: var(--paper); } .ds-choice-disc { width: 6px; height: 6px; border-radius: 9999px; background: var(--ocre); } .ds-choice:focus-visible { outline: none; border-color: var(--ocre); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ocre) 50%, transparent); } .ds-choice:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A label above a standard control, with an optional hint below in quiet ink. Focus is an ochre border and ring.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Tipo</span><input class=\"ds-input\" placeholder=\"pedido.novo\"><span class=\"ds-field-hint\">Letras minúsculas, números, ponto, traço e _. Vai para todos os agentes inscritos.</span></label>",
+      "css": ".ds-field { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: grid; gap: 6px; width: 320px; max-width: 100%; } .ds-field-label { font-size: 14px; line-height: 1; font-weight: 500; color: var(--paper); } .ds-input { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; height: 32px; width: 100%; min-width: 0; padding: 4px 10px; border: 1px solid var(--ink-5); border-radius: 4px; background: color-mix(in oklch, var(--ink-5) 30%, transparent); color: var(--paper); font-size: 14px; caret-color: var(--ocre); transition: border-color 150ms, box-shadow 150ms; } .ds-input::placeholder { color: var(--ink-6); } .ds-input:focus-visible { outline: none; border-color: var(--ocre); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ocre) 50%, transparent); } .ds-field-hint { font-size: 12px; line-height: 16px; color: var(--ink-6); max-width: 68ch; }"
+    },
+    {
+      "name": "Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "The rail: a flat list in the deepest ink. The current item takes the raised ink, medium weight and the ochre disc at its right edge.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Páginas\"><a class=\"ds-nav-item ds-nav-item-active\" href=\"#\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/></svg><span>Eventos</span><span class=\"ds-nav-disc\" aria-hidden=\"true\"></span></a><a class=\"ds-nav-item\" href=\"#\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"/></svg><span>Chat</span></a><a class=\"ds-nav-item\" href=\"#\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/></svg><span>Agentes</span></a></nav>",
+      "css": ".ds-nav { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: flex; flex-direction: column; width: 240px; padding: 8px; background: var(--ink-0); } .ds-nav-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 8px; border-radius: 3px; color: var(--paper-dim); font-size: 14px; text-decoration: none; } .ds-nav-item:hover { background: var(--ink-2); color: var(--paper); } .ds-nav-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ocre); } .ds-nav-item-active { background: var(--ink-2); color: var(--paper); font-weight: 500; } .ds-nav-disc { margin-left: auto; width: 6px; height: 6px; border-radius: 9999px; background: var(--ocre); }"
+    },
+    {
+      "name": "Badge",
+      "kind": "chip",
+      "refersTo": "badge-secondary",
+      "description": "A short fact inside a cell: secondary for a subscription or a good state, outline for a kind, destructive for a failure.",
+      "html": "<span class=\"ds-badges\"><span class=\"ds-badge ds-badge-secondary\">pedido.*</span><span class=\"ds-badge ds-badge-outline\">assinado</span><span class=\"ds-badge ds-badge-destructive\">falhou</span></span>",
+      "css": ".ds-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; } .ds-badge { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; height: 20px; padding: 2px 8px; border: 1px solid transparent; border-radius: 2px; font-size: 12px; font-weight: 500; letter-spacing: 0.01em; white-space: nowrap; } .ds-badge-secondary { background: var(--ink-3); color: var(--paper); } .ds-badge-outline { border-color: var(--ink-4); color: var(--paper); } .ds-badge-destructive { background: color-mix(in oklch, var(--tijolo) 20%, transparent); color: var(--tijolo); }"
+    },
+    {
+      "name": "Profile Marks",
+      "kind": "custom",
+      "refersTo": "mark",
+      "description": "The face of a profile: four modules of the kit, computed from the name, in the profile's colour over a 15% tint of it. The last one is the quiet mark, nobody's yet, which leads empty states.",
+      "html": "<span class=\"ds-marks\"><span class=\"ds-marks-one\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-6) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-6)\"><path d=\"M0 10V0a10 10 0 0 1 10 10z\" transform=\"translate(0 0)\"/><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(0 10)\"/><path d=\"M0 0h10v10H0z\" transform=\"translate(10 10)\"/></g></svg><span class=\"ds-marks-name\">Joao</span></span><span class=\"ds-marks-one\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-2) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-2)\"><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(0 0)\"/><path d=\"M0 0h10v10H0z\" transform=\"translate(10 0)\"/><path d=\"M0 0h10A10 10 0 0 1 0 10z\" transform=\"translate(0 10)\"/><path d=\"M5 2.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z\" transform=\"translate(10 10)\"/></g></svg><span class=\"ds-marks-name\">claudao</span></span><span class=\"ds-marks-one\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-4) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-4)\"><path d=\"M5 2.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z\" transform=\"translate(0 0)\"/><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(10 0)\"/><path d=\"M10 10H0A10 10 0 0 1 10 0z\" transform=\"translate(0 10)\"/><path d=\"M10 10H0A10 10 0 0 1 10 0z\" transform=\"translate(10 10)\"/></g></svg><span class=\"ds-marks-name\">iris</span></span><span class=\"ds-marks-one\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-5) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-5)\"><path d=\"M0 10V0a10 10 0 0 1 10 10z\" transform=\"translate(0 0)\"/><path d=\"M0 0h10A10 10 0 0 1 0 10z\" transform=\"translate(10 0)\"/><path d=\"M0 0h10v10H0z\" transform=\"translate(0 10)\"/><path d=\"M0 0h10A10 10 0 0 1 0 10z\" transform=\"translate(10 10)\"/></g></svg><span class=\"ds-marks-name\">nexin</span></span><span class=\"ds-marks-one\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-7) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-7)\"><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(0 0)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(10 0)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(0 10)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(10 10)\"/></g></svg><span class=\"ds-marks-name\">wolf</span></span><span class=\"ds-marks-one\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" aria-hidden=\"true\" style=\"background:var(--ink-3)\"><g transform=\"translate(2 2)\" fill=\"var(--ink-6)\"><path d=\"M0 10V0a10 10 0 0 1 10 10z\" transform=\"translate(0 0)\"/><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(10 0)\"/><path d=\"M5 2.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z\" transform=\"translate(0 10)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(10 10)\"/></g></svg><span class=\"ds-marks-name ds-marks-quiet\">ninguém</span></span></span>",
+      "css": ".ds-mark { flex-shrink: 0; border-radius: 3px; } .ds-marks { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: inline-flex; flex-wrap: wrap; gap: 16px; padding: 12px; background: var(--ink-1); } .ds-marks-one { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; color: var(--paper); } .ds-marks-quiet { color: var(--ink-6); font-weight: 400; }"
+    },
+    {
+      "name": "State Signs",
+      "kind": "custom",
+      "description": "A state is a shape and a word in the same tone: ring for new, turning hatched ring for reading, disc for done, square for stuck; a breathing disc for live, a breathing square for down, a dashed ring for off.",
+      "html": "<span class=\"ds-signs\"><span class=\"ds-status ds-status-new\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"4.2\" fill=\"none\" stroke=\"var(--paper)\" stroke-width=\"1.8\"/></svg>novo</span><span class=\"ds-status ds-status-reading\"><svg class=\"ds-sign ds-sign-turn\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"none\" stroke=\"var(--ocre)\" stroke-width=\"1.4\"/><path d=\"M2.2 6.4 6.4 2.2M3.6 9 9 3.6M6 10.2l4.2-4.2\" stroke=\"var(--ocre)\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>lendo</span><span class=\"ds-status ds-status-done\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"var(--ink-6)\"/></svg>feito</span><span class=\"ds-status ds-status-pending\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><path d=\"M1.5 1.5h9v9h-9z\" fill=\"var(--tijolo)\"/></svg>pendente</span><span class=\"ds-live\"><svg class=\"ds-sign ds-sign-breathe\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"var(--ocre)\"/></svg>ao vivo</span><span class=\"ds-live ds-live-down\"><svg class=\"ds-sign ds-sign-breathe-fast\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><path d=\"M1.5 1.5h9v9h-9z\" fill=\"var(--tijolo)\"/></svg>reconectando</span><span class=\"ds-status ds-status-done\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"4.2\" fill=\"none\" stroke=\"var(--ink-5)\" stroke-width=\"1.8\" stroke-dasharray=\"2.2 2.2\"/></svg>desligado</span></span>",
+      "css": ".ds-sign { flex-shrink: 0; } .ds-sign-turn { animation: ds-sign-turn 3.2s linear infinite; } .ds-sign-breathe { animation: ds-sign-breathe 2.8s ease-in-out infinite; } .ds-sign-breathe-fast { animation: ds-sign-breathe 1.2s ease-in-out infinite; } @keyframes ds-sign-turn { to { transform: rotate(360deg); } } @keyframes ds-sign-breathe { 50% { opacity: 0.45; } } @media (prefers-reduced-motion: reduce) { .ds-sign { animation: none; } } .ds-signs { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 12px; background: var(--ink-1); } .ds-status { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; white-space: nowrap; } .ds-status-new { color: var(--paper); } .ds-status-reading { color: var(--ocre); } .ds-status-done { color: var(--ink-6); } .ds-status-pending { color: var(--tijolo); } .ds-live { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-6); font-size: 12px; line-height: 16px; font-weight: 600; font-stretch: 80%; letter-spacing: 0.07em; text-transform: uppercase; } .ds-live-down { color: var(--tijolo); }"
+    },
+    {
+      "name": "Events Table",
+      "kind": "custom",
+      "refersTo": "table-head",
+      "description": "The main pattern: condensed-caps headers on a stronger rule, hairline rows led by the source's mark, status as sign and word, ids in the mono. The second row is lit: it changed while the page was open.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Origem</th><th>Tipo</th><th>Status</th><th>ID</th></tr></thead><tbody><tr><td><span class=\"ds-source\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-6) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-6)\"><path d=\"M0 10V0a10 10 0 0 1 10 10z\" transform=\"translate(0 0)\"/><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(0 10)\"/><path d=\"M0 0h10v10H0z\" transform=\"translate(10 10)\"/></g></svg>Joao</span></td><td>nota.solta</td><td><span class=\"ds-status ds-status-new\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"4.2\" fill=\"none\" stroke=\"var(--paper)\" stroke-width=\"1.8\"/></svg>novo</span></td><td class=\"ds-id\">zSelo-wh</td></tr><tr class=\"ds-lit\"><td><span class=\"ds-source\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-7) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-7)\"><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(0 0)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(10 0)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(0 10)\"/><path d=\"M10 0v10A10 10 0 0 1 0 0z\" transform=\"translate(10 10)\"/></g></svg>wolf</span></td><td>echo</td><td><span class=\"ds-status ds-status-reading\"><svg class=\"ds-sign ds-sign-turn\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"none\" stroke=\"var(--ocre)\" stroke-width=\"1.4\"/><path d=\"M2.2 6.4 6.4 2.2M3.6 9 9 3.6M6 10.2l4.2-4.2\" stroke=\"var(--ocre)\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>lendo</span></td><td class=\"ds-id\">71rT9tAf</td></tr><tr><td><span class=\"ds-source\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-2) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-2)\"><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(0 0)\"/><path d=\"M0 0h10v10H0z\" transform=\"translate(10 0)\"/><path d=\"M0 0h10A10 10 0 0 1 0 10z\" transform=\"translate(0 10)\"/><path d=\"M5 2.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z\" transform=\"translate(10 10)\"/></g></svg>claudao</span></td><td>echo</td><td><span class=\"ds-status ds-status-pending\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><path d=\"M1.5 1.5h9v9h-9z\" fill=\"var(--tijolo)\"/></svg>pendente</span></td><td class=\"ds-id\">D8iWVSUs</td></tr><tr><td><span class=\"ds-source\"><svg class=\"ds-mark\" viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" style=\"background:color-mix(in oklch, var(--mark-4) 15%, var(--ink-1))\"><g transform=\"translate(2 2)\" fill=\"var(--mark-4)\"><path d=\"M5 2.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z\" transform=\"translate(0 0)\"/><path d=\"M5 .6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z\" transform=\"translate(10 0)\"/><path d=\"M10 10H0A10 10 0 0 1 10 0z\" transform=\"translate(0 10)\"/><path d=\"M10 10H0A10 10 0 0 1 10 0z\" transform=\"translate(10 10)\"/></g></svg>iris</span></td><td>echo</td><td><span class=\"ds-status ds-status-done\"><svg class=\"ds-sign\" viewBox=\"0 0 12 12\" width=\"10\" height=\"10\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"var(--ink-6)\"/></svg>feito</span></td><td class=\"ds-id\">9QAcvzto</td></tr></tbody></table>",
+      "css": ".ds-mark { flex-shrink: 0; border-radius: 3px; } .ds-sign { flex-shrink: 0; } .ds-sign-turn { animation: ds-sign-turn 3.2s linear infinite; } .ds-sign-breathe { animation: ds-sign-breathe 2.8s ease-in-out infinite; } .ds-sign-breathe-fast { animation: ds-sign-breathe 1.2s ease-in-out infinite; } @keyframes ds-sign-turn { to { transform: rotate(360deg); } } @keyframes ds-sign-breathe { 50% { opacity: 0.45; } } @media (prefers-reduced-motion: reduce) { .ds-sign { animation: none; } } .ds-table { font-family: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif; width: 100%; border-collapse: collapse; background: var(--ink-1); color: var(--paper); font-size: 14px; font-variant-numeric: tabular-nums; } .ds-table th { height: 36px; padding: 0 8px; text-align: left; white-space: nowrap; color: var(--ink-6); border-bottom: 1px solid var(--ink-5); font-size: 12px; line-height: 16px; font-weight: 600; font-stretch: 80%; letter-spacing: 0.07em; text-transform: uppercase; } .ds-table td { padding: 8px; white-space: nowrap; vertical-align: middle; border-bottom: 1px solid var(--ink-4); } .ds-table tbody tr:last-child td { border-bottom: 0; } .ds-table tbody tr { transition: background-color 150ms; } .ds-table tbody tr:hover { background: var(--ink-2); } .ds-table tbody tr.ds-lit { background: color-mix(in oklch, var(--ocre) 9%, transparent); } .ds-source { display: inline-flex; align-items: center; gap: 8px; } .ds-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; } .ds-status-new { color: var(--paper); } .ds-status-reading { color: var(--ocre); } .ds-status-done { color: var(--ink-6); } .ds-status-pending { color: var(--tijolo); } .ds-table .ds-id { color: var(--ink-6); font-family: 'Martian Mono Variable', ui-monospace, 'SFMono-Regular', monospace; font-stretch: 85%; font-size: 12px; letter-spacing: -0.01em; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Family of Marks on Ink",
+    "overview": "Nexus looks like an identity program, not a dashboard theme. Its own mark, the mark of every agent and person, and the signs that show a state are all built from one kit of discs, quarter discs and squares. The owner opens a page and reads who did what from the marks that lead each row, and what state each thing is in from a sign and a word. The system rejects the category default it was built against: grey graphite panels with one neon accent and anonymous rows of text.\n\nThe ground is India ink tinted toward ultramarine, and the text is cream paper. Colour is matte tempera and flat: ochre acts and lives, brick stops, and eight quieter colours belong to profiles. One grotesque with a width axis (Archivo) carries every word, and its width does the work that size does elsewhere: condensed caps for labels, normal for text, expanded for the wordmark only. A mono with a width axis (Martian Mono) carries ids, paths, expressions and code.\n\nIt is a tool used many times a day, often on a phone at night, so it is dense and plain. Tables are the main pattern, forms open in dialogs, controls are standard shadcn/radix controls in the system's colours, and every limit is written on its page as text. It is dark only.",
+    "keyCharacteristics": [
+      "One kit of four shapes draws the logo, the profile marks, the state signs and the login composition.",
+      "Nine neutrals: seven steps of blue-tinted ink and two of cream paper. Nothing is grey, black or white.",
+      "Ochre is the only action and live colour. Brick is the only stop colour.",
+      "Four type sizes (12, 14, 16 and 22px). Rank comes from weight, case and width.",
+      "Depth is a step of ink and a hairline seam. Panels have no shadows.",
+      "Corners are squared (4px and under). Round belongs to discs and the switch.",
+      "A state is always a sign and a word, never a colour alone."
+    ],
+    "rules": [
+      {
+        "name": "The Ochre Acts Rule",
+        "body": "Ochre means one of three things: this is the action, this is live or in progress, or this is where you are. A region (a page's title row, a dialog's form, an editor pane) has one primary button. Ochre is never a decoration, a heading colour or a profile's colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Brick Stops Rule",
+        "body": "Brick appears only where something is stuck, failed, disconnected or about to be destroyed. A delete button is quiet until the pointer is on it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Only Rule",
+        "body": "Every neutral is one of the nine steps. No grey, no pure black, no pure white, and no new step between two existing ones.",
+        "section": "colors"
+      },
+      {
+        "name": "The Colour Is Somebody Rule",
+        "body": "A mark colour says who, never what state. States use ochre, brick, paper and quiet ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Four Sizes Rule",
+        "body": "Text is 12, 14, 16 or 22px. When something needs more rank it gets weight, caps or width, not a fifth size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Width Is Rank Rule",
+        "body": "Condensed (80%) is for caps labels, normal for everything read, expanded (118%) for the wordmark. Width never changes inside running text.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Means Machine Rule",
+        "body": "Martian Mono is for what a machine wrote or will read: ids, paths, expressions, code, logs. Names and sentences stay in Archivo.",
+        "section": "typography"
+      },
+      {
+        "name": "The Seam Rule",
+        "body": "Two regions are told apart by a step of ink and a hairline, never by a shadow, a blur or a gradient.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Kit Rule",
+        "body": "The only ornament is the kit: disc, quarter disc, square, small disc. A new mark, sign or illustration is composed from those four shapes on the same cell, not drawn freehand.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do lead a row about a profile with its mark, computed from the name, and reuse the same mark everywhere that profile appears.",
+      "Do show a state as a sign followed by its word in the same tone: ring for new, hatched ring for reading, disc for done, square for stuck.",
+      "Do keep ochre for the action, the live or in-progress state and the current place, and brick for stuck or destructive.",
+      "Do take every neutral from the nine steps, and separate regions with a step of ink and a 1px seam.",
+      "Do set table headers and the live indicator in label caps (12px, 600, width 80%, 0.07em), and ids, paths and code in Martian Mono at 85% width.",
+      "Do write each page's limits as muted 14px text at a 68ch measure on that page.",
+      "Do make row actions icon buttons with tooltips, put the on/off switch last in the row, and start a button that creates with a plus.",
+      "Do drop table columns at the breakpoints so that a table fits a phone, and keep controls at least 40px tall under a coarse pointer.",
+      "Do compose any new sign, mark or illustration from the kit's four shapes on its 10-unit cell."
+    ],
+    "donts": [
+      "Don't use grey graphite panels with one neon accent and anonymous rows of text: that is the default this identity replaced.",
+      "Don't add a neutral outside the ink ramp, or use pure black or white, including for overlays.",
+      "Don't put a shadow, a glow or a blur on a panel or a dialog, and don't fade one colour into another. Tempera is matte and flat; hatching is line, not a fade.",
+      "Don't use ochre as decoration, for headings or for a profile, and don't use a mark colour for a state.",
+      "Don't show a state by colour alone.",
+      "Don't add a fifth type size, and don't use the condensed or expanded widths for running text.",
+      "Don't draw a mark by hand or give one to something that is not a profile: kinds of source get an icon tile.",
+      "Don't round corners beyond 4px. Round belongs to the kit's discs and the switch.",
+      "Don't replace the standard controls with custom ones, and don't add a light theme: Nexus is dark only."
+    ]
+  }
+}

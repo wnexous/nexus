@@ -1,0 +1,997 @@
+# Nexus API
+
+What the web app uses, and what agents use with nexus_api: anything a person does in Nexus is one of
+these routes. Events that an agent creates here, in a turn, follow from the turn's events. Bodies and answers are JSON. Errors answer {"error": "..."}, with 400 for a wrong
+value, 404 for what doesn't exist and 409 for what already exists or changed. Slugs are lowercase
+letters, digits, - and _, and never change. Event types are lowercase letters, digits, dots, - and
+_; where a route takes patterns, * matches a part (pedido.* takes pedido.novo) and * alone takes
+every type. To change something, read it first: PUT replaces all its fields, so send them all.
+
+## Docs
+
+GET /api/docs
+: This text.
+
+## Events
+
+GET /api/events
+: The newest 100 events first. Query: type (a pattern, may repeat), status (new, pending, done),
+  agent (events from or to that agent), before (an event id, for the next page). Each has id,
+  event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, nexus),
+  status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
+  "whatsapp:<slug>": {status, reason}}. While a turn of the agent has the event, its delivery is still
+  new, even if the agent already answered, and has reading: true, or waiting: true if that turn waits
+  for its provider. Events nexus.agent.<slug>.espera and .falha are Nexus telling that an
+  agent's turn waits for its provider, or failed or was
+  stopped; their context is a sentence for a person.
+
+POST /api/events
+: {event_type, context, agents: [slugs, optional]}. Creates an event, for the agents subscribed to its
+  type and those given, but not of a type that starts with nexus., which is Nexus's own. Its source is
+  user, even when an agent creates it: for an agent's own event,
+  use the emit tool.
+
+POST /api/events/{id}/retry
+: {agent}: gives the event to that agent again, or to "sentinel:<slug>", or sends it again by
+  "whatsapp:<slug>".
+
+POST /api/events/{id}/media
+: Fetches again the media of a WhatsApp message that arrived and has no file: one whose event has
+  file_error, or one that an older Nexus left out, like the HD version of a video. Nexus downloads
+  it by the number, keeps it in the files (up to 20 MB) and writes file, file_type and file_size in
+  the event's context, and transcript for an audio; the event isn't given to anyone again. Answers
+  those fields, with part_of and note if the message is a part of another. An event that has its
+  file answers the same, and nothing is fetched. 400 if the event isn't such a message or kept no
+  message to fetch with; 502 with the reason if WhatsApp no longer has the media, which it keeps
+  for some weeks.
+
+GET /api/event-types
+: Every type that has events, and every subscription.
+
+## Agents
+
+An agent is who it is: its name, instructions, rules, memory and skills. What makes it think is its
+engine (see Engines), which has the provider, the model and the effort; where it works is its
+environment (see Environments). Any of the three changes without the others.
+
+An agent's system prompt is its rules, then its slug and its instructions (prompt), then its prompt
+files. A turn takes up to 20 of its events: the others go in the next turns. Those that arrive during
+a turn join it after each round of tools, up to the 20.
+
+A turn is saved as it happens, so nothing it did is lost. A model call that fails in a way that may
+pass (429, 500, 502, 503, 504, 529, no answer) is tried again after 5s, 20s, 1m and 2m; then the turn
+waits, and goes on by itself from where it was after 5 minutes, and then every 15. A restart of Nexus
+interrupts a turn, which goes on at the next start. What an agent emits is created once. A call that
+changes something outside (ssh, fs_append, nexus_api other than GET) and was interrupted is not run
+again: the agent is told that it may or may not have happened. A turn that fails for another reason
+keeps what it did, and its events become pending, with the reason, until someone gives them again.
+The same call with the same result 6 times in a row stops the turn.
+
+GET /api/agents
+: Each with slug, name, prompt (its instructions), rules, engine_slug, and, to read only, what its
+  engine is (engine_kind, engine_name, provider_slug, model, effort), environment_slug and workdir
+  (where it works, or null and ""),
+  enabled, event_types (its subscriptions, which may be patterns) and turn: its open turn, or else
+  its last one, or null. A turn has id, status (running, waiting, done, failed, stopped), reason (why
+  it waits, failed or was stopped), retry_at (when a waiting one goes on), calls (to the model so
+  far), doing (what it is at: "model", "summary", or a tool and its main arguments), doing_since,
+  reviewed (Nexus asked it, once, to check what it delivered: a turn of 20 calls or more in which
+  the agent created an event is asked before it ends), started_at and ended_at. And plan, the plan the agent keeps with its plan tool: its steps, in
+  order, each {text, status: done, doing or todo, since: when it got there}, with plan_at, when it
+  last changed. And jobs: the commands it left running on SSH servers, each with id,
+  connection, command, last_line (the last it wrote, when Nexus last looked) and started_at. A
+  command an agent runs with its ssh tool runs on the server by itself; when it takes more than
+  2 minutes, or in the background, its result comes as an event ssh.<connection>.resultado
+  directed to the agent, with {job, connection, command (cut in the middle if long), seconds, exit_code, stdout, stderr}, or
+  error if it was lost or killed (after 24 hours). And wake: the wake-up the agent set for itself with
+  its wake tool, {at, note, created_at}, or null. At that time (looked at every 30 seconds) the agent
+  gets an event wake.<slug> with the note, whose source is agent:<slug>. It has one at a time, at most
+  a week ahead. And said: what it wrote as text in its open turn, which is what it says while it
+  works and reaches no one as a message: the last 4 lines, the oldest first, each {at, text (up to
+  600 characters)}; empty without an open turn. And preamble: the text Nexus itself puts in front of the agent's rules at every call
+  to the model, the same for the same grants: the kinds of text that reach it, what a pause means,
+  and what it can do, with the tool and the form of each (its SSH servers, the WhatsApp numbers that
+  are on).
+
+POST /api/agents
+: {slug, name, prompt, rules, engine_slug, event_types, environment_slug, workdir}.
+  engine_slug is one of GET /api/engines: the provider, model and effort are the engine's, and are
+  not given here. An empty engine_slug, here or in PUT, leaves the agent unplugged: it has no engine
+  (null, as are engine_kind, engine_name, provider_slug, model and effort in GET), starts no turn,
+  and what comes for it waits until it is on an engine again; so does an agent on an engine without
+  a provider. An empty rules copies the default rules,
+  of the settings. A turn has no limit of calls to the model: what stops one is the same call with
+  the same result 6 times in a row. environment_slug is the environment the agent works in, one of GET
+  /api/environments, and workdir the folder its commands start in there, as a program opened in a
+  folder: an absolute path, or one in the home, with or without ~/; "" is the home. Neither is a
+  limit: the agent may go to other folders, and use the other environments it was given. Working in
+  an environment lets the agent use it, also when it is not among that environment's agents. A
+  workdir that isn't on the server fails the command, with words that say so. Nexus writes its
+  prompt files from templates, in a new memory plugged into it to read and write: memory/<slug>/, or
+  memory/<slug>-2/ and on if that is taken. It is a memory like any other, of no agent.
+
+PUT /api/agents/{slug}
+: {name, prompt, rules, engine_slug, event_types, enabled, environment_slug, workdir}. An
+  empty rules keeps them; a null environment_slug or workdir keeps it, and an
+  empty environment_slug takes the agent out of its environment. A change to the prompt, rules or engine counts at
+  the agent's next turn, in the same session: a turn that is running ends as it started, and one that
+  waits for its provider goes on at once if the engine changed, with the new one. The agent
+  is told that its rules or instructions changed, or that it was moved to another model; what the other
+  model wrote stays in the conversation, without its reasoning.
+
+DELETE /api/agents/{slug}
+: {files} (optional): deletes the agent, with its sessions, turns, commands, grants, wake-up and
+  requests, and what was delivered to it, and answers {files: how many were deleted}. The events
+  stay, and so do its tasks and the memories plugged into it. With files true, the memories plugged
+  into it and into no other agent go too, with all their files. 409 while the agent is at work: a turn of it is open, or a
+  command of it runs on a server. An agent that asks waits for a person to approve, to delete any
+  agent, itself too. It can't be undone.
+
+GET /api/memories
+: Every memory, the cards: each folder of memory/, in order. A memory is its whole folder, like a
+  bucket of its own; files/ is Arquivos. A memory has no owner, not even the one with an agent's
+  name, and there is no memory for all agents: to share one, plug it into each. Each with folder,
+  files (how many files its folder has, up to 500), tokens (what it puts in a prompt, an estimate:
+  its SOUL.md, IDENTITY.md and MEMORY.md), updated (when one of its files last changed, or null) and
+  plugged (the agents it is plugged into: {agent, writable}). Query: folder, like
+  memory/clientes/, for only that one (none if it isn't a memory), with contents: its files, [{path,
+  size, modified, prompt}], prompt if the file goes in the prompt.
+
+GET /api/public
+: The public files of Arquivos, the newest first: [{token, path, made_by, created_at, url, exists}].
+  url is the link, which anyone opens without logging in; exists is false if the file was deleted
+  or moved by other means than this API, and then the link doesn't open.
+
+POST /api/public
+: {path}: makes a file of Arquivos, in files/, public, and answers as one of GET /api/public. A file
+  already public keeps its link. Memory is never public: paths outside files/ are refused, as are
+  names that look like a secret's (.env, *.key, *.pem, id_*). Anyone with the link sees the
+  file; an HTML page is downloaded, not opened. Deleting or moving the file through this API, or
+  deleting it with fs_delete, takes its link away; a new file at the same path isn't public.
+
+DELETE /api/public/{token}
+: Stops sharing: the link no longer opens.
+
+GET /api/agents/{slug}/memory
+: What of the files goes in the agent's prompt, and the memories plugged into it: {cards: [{folder,
+  writable}], files: [{path, card, writable, exists, chars, tokens}], tokens}. The files are the
+  covers of each card (card is its folder): its MEMORY.md, and its SOUL.md and IDENTITY.md if it has
+  them; and the index of the skills (files/skills/). An agent with no memory plugged has only the
+  skills. chars counts what goes
+  in, which is cut at 20000 characters per file; tokens is an estimate, one for each 4 characters,
+  and the tokens of the whole are their sum. The rest of the prompt (the agent's rules and prompt,
+  what Nexus says, the tools, the conversation) isn't counted here.
+
+PUT /api/agents/{slug}/cards
+: {cards: [{folder, writable}]}: the memories plugged into the agent, all of them, in order, up to
+  30, or none; it answers as GET /api/agents/{slug}/memory. A memory card is a folder of memory/, of
+  no agent, and its SOUL.md (who the agent is), IDENTITY.md (its name and style) and MEMORY.md (what
+  it must always remember) are its cover: they go in the prompt of every agent it is plugged into,
+  and the agent is told when someone else changes them, or when it is unplugged. The rest of the folder the agent reads and searches with
+  the fs tools when it needs to. writable lets the agent write in the folder; without it the agent
+  only reads it, and its writes there are refused (the fs tools and the files routes). A folder with
+  no MEMORY.md gets one. An
+  agent that plugs memories into another waits for a person to approve. The same folder may be
+  plugged into many agents.
+
+POST /api/agents/{slug}/new-session
+: The agent's next turn starts a new session: it forgets the conversation, not its files. A turn
+  that is going ends, and its events go to the new session.
+
+DELETE /api/agents/{slug}/wake
+: Cancels the wake-up the agent set; 404 if it has none.
+
+GET /api/agents/{slug}/turns
+: The agent's latest 30 turns, the newest first.
+
+GET /api/turns/{id}/messages
+: {turn, messages, more}: the turn's journal, in order, 200 at a time. Each message has at
+  ("<session>:<seq>": give it as the query after for what follows), created_at, message (as the model
+  got or wrote it: role, content, tool_calls or tool_call_id), and for a model's answer or a tool's
+  result took_ms, and for an answer tokens_in, tokens_out and tokens_cached, as the provider counts.
+
+POST /api/agents/{slug}/turn/stop
+: Asks the agent's turn to stop. It does between two steps: its events are done, with the reason,
+  and the session is told. 409 if it has none.
+
+POST /api/agents/{slug}/turn/continue
+: A turn that waits for its provider tries again now. 409 if none waits.
+
+## Profiles
+
+Everyone has a profile, under a handle: each agent (its slug) and each person (made from the first
+name). A profile's mark is drawn from its handle, in a colour its handle gives, unless it chose.
+
+GET /api/profiles
+: Each with handle, kind (person or agent), name, bio, color (0 to 7, or null for the one its handle
+  gives), mark (what its mark is drawn from, or "" for its handle), photo (the path, in the
+  files, of the photo it shows instead of its mark, or "") and language (en or pt-BR): what the web
+  app shows a person in, and what an agent writes in, as Nexus tells it at every call.
+
+PUT /api/profiles/{handle}
+: {bio, color, mark, name, photo, language}: what the profile shows of itself. language, if given,
+  is en or pt-BR; not giving it keeps the one there is. bio has up to 500 characters;
+  bio, color and mark are replaced by what is given. name, if given, is its new name, of up to 80
+  characters: an agent's is also the name it has everywhere. photo, if given, is the path of an
+  image in the files (JPEG, PNG, GIF or WebP) to make its photo from, as one that web_fetch saved
+  or that arrived on WhatsApp: Nexus keeps the middle of it, square, at 256 pixels, as a new file in
+  files/perfis/, and answers with that file's path in photo; "" takes the photo away, and not giving it keeps the
+  one there is. A person changes any profile; an agent, all of its own and only its own.
+
+## Tasks
+
+Work that someone asked of a profile, a person's or an agent's. A task has id (shown as T-<id>),
+title, body (what is wanted, and how to know it is done), status (todo, doing, waiting or done),
+waiting_for (who or what, while it waits), owner (the handle of who does it), requester (the
+handle of who asked), result (what came of it), position (its place in its column, the lowest
+first), created_at, updated_at and done_at.
+
+An agent is told about its tasks with events directed to it: task.<agent>.nova when a task becomes
+its, task.<agent>.mudou when someone else changes one, task.<agent>.nota when someone else says
+something about one it owns or asked for, and task.<agent>.feita when a task it asked for is done.
+Their context has the task: {task: "T-<id>", title, body, status, owner, requester, by, and
+waiting_for, result and note if any}. People are not told with events: they have the board.
+
+GET /api/tasks
+: Up to 500 tasks, by column and place; those done in the last 30 days only, the newest first.
+  Query: owner (a handle), status.
+
+POST /api/tasks
+: {title, body, owner, status, waiting_for}. owner is the caller if empty, and status todo. A task
+  that waits says what for. The requester is the caller: an agent, the person logged in, or for an
+  API token the first person.
+
+GET /api/tasks/{id}
+: {task, notes}: the task and what was said about it, each note with id, author, text and
+  created_at. id may be given as T-<id>.
+
+PUT /api/tasks/{id}
+: {title, body, owner, status, waiting_for, result, position}: those given change. A task that
+  changes column goes to its end, unless position says where.
+
+DELETE /api/tasks/{id}
+
+POST /api/tasks/{id}/notes
+: {text}: says something about the task, as the caller. Up to 10,000 characters.
+
+## Providers
+
+The accounts of model providers that engines use. Their keys are never shown.
+
+GET /api/provider-kinds
+: The kinds there are: kind, name, need_key, auth and engines (the names of the kinds of engine
+  that run on it). auth is "token", a key of an API, or "subscription", a person's plan (the kind
+  claude: a Claude plan, by the token that the command "claude setup-token" gives), which only the
+  engine made for it uses: Nexus's own engine never gets it, since calling an API with a plan's
+  token is what its owner forbids. The kind openai is OpenAI's API by a key, which only the Codex
+  engine uses: Codex calls it itself. sign_in is true for a plan that has no key and is signed in
+  to instead (the kind chatgpt, a ChatGPT plan, which only Codex runs on): see POST
+  /api/providers/{slug}/login.
+
+GET /api/providers
+: Each with slug, kind, name and connected (whether it has a key).
+
+POST /api/providers
+: {slug, kind, name, api_key}.
+
+PUT /api/providers/{slug}
+: {name, api_key}: an empty api_key keeps the old one.
+
+DELETE /api/providers/{slug}
+: Also when engines use it: they are unplugged (provider_slug null), and their agents wait until
+  each engine is on another provider. The sessions that used it close.
+
+GET /api/providers/{slug}/models
+: The models of the provider: id and name. For a subscription, the names Claude Code takes for the
+  newest of each family (opus, sonnet, haiku), since Nexus calls nobody with a plan's token; an
+  engine may name any other model by its id.
+
+POST /api/providers/{slug}/login
+: For a provider with sign_in: starts signing its plan in, and answers {url, code}: a page of the
+  plan's owner (OpenAI's), where a person signs in to the account and types the code, which lasts 15
+  minutes. It is Codex's own sign-in by a code ("codex login --device-auth"), run in the motor:
+  what proves the sign-in is kept there, in the provider's own folder, and never reaches Nexus. The
+  account must allow sign-in by a device code (in ChatGPT's security settings).
+
+GET /api/providers/{slug}/login
+: {signed_in, status (in Codex's own words), signing (a sign-in was started and waits for the
+  person)}, as the motor says now. It also sets the provider's connected to that.
+
+DELETE /api/providers/{slug}/login
+: Signs the plan out: Codex forgets it. Deleting the provider does the same.
+
+## Engines
+
+What makes agents think: a loop that reads what arrives, calls a model and runs its tools. An
+engine is set up once and serves the agents connected to it, so the model of several agents
+changes in one place, and an agent changes engines and stays itself. There are four kinds. The
+ones that run in the motor are the newest version of each that there was when the motor was built:
+
+- nexus: Nexus's own loop, which runs on any provider of auth "token", and never on a subscription.
+- claude: the Claude Agent SDK, which is Claude Code as an engine. It runs on a Claude subscription
+  or on a provider of kind anthropic, with Claude's models only: its maker supports no other model
+  through it, so Nexus offers none. It runs apart from Nexus, in the motor (deploy/motor), and only
+  where one is set up. The agent has the same tools of Nexus (as mcp__nexus__<name>), but fs_look.
+  The SDK keeps the conversation and sums it up by itself. An agent with no environment has only
+  Nexus's tools. An agent that works in an environment has Claude Code itself there, started over
+  SSH in its folder, with the Claude Code tools that work on that machine (Bash, Read, Edit, Write, Glob,
+  Grep, NotebookEdit) and its web search, and none that Nexus has itself (no page fetching, subagents,
+  list of its own or skills of its own); a command that opens, installs or looks for a browser of that
+  machine's own (Playwright, Puppeteer, Selenium, Chrome, Chromium, Firefox) is refused and the model
+  is told to use Nexus's browser, though `playwright test` runs a project's own tests. These tools no
+  approval of Nexus covers; that environment needs Claude Code installed, of the motor's version or
+  newer, and keeps the conversation in ~/.claude. A turn's page shows what the model said and
+  called, without its reasoning, and of each result of Claude Code's own tools the first and the
+  last 10000 characters. Moving an agent between an engine of kind nexus and one of kind claude
+  starts a new session: its files stay. A turn interrupted by a restart of Nexus goes on later, and
+  a call that was under way may then be made again.
+
+- codex: OpenAI's Codex, by its own SDK, which runs the codex command. It runs on a provider of
+  kind openai (OpenAI's API by a key) or chatgpt (a ChatGPT plan that Codex itself is signed in
+  to), in the motor too, and only where one is set up with it.
+  The agent has the same tools of Nexus (as mcp__nexus__<name>), but fs_look, and none of Codex's
+  own: no shell, no patches and no web search of its own. So an agent that works in an environment
+  works there with Nexus's ssh tools, as on Nexus's own engine, and Codex itself stays in the
+  motor. Codex keeps the conversation, on the motor's disk, and sums it up by itself. It reads
+  what arrives in the middle of its work only when it ends what it is at. A turn's page shows what
+  the model said and called, without its reasoning; the tokens of what it did between two things
+  it was told are counted with the last message of that stretch. The models are the ones that
+  version of Codex lists, which is not what the account may use: one it may not use fails at the
+  first turn. Moving an agent to or from an engine of kind codex starts a new session.
+
+- opencode: OpenCode, the open agent, by its own SDK, in the motor too, and only where one is set
+  up with it. It runs on the providers with a key that the kind nexus runs on, but the fake one
+  (Anthropic's API, and those that speak as OpenAI's chat completions do), and never on a
+  subscription: OpenCode itself calls the provider, with the key, which it keeps only while the
+  turn lasts. The agent has the same tools of Nexus, by their own names, but fs_look, and none of
+  OpenCode's own: no shell, no patches, no web, no subagents. So an agent that works in an
+  environment works there with Nexus's ssh tools. What the model is told before anything is
+  Nexus's text alone, and nothing of that machine's files reaches it. OpenCode keeps the
+  conversation, in a database for each agent on the motor's disk, and sums it up by itself. What
+  arrives in the middle of its work is read at the model's next step. On Anthropic's API the model
+  must be one that version of OpenCode knows. A turn's page shows what the model said and called,
+  without its reasoning. Moving an agent to or from an engine of kind opencode starts a new
+  session.
+
+GET /api/engine-kinds
+: The kinds there are: kind, name, providers (the kinds of provider an engine of that kind may
+  use: an engine with a provider of another kind is refused), ready (whether one can run here now)
+  note (what it runs on, like the versions of the SDK and of Claude Code, or why it can't) and
+  installs: what an engine of that kind needs installed in the environment of an agent that works
+  in one, like "Claude Code 2.1.346", or "" for a kind that needs nothing there (see POST
+  /api/environments/{slug}/engines/{kind}).
+
+GET /api/engines
+: Each with slug, kind, name, provider_slug, model, effort, summary_at, instructions and agents
+  (the slugs of the agents on it).
+
+POST /api/engines
+: {slug, kind, name, provider_slug, model, effort, summary_at, instructions}. effort is "" for the model's
+  default, or low, medium, high, xhigh or max. summary_at is how many tokens a conversation has when
+  Nexus has the agent sum it up and go on in a new session with the summary: 0 for Nexus's own
+  number, which is 150000, or from 20000 to 2000000. The tokens are those the provider counted at
+  the last call to the model, plus an estimate of what came after it. When a turn starts, two thirds
+  of the number are enough; a conversation that the model refuses for its size is summed up at once.
+  For the kind claude, summary_at is 0, and model is one the provider lists or any id of a Claude
+  model. For the kind codex, summary_at is 0, and effort may also be minimal. For the kind
+  opencode, summary_at is 0. instructions (up to 50000 characters) are what the engine is told
+  before anything, in the place of its maker's own, and before what Nexus says (the preamble, the
+  agent's rules and files); "" keeps the maker's. For the kind claude they replace Claude Code's
+  own system prompt; for codex, Codex's own instructions; for opencode and nexus, which have none
+  of their maker's here, they come first. They count from each agent's next call to the model.
+
+PUT /api/engines/{slug}
+: {name, provider_slug, model, effort, summary_at, instructions}, all of them: the slug and the kind don't
+  change. It counts for every agent on the engine, at each one's next turn, in the same session; a
+  turn that waits for its provider goes on at once if the provider or model changed. An empty
+  provider_slug unplugs the engine: it has no provider (null), and its agents wait, with what comes
+  for them, until it has one again. POST needs a provider.
+
+DELETE /api/engines/{slug}
+: Also when agents are on it: they are unplugged (engine_slug null), and wait until they are on
+  another engine.
+
+## Crons
+
+A cron creates an event of its type at set times, for the agents and sentinels that listen to it.
+Its events come from cron:<slug>.
+
+GET /api/crons
+: Each with slug, name, description (the content of its events), expression, event_type, enabled,
+  last_run_at and next_run_at.
+
+POST /api/crons
+: {slug, name, description, expression, event_type}. expression has 5 fields: minute, hour, day,
+  month and day of the week, in the server's time zone (TZ); 0 9 * * 1-5 is weekdays at 9.
+
+PUT /api/crons/{slug}
+: {name, description, expression, event_type, enabled}.
+
+DELETE /api/crons/{slug}
+
+POST /api/crons/{slug}/run
+: Creates its event now.
+
+## Sentinels
+
+A sentinel is a script, run by Deno for each event of the types it listens to. It gets
+{event, last, secrets}: the event, its last output (null at first) and the secrets chosen for it.
+What it returns is its output: a text, or JSON for anything else; nothing is "". It creates an
+event of its event_type with the output every time there is one (fires "output") or when it
+differs from the last (fires "change", where the first output is only kept). A script reaches only
+the internet: not the disk, the environment or the local network, where Nexus keeps its keys and
+its database. Scripts run in a sandbox of their own (`nexus sentinel-host`, in its own container,
+found with NEXUS_SENTINEL_URL), where nothing of Nexus's is. It may import npm:package@1. A run stops after 1 minute, has 256 MB of memory, and
+returns up to 1 MB; what it prints is kept up to 16 KB. One that fails is tried again after 1 and 2
+minutes, and then the event is pending for it.
+
+GET /api/sentinels
+: Each with slug, name, description, code, fires, event_type, secrets, event_types (that it listens
+  to), enabled, last_output, last_run_at, last_error and last_log (what it printed).
+
+POST /api/sentinels
+: {slug, name, description, code, fires, event_type, secrets, event_types}. An empty event_type is
+  sentinel.<slug>. A script looks like:
+  export default async function ({ event, last, secrets }) { return "..." }
+
+PUT /api/sentinels/{slug}
+: {name, description, code, fires, event_type, secrets, event_types, enabled}.
+
+DELETE /api/sentinels/{slug}
+
+DELETE /api/sentinels/{slug}/state
+: Forgets the last output: the next one is only kept.
+
+POST /api/sentinels/test
+: {code, secrets, slug (optional, for its last output)}: runs the code for a test event and answers
+  {output, log, error}. It keeps nothing and creates no event. In what a script returns or prints,
+  here and when a sentinel runs, the value of a secret (of 6 characters or more) comes as
+  [secret KEY].
+
+## Environments
+
+Where agents work: a Linux that Nexus reaches by SSH. An agent's tools call it a connection, or an
+SSH server. There is one kind, ssh. Secrets are never shown. An agent may use the environments it
+was given (agents, or all_agents) and the one it works in (see environment_slug in Agents), where
+its commands start in its folder.
+
+GET /api/environments
+: Each with slug, kind, name, enabled, config, info, agents (who may use it), all_agents and
+  homes: the agents that work there, each {agent, dir}, dir being the folder its commands start in
+  ("" for the home).
+
+POST /api/environments
+: {slug, kind, name, config, secret, agents, all_agents}. For ssh, config is {host, port, user,
+  auth}: auth "password", with the password as secret, or "key", where an empty secret makes
+  Nexus create a key, whose public key is in info.public_key.
+
+PUT /api/environments/{slug}
+: {name, config, secret, agents, all_agents, enabled}. An empty secret keeps the old one; a
+  password must be given again when the host or port changes. For ssh, config.forget_host_key trusts
+  the server's key again from the next connection.
+
+DELETE /api/environments/{slug}
+
+POST /api/environments/{slug}/test
+: Connects, and answers {ok, result, engines}. engines is what each engine that runs inside an
+  environment finds on that machine: {kind, name, has, needs, ok}. Today that is the kind claude,
+  whose agents need Claude Code there to work in it: has is like "Claude Code 2.1.346", or "" if
+  there is none, needs is the version the motor carries, and ok is whether what is there is that
+  one or newer. It is [] where no such engine is set up.
+
+POST /api/environments/{slug}/engines/{kind}
+: Installs on the machine what an engine of that kind needs to run there. For claude, the Claude
+  Code of the version the motor carries, with Anthropic's own installer (curl -fsSL
+  https://claude.ai/install.sh | bash -s <version>), for the user of the connection, in its home:
+  the machine needs curl, bash and the internet. It takes a minute or two, and answers {ok, result
+  (the end of what the installer said), engines (as in the test)}. Asked again, it updates what is
+  there. An engine of kind nexus runs in Nexus and needs nothing there: that is a 400. Nexus never
+  installs anything by itself.
+
+## Browsers
+
+Real Chromes that agents drive and people watch and drive, each with its own saved data, so its
+logins stay between uses. They run in a container apart from Nexus, and reach the internet but not
+the local network. At most 3 are open at once, each with up to 4 tabs; one closes by itself after
+its idle_minutes without use, unless someone watches it, an agent's request waits in it, or it has
+keep_open, which also makes Nexus open it again whenever it finds it closed. One
+driver at a time: an agent drives by acting, and a person takes the browser at once by acting on
+it. What a person types is never recorded. Events about a browser have the source browser:<slug>:
+browser.<slug>.devolvido (a person is done, with the page as it is), .recusado (they declined what
+an agent asked), .sem_resposta (nobody answered a request in 24 hours) and .caiu (it stopped by
+itself), directed to the agent they are for. An agent asks with the tool browser_ask, which also
+creates browser.<slug>.ajuda.
+
+A watcher is a script that runs in the pages of a site, in a browser, and tells Nexus when
+something happens there, so that nobody has to look again and again: a notification that came, a
+number that changed. It is JavaScript that calls nexus.emit(data), with any data that goes in
+JSON, up to 4,000 characters; each call becomes an event browser.<slug>.vigia.<watcher>, with the
+source browser:<slug> and the context {browser, watcher, url, title, data}, for who subscribes
+to it and for the watcher's agents. With only_changes, which is the default, a call that tells the
+same as the last one makes no event, and neither does the first one, which only says where things
+start: so `setInterval(() => nexus.emit(document.title), 5000)` is a whole watcher, of a page
+whose title tells of what is new. The script runs each time a page of the site of its url loads,
+apart from the page's own scripts, as a browser extension's does: it sees and changes the page, but
+shares no variables with it, and the page can't call nexus.emit. Nexus keeps a tab on that url
+while the browser is open, and a watcher only runs while it is: give the browser keep_open. An
+error in the script, and events past max_per_hour, which are left out, are told in last_error;
+an error inside a timer or a listener isn't seen, so catch your own.
+
+GET /api/browsers
+: {browsers, host, setup, max_open, max_tabs}. Each browser has slug, name, description (for
+  agents: what it is for), enabled, agents (who may use it), all_agents, idle_minutes, tabs (the
+  addresses it had when it last closed), memory and disk (bytes), request (what an agent asked a
+  person to do in it and waits: {id, agent_slug, reason, created_at}, or null) and state, null if
+  it is closed: {open, driver ("", user or agent:<slug>), waiting (the agent that is told when the
+  person gives it back), tabs: [{n, url, title, current, loading, width, height, mobile}], dialog,
+  cursor, viewers}. Each also has keep_open and watchers: [{slug, name, url, script, agents,
+  only_changes, max_per_hour, enabled, last_payload (what it last told), last_event_at,
+  last_error}]. host
+  is how the browsers' container is: {chrome (its version), sandbox (whether Chrome's own sandbox
+  runs there), memory, memory_limit, disk_free}, or null if it doesn't answer. setup is false when
+  Nexus has no browsers' container.
+
+POST /api/browsers
+: {slug, name, description, agents, all_agents, idle_minutes (15 if not given), keep_open}.
+
+PUT /api/browsers/{slug}
+: {name, description, agents, all_agents, idle_minutes, keep_open, enabled}. Turned off, it closes.
+
+POST /api/browsers/{slug}/watchers
+: {slug, name, url, script, agents, only_changes (true if not given), max_per_hour (20 if not
+  given, up to 600)}. An agent may give watchers to the browsers it was given. A script that isn't
+  JavaScript is refused, when a browser is open to check it. The pages of the site are loaded again.
+
+PUT /api/browsers/{slug}/watchers/{watcher}
+: {name, url, script, agents, only_changes, max_per_hour, enabled}. A script or a url that changes
+  starts over: what it last told is forgotten.
+
+DELETE /api/browsers/{slug}/watchers/{watcher}
+
+DELETE /api/browsers/{slug}
+: Deletes the browser and what it saved: its logins are lost.
+
+DELETE /api/browsers/{slug}/data
+: Deletes what it saved, its logins above all, and keeps the browser.
+
+POST /api/browsers/{slug}/start
+: Opens it, with the tabs it had. Answers its state.
+
+POST /api/browsers/{slug}/stop
+: Closes it. Its logins are kept.
+
+POST /api/browsers/{slug}/act
+: Does in it what the agents' browser tools do, and answers {text}: the page as text, with what
+  can be acted on numbered, like [7] button "Entrar". {action, ...}: open {url (or back, forward,
+  reload), new_tab}; read {start, wait_for, tab}; click {ref, double}; type {ref, text, enter};
+  key {key, times}; mouse {strokes, button, double}, for what has no number: each stroke is a list
+  of numbers x1, y1, x2, y2, ... in pixels of the page's picture, one point to click there and more
+  to press at the first, go through the others and let go at the last (a line drawn, a drag), up to
+  60 strokes and 4000 points, with button left, right or none (only going over the points);
+  size {width, height, mobile}, which gives the current tab's page another size,
+  as 390 by 844 with mobile for a phone, and loads it again; close {tab; without it, the whole
+  browser}. ref is a number of the last page
+  you got. An agent may act only in a browser it was given, and gets 409 while a person or
+  another agent drives. As a person, it takes the browser.
+
+POST /api/browsers/{slug}/go
+: For a person at the page: {url, new_tab} opens an address without waiting for the page.
+
+GET /api/browsers/{slug}/screenshot
+: A JPEG of the current tab, 1280x800.
+
+POST /api/browsers/{slug}/take
+: The person calling drives from now on. Only for people.
+
+POST /api/browsers/{slug}/give
+: {note}. The person is done: the agent that asked for the browser, or that was driving when the
+  person took it, gets browser.<slug>.devolvido with the note, what the person did in kinds and
+  counts, and the page. An open request for it is closed as done. Only for people.
+
+GET /api/browsers/{slug}/actions
+: What was done in it, the newest 100 first: {id, at, actor (agent:<slug>, user or nexus), kind,
+  url, detail}. Query: before (an id, to go on). Never what was typed. Kept for 30 days.
+
+GET /api/browser-memory
+: How much memory the browsers used, sampled every 2 minutes and kept for 7 days: {step (seconds
+  between points), limit (the container's, 0 if unknown), container: [[unix seconds, bytes]],
+  browsers: {slug: [[unix seconds, bytes]]}}, the oldest first. A closed browser has no points,
+  so a gap longer than step is a time it was closed. Query: hours (1 to 168, 24 by default); a
+  point is the highest of its stretch when the hours hold more than 360 samples.
+
+GET /api/browser-requests
+: What agents asked people to do in browsers. Query: status (open, done, declined, expired).
+
+POST /api/browser-requests/{id}/done
+: {note}. A person did what was asked: the agent gets browser.<slug>.devolvido. Only for people.
+
+POST /api/browser-requests/{id}/decline
+: {note}. A person won't do it: the agent gets browser.<slug>.recusado. Only for people.
+
+GET /ws/browsers/{slug}
+: A WebSocket, for people: the browser live. Binary messages are JPEGs of the current tab, sent
+  when the page paints; text ones are its state, as in GET /api/browsers, or {error}. It takes
+  what the person does, as JSON: {t: "mouse", type (mousePressed, mouseReleased, mouseMoved,
+  mouseWheel), x, y, button, buttons, clicks, mods, dx, dy}, {t: "key", type (keyDown, keyUp),
+  key, code, vk, mods}, {t: "text", text} (typed or pasted text), {t: "nav", url (or back,
+  forward, reload)}, {t: "tab", n}, {t: "closetab", n}, {t: "size", w, h, mobile} and {t: "dialog",
+  accept, text}. Coordinates are pixels of the picture, which has the size of the tab's page:
+  1280x800 unless it was given another.
+
+## Files
+
+The files, in a bucket with two folders. memory/ has the memories, each a folder of its own, of no
+agent, plugged into agents. files/ has
+the rest, Arquivos: work, deliverables, files/skills/, files/perfis/ (the profiles' photos) and
+files/whatsapp/<slug>/ (the media that arrives on WhatsApp). Nothing is written outside the two
+folders. Everyone reads and writes everywhere else, except an agent in a memory plugged into it to
+read only. A text file has up to 100,000 bytes, and media up to 20 MB. Until 2026-12-15 the folders
+were agents/, cards/, shared/, skills/ and whatsapp/: Nexus moved them when it started, and an old
+path that isn't found says where it went.
+
+GET /api/files
+: What is in a folder. Query: dir, like files/ (none for the top). Answers {folders, files: [{path,
+  size, modified}], more}.
+
+GET /api/files/{path}
+: {content, author, version}, for a text file. With ?raw, the file as it is, of any kind, like the
+  media that arrives on WhatsApp: agents look at images and PDFs with the fs_look tool instead.
+
+PUT /api/files/{path}
+: {content, version}: creates the file with an empty version, or replaces it with the version that
+  was read. 409 if it changed meanwhile or already exists.
+
+DELETE /api/files/{path}
+
+POST /api/transcribe
+: {path}: what an audio of the files says, as {text}, by the provider that transcribes (the
+  setting audio_transcription, or else the first provider of a kind that does, like Groq). 409 if
+  none does, 404 if the file isn't there, 502 if the provider failed. The chat sends a voice
+  message with what it says.
+
+PUT /api/uploads/{path}
+: The body is the file itself, as it is, of any kind and up to 20 MB: an image, a video, a PDF. It
+  is kept at that path, replacing the file there, with its type by its name or else its content.
+  Answers {path, version, size}. 413 if it is larger. For text that people and agents edit, use
+  PUT /api/files/{path}, which checks the version. An agent brings a file from a server with the
+  ssh_download tool: nexus_api sends JSON only.
+
+POST /api/file-moves
+: {from, to}: takes a file of any kind to another path, with its content, author and type. Answers
+  {path, version}. 400 if there is a file at that path already; 404 if there is none to move. A
+  file moved to files/tmp/ leaves the search. With from and to ending in /, it moves a folder with
+  all it has, keeping where each file is inside it, and answers {path, files}: up to 2000 files, and
+  nothing moves if any would replace a file. What moves stops being public. A whole memory moved to
+  another folder of memory/ stays plugged where it was, and moved out of memory/ it is unplugged.
+
+POST /api/file-copies
+: {from, to}: copies a file of any kind to another path, with its content and type, as written by
+  who copies; or, with both ending in /, a folder with all it has, up to 2000 files. Answers {path,
+  version} or {path, files}. 400 if a file is at that path already: nothing is replaced.
+
+DELETE /api/folders/{path}
+: Deletes a folder with every file in it, up to 2000, and answers {files}; an empty folder the
+  store kept goes too. A whole memory deleted is unplugged from every agent. A folder exists while it has a file: to make an empty one, the web writes an
+  empty .keep in it, which it doesn't show.
+
+## Search
+
+Text files are indexed by what they say, in passages: all of them but those in files/tmp/, those with a
+secret's name (.env, *.key, *.pem, id_*), those over 1 MB, and data (.json, .csv, .log) over 20 KB.
+A file written through Nexus is indexed in seconds; one written straight to the bucket, within 10
+minutes. Agents search with their fs_search tool, read a passage it found with fs_read and its lines,
+and each turn starts with up to 3 pointers to notes
+in the agent's memory, in those plugged into it and in the skills that match what arrived, by meaning. What an
+audio that arrives on WhatsApp says is kept beside it, as <audio>.md, so that it is found too.
+
+GET /api/search
+: Query: q (a question, or words), also (other ways to say it, may repeat), folder (only paths that
+  start with it), author (only files last written by it), since (a date), limit (1 to 10; 5 if not
+  given). It answers {results, index}: up to two passages of a file, each with path, lines, match
+  (strong, fair or weak; or "has the words"), score, title, author, modified and text. index says how
+  they were found: "by meaning and words", or "by words only" and why. Without q, it answers how the
+  index is: {files, skipped, waiting, chunks, with_vector, model}.
+
+## Skills
+
+Skills, as in Anthropic's Agent Skills: each is a folder files/skills/<name>/, with a SKILL.md
+that starts with name and description between --- lines, then has the instructions; the other files
+of the folder, like scripts or references, are read when the instructions say so. Every agent has
+every skill: its prompt lists each one's name and description (up to 1,024 characters), and it reads
+the SKILL.md when one fits. A new or changed skill reaches open sessions with their next events. Edit
+a skill's files with the files routes. Names have lowercase letters, digits and -, up to 64.
+
+GET /api/skills
+: Each with name (its folder), title (the name in its SKILL.md, if another), description, files,
+  modified and missing (true if it has no SKILL.md, so agents don't see it).
+
+POST /api/skills
+: {name, description, instructions}: writes files/skills/<name>/SKILL.md. 400 if it exists.
+
+POST /api/skills/import
+: {url, name}: copies a skill from a folder of a repository on GitHub, with all its files, like
+  https://github.com/anthropics/skills/tree/main/skills/pdf, or the URL of its SKILL.md. Without a
+  name, it is the one in its SKILL.md, or the folder's. Up to 200 files and 50 MB in all, 20 MB each.
+  GitHub lets each address list folders only 60 times an hour without a key. It doesn't replace a
+  skill that exists.
+
+DELETE /api/skills/{name}
+: Deletes all the files of the skill. Answers {deleted}: how many.
+
+## Approvals
+
+What an agent does here it does as a person would, but for some calls, which wait for a person:
+- POST /api/tokens (a token acts as a person, outside of any turn);
+- PUT /api/agents/{slug} that changes another agent's rules, instructions or engine, or the
+  environment of any agent, itself too (its engine goes there with its provider's key); POST
+  /api/agents with an environment; DELETE /api/agents/{slug};
+- POST /api/environments and PUT /api/environments/{slug};
+- PUT /api/agents/{slug}/cards on another agent, or that takes out of the agent calling, or makes
+  writable, a memory plugged into it to read only;
+- PUT /api/browsers/{slug} that changes which agents use the browser (it keeps people's logins);
+- POST and PUT of webhooks and integrations whose URL isn't on the internet (this machine, its
+  network, a cloud's metadata), which agents' own tools don't reach;
+- POST /api/sentinels, PUT /api/sentinels/{slug} that changes the script or the secrets, and POST
+  /api/sentinels/test, when the sentinel reads
+secrets. Asked by an agent, these answer 202 with {approval: "A-<id>", status: "waiting", note} and do
+nothing yet; the same call asked again is the same approval. People are told with an event
+nexus.agent.<slug>.aprovacao. When a person decides, the agent gets an event approval.<slug>.aprovada,
+with what the call answered then (it ran exactly as the agent wrote it, as the agent's), or
+approval.<slug>.negada, with the person's note if any.
+
+GET /api/approvals
+: Those that wait, the oldest first, then the latest 30 decided. Each has id, agent_slug, what (the
+  call in a sentence, for a person), method, path, body (the JSON the agent sent, as text), status
+  (waiting, approved, denied), decided_by (a person's handle), decided_at, note, answer_code (the
+  status the call answered, once approved) and created_at.
+
+GET /api/approvals/{id}
+: One of them; the id may come as A-<id>. For the agent that asked, it has answer too: what the call
+  answered, given once and then forgotten, since it may be a key.
+
+POST /api/approvals/{id}/approve and POST /api/approvals/{id}/deny
+: Only for a person logged in on the web: not for agents, and not with an API token. deny takes
+  {note}, optional. approve runs the call and answers the approval with its answer_code; 409 if it
+  was decided already.
+
+## API tokens
+
+Tokens to use this API from elsewhere, as a person: send Authorization: Bearer <token>.
+
+GET /api/tokens
+: Each with id, name, created_at and last_used_at. The tokens themselves are never shown again.
+
+POST /api/tokens
+: {name}: answers {id, token}. The token is shown only here.
+
+DELETE /api/tokens/{id}
+: The token stops working.
+
+## Webhooks
+
+A webhook gets each event of the types it listens to: a POST of {id, type, context, source,
+parent_ids, created_at}, with the headers X-Nexus-Event (the type) and X-Nexus-Delivery (the id),
+and its own headers, as the place it posts to wants them (an Authorization, an API key). One that
+fails (no answer in 15 seconds, or not 2xx) is tried again after 1, 2, 4 and 8 minutes. Webhooks
+don't count in an event's status.
+
+GET /api/webhooks
+: Each with slug, name, url, headers (the names of its own headers), enabled, event_types, waiting
+  (events still to send), last_sent_at, last_status and last_error. The headers' values are never
+  shown.
+
+POST /api/webhooks
+: {slug, name, url, headers, event_types}. url starts with http:// or https://; headers is
+  {name: value}, up to 20, without Host, Content-Length, Transfer-Encoding or Connection, and a
+  value has no line break.
+
+PUT /api/webhooks/{slug}
+: {name, url, headers, event_types, enabled}. In headers, an empty value keeps the old one, and a
+  header left out goes; headers null keeps them all. When the url changes, the headers' values must be
+  given again: kept ones don't follow the webhook to another address (400 otherwise).
+
+DELETE /api/webhooks/{slug}
+
+POST /api/webhooks/{slug}/test
+: Sends a test event, of the type test, now: answers {ok, status, error}.
+
+## WhatsApp
+
+Numbers of WhatsApp that are instances, already linked, in an Evolution Go server: Nexus never
+creates, links or deletes an instance. To get the events of a number, Nexus makes its instance send
+them on WebSockets too, of the categories its kinds need: it keeps the instance's webhook, RabbitMQ,
+NATS and categories, but a webhook of the instance also gets the categories added. Nexus listens on
+the broadcast WebSocket of each server (an integration) that has an enabled number, and checks the
+instances every 30 seconds. For the kinds the
+number chose, it creates events whatsapp.<slug>.<kind>, from whatsapp:<slug>. The kinds are
+mensagem (what arrives), enviada (what the number sends, from Nexus or from the phone), leitura,
+presenca, conversa, historico, chamada, conexao, etiqueta, contato, perfil, grupo and canal. A
+mensagem has chat, from, name, id, from_me, group, time, type, media, text, and message as
+Evolution Go sends it; from_alt is the sender's other address (a number or a LID), quoted is the
+message it answers ({id, from, text}), and edit says it edits one. The others have event and data.
+What only WhatsApp's apps use is left out of message and data: keys, hashes, thumbnails, where the
+media is on WhatsApp's servers, and any other text of more than 400 characters with no spaces; a
+message whose media wasn't kept stays whole. WhatsApp sends the HD version of a video apart from
+the video, and each photo of an album apart from the first: that mensagem has part_of, the id of
+the message it is a part of, a note that says what it is, and its own file. Media that arrives (image, audio, video,
+document, sticker, up to 20 MB) is kept in files/whatsapp/<slug>/<date>/<id>.<ext>, and the mensagem says
+where in file, with file_type and file_size, or why not in file_error. Agents look at images and
+PDFs with fs_look. Audio is transcribed, in transcript, by the provider of the setting
+audio_transcription, or transcript_error says why not. A context of more than 100,000 bytes keeps
+only its small fields, like chat, id, text, file and reply, and says what it left out. Events that arrive while Nexus is not listening are lost. An agent that
+listens to whatsapp.<slug>.* also gets what it sent, as enviada.
+
+To send, create an event whatsapp.<slug>.enviar (an agent emits it): its context is the text, and
+it goes to the chat of the message it answers: the nearest message of the number among those it
+follows from, also through a command's result, a wake-up or another agent's event; or its context is
+{"to": "<number with the country code, or a JID>", "text": "..."}. To send a file, the context is
+{"file": "<path in the files>", "caption": "..."} or {"url": "https://...", "caption": "..."}, with
+to if it answers no message (text works as the caption too). It goes as a photo (JPEG, PNG, WebP),
+video (MP4), audio (any, as a voice note) or else a document, by its type; "type" (image, video,
+audio or document) chooses, and "filename" names a document. A file of the files has up to 20 MB.
+Every mensagem that arrives says so in its reply field. Its delivery to whatsapp:<slug> is done when sent, with the chat and the id
+of the message in its reason; one that fails is tried again after 1 and 2 minutes, and then is
+pending; one that can't go as it is (no chat to answer, no such file, a wrong type) is pending at
+once. An agent's emit refuses what can't go, creating nothing; and when an event an agent created
+ends pending, the agent gets an event whatsapp.<slug>.nao-enviada, directed to it, with the reason. For anything else, like polls, stickers or reactions, use the call route below.
+
+GET /api/integrations
+: The integrations: outside servers Nexus is joined to, as many of each kind as wanted. Each has
+  slug, kind, name, url, created_at and updated_at; its key is never shown. The only kind is
+  evolution, an Evolution Go server, whose instances are the numbers.
+
+POST /api/integrations
+: {slug, kind, name, url, api_key}: api_key is the server's global key. Nexus checks it first.
+
+PUT /api/integrations/{slug}
+: {name, url, api_key}: an empty api_key keeps the old one, unless the url changed: then give the
+  key again. Nexus checks a new url or key first.
+
+DELETE /api/integrations/{slug}
+: Takes it out of Nexus, with its numbers; on the server, everything stays as it is.
+
+GET /api/integrations/{slug}/instances
+: The instances of its server: id, name, connected, phone, events (the categories it sends),
+  websocket, webhook (whether it has one) and used_by (the slug of its number in Nexus, or "").
+
+GET /api/whatsapps
+: {numbers, kinds, default_kinds}. Each number has slug, name, integration, instance_id, kinds, enabled (whether
+  Nexus listens to it), connected, listening (Nexus gets its events now), phone, last_event_at and
+  last_error.
+
+POST /api/whatsapps
+: {slug, name, integration, instance (its id or name), kinds}: integration is the slug of the
+  server, and may be left out when there is one; kinds null is the default ones. An instance is one
+  number. The slug is unique in all of Nexus: it is in the event types.
+
+PUT /api/whatsapps/{slug}
+: {name, kinds, enabled}.
+
+DELETE /api/whatsapps/{slug}
+: Nexus stops using it; the instance stays as it is.
+
+GET /api/whatsapps/{slug}/status
+: {connected, logged_in, name}, from the server.
+
+POST /api/whatsapps/{slug}/call
+: {method, path, body}: calls any route of Evolution Go as the number, and answers {status, body}.
+  For a number, use the digits with the country code, or a JID (like 5511999999999@s.whatsapp.net
+  or a group's ...@g.us). Some routes: POST /send/text {number, text}, /send/media {number, url,
+  type: image, video, audio or document, caption, filename}, /send/poll, /send/location,
+  /send/contact, /send/sticker, /send/link, /send/button, /send/list, /send/carousel,
+  /send/status/text; /message/react {number, id, reaction}, /message/markread, /message/presence,
+  /message/edit, /message/delete, /message/downloadmedia {message}; /chat/archive, /chat/pin,
+  /chat/mute; /group/create, /group/info, /group/participant, /group/name, /group/description,
+  /group/invitelink, /group/leave, GET /group/list; /community/create; /label/chat, GET
+  /label/list; /user/check {number: [...]}, /user/info, GET /user/contacts, /user/block,
+  /user/profileName, /user/profileStatus; /call/reject; /newsletter/list. A body has up to 1 MB:
+  send media by url. The full list is in the server's /swagger/index.html.
+
+## Map
+
+The map is the whole Nexus in 3D, on a floor: every agent, its engine and that engine's provider, the
+memories, browsers and environments, with a cable for each connection, and the events machine, with a
+hose to every agent. It places each piece itself; a piece moved by hand stays where it was put. A
+piece is named agent:<slug>, engine:<slug>, provider:<slug>, memory:<folder>, browser:<slug>,
+env:<slug>, or hub:events for the events machine; x runs from left to right and z
+from the back to the front, in the map's units (an agent stands on about 20 of them).
+
+GET /api/map/places
+: Where the pieces that were moved stand: [{item, x, z}]. A piece that isn't here is where the map
+  puts it.
+
+PUT /api/map/places
+: {places: [{item, x, z}], forget: [item]}: keeps where pieces stand, and forgets where others
+  were, so that the map places them again; up to 500, all or none. x and z are from -10000 to
+  10000. It answers as GET /api/map/places.
+
+DELETE /api/map/places
+: Forgets where every piece was put: the map places them all itself again.
+
+## Settings
+
+GET /api/settings
+: {agent_rules, audio_transcription, alerts_whatsapp}. agent_rules are the default rules, which each
+  new agent copies: a change counts for the agents created after it. audio_transcription is
+  "<provider>/<model>", the provider that transcribes the audio that arrives on WhatsApp; empty is
+  the first provider of the kind Groq, with whisper-large-v3-turbo. alerts_whatsapp is
+  "<whatsapp slug>:<number>": Nexus sends there, by itself, what it tells in the events
+  nexus.agent.<slug>.espera and .falha; empty is nowhere.
+
+PUT /api/settings
+: {agent_rules, audio_transcription, alerts_whatsapp}: changes those given.
+
+## Secrets
+
+Values that sentinels may read. Their values are never shown.
+
+GET /api/secrets
+: The keys.
+
+PUT /api/secrets/{key}
+: {value}: creates or replaces it.
+
+DELETE /api/secrets/{key}
+
+## Only for people
+
+POST /api/logout and GET /api/me are about a person's login: an agent asks neither. What follows is
+only for a person logged in on the web: not for agents, and not with an API token, which is nobody
+in particular. The people who use Nexus are all the same: each sees and does what the others do,
+and lets others in.
+
+POST /api/login
+: {email, password, code}: answers {email, name, handle, must_change, two_step} and sets the cookie
+  of the login, which lasts 30 days. code is the six digits of the person's authenticator app, for
+  one who set it up: without it the answer is 401 "the code of your authenticator app is needed",
+  and a code works once. Wrong attempts are counted in a quarter of an hour: 10 of an address (an
+  IPv6 one by its /64), and 20 of a user from addresses it never logged in from in the last 90
+  days; past that the answer is 429 until they are older than that. A user that is turned off
+  gets 403. The counts are in memory: Nexus starting again forgets them.
+
+GET /api/me
+: {email, name, handle, must_change, two_step}. While must_change is true, the password was
+  chosen by someone else: everything but this, PUT /api/me/password and POST /api/logout answers
+  403 "choose a new password first".
+
+PUT /api/me/password
+: {current, password}: changes one's own password, which has 12 characters or more and up to 72
+  bytes, and logs out everywhere else.
+
+POST /api/me/two-step
+: {password}: starts setting up the two-step login, and answers {secret, uri}: what an
+  authenticator app takes, typed or as a QR code of uri. Nothing changes until a code is given.
+
+PUT /api/me/two-step
+: {code}: a code of the app that got the secret turns the two-step login on. Codes are the ones of
+  RFC 6238: six digits, each 30 seconds, and the one before and the one after are taken too.
+
+POST /api/me/two-step/off
+: {password}: turns one's own two-step login off.
+
+GET /api/users
+: Everyone: {handle, email, name, enabled, must_change, two_step, created_at, last_login,
+  sessions (where it is logged in now)}.
+
+POST /api/users
+: {email, name, password}: lets someone in, and answers {handle}. The password is passed on by who
+  creates the user, which chooses its own at the first login.
+
+PUT /api/users/{handle}
+: {email, name, enabled}. A user is never deleted: one that is off logs in nowhere, and what it did
+  keeps its name. Nobody turns itself off, so there is always someone who gets in.
+
+POST /api/users/{handle}/password
+: {password}: gives another user a password, for one who forgot its own. It is logged out
+  everywhere and chooses another at the next login.
+
+DELETE /api/users/{handle}/two-step
+: Turns another user's two-step login off, for one who lost the phone.
+
+DELETE /api/users/{handle}/sessions
+: Logs a user out everywhere.
+
+GET /api/logins
+: The newest 100 attempts to log in that were checked: {id, at, email, handle ("" if the email is
+  nobody's), ok, why ("", password, code or off), ip, agent (the browser)}. They are kept 90 days.
+  The ones refused for being too many aren't kept.

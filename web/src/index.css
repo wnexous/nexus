@@ -1,0 +1,487 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/martian-mono/wdth.css";
+
+/* Nexus is dark only: <html class="dark">. */
+@custom-variant dark (&:is(.dark *));
+
+/* The theme. Everything that gives Nexus its look is named here: the neutrals,
+   the glass, the radii, the shadows and the type. A component asks for a
+   token by name and never writes a colour of its own. */
+@theme inline {
+    --font-sans: 'Inter Variable', -apple-system, 'SF Pro Text', system-ui, sans-serif;
+    --font-heading: var(--font-sans);
+    --font-mono: var(--mono-family);
+
+    /* Four sizes only: rank comes from size and weight. The largest is a
+       page's title. */
+    --text-xs: 0.75rem;
+    --text-xs--line-height: 1rem;
+    --text-sm: 0.875rem;
+    --text-sm--line-height: 1.25rem;
+    --text-base: 1rem;
+    --text-base--line-height: 1.5rem;
+    --text-lg: 1.75rem;
+    --text-lg--line-height: 2.125rem;
+
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+
+    /* The neutrals and the two that aren't, by name. The names are from the
+       look before this one, and are kept so that nothing had to be renamed:
+       ink is the dark and the glass over it, paper the light, ocre what
+       stands out, which is now only brighter, and tijolo what stops. */
+    --color-ink-0: var(--ink-0);
+    --color-ink-1: var(--ink-1);
+    --color-ink-2: var(--ink-2);
+    --color-ink-3: var(--ink-3);
+    --color-ink-4: var(--ink-4);
+    --color-ink-5: var(--ink-5);
+    --color-ink-6: var(--ink-6);
+    --color-paper: var(--paper);
+    --color-paper-dim: var(--paper-dim);
+    --color-ocre: var(--ocre);
+    --color-tijolo: var(--tijolo);
+    --color-verde: var(--verde);
+
+    /* Radii: controls are softly round, cards roundly so, and what is small
+       is a pill. */
+    --radius-sm: 8px;
+    --radius-md: 10px;
+    --radius-lg: var(--radius);
+    --radius-xl: 20px;
+    --radius-2xl: var(--radius-card);
+    --radius-3xl: 28px;
+    --radius-4xl: 32px;
+}
+
+:root {
+    /* Black and graphite, with no tint of their own. */
+    --ink-0: #000000; /* the deepest: what covers the page under a dialog */
+    --ink-1: #0b0b0d; /* the ground */
+    /* Glass: white, a little of it, over whatever is behind. */
+    --ink-2: rgb(255 255 255 / 0.065); /* a card */
+    --ink-3: rgb(255 255 255 / 0.12); /* lit: hover, chosen, fills */
+    --ink-4: rgb(255 255 255 / 0.1); /* hairlines */
+    --ink-5: rgb(255 255 255 / 0.16); /* borders of controls */
+    --ink-6: #8e8e93; /* secondary text */
+    --paper-dim: #d1d1d6;
+    --paper: #f5f5f7;
+
+    --mono-family: 'Martian Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+
+    /* Almost no colour: what stands out is brighter, not coloured. Only what
+       stops or failed has one, and a quiet one. */
+    --ocre: #f5f5f7;
+    --ocre-strong: #ffffff;
+    --tijolo: oklch(0.74 0.115 25);
+    --verde: #d1d1d6;
+
+    /* The tones a profile's mark can take: greys, cool and warm, told apart
+       by how light they are and by the mark's shape. */
+    --mark-0: oklch(0.88 0.012 250); /* névoa */
+    --mark-1: oklch(0.8 0.022 70); /* areia */
+    --mark-2: oklch(0.7 0.014 240); /* ardósia */
+    --mark-3: oklch(0.93 0.012 90); /* marfim */
+    --mark-4: oklch(0.66 0.024 50); /* bronze */
+    --mark-5: oklch(0.84 0.006 286); /* prata */
+    --mark-6: oklch(0.58 0.012 250); /* grafite */
+    --mark-7: oklch(0.75 0.02 40); /* argila */
+
+    /* Glass, where it floats over the page: the bar on top, the menu, a
+       dialog. It blurs what is behind it, and is dark enough to be read on. */
+    --glass: var(--ink-2);
+    --glass-border: rgb(255 255 255 / 0.11);
+    --glass-float: rgb(24 24 27 / 0.72);
+    --glass-blur: blur(30px) saturate(150%);
+    --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.12), inset 0 -1px 0 rgb(255 255 255 / 0.03);
+    --shadow-float: 0 24px 60px rgb(0 0 0 / 0.5);
+    --radius-card: 24px;
+
+    --background: var(--ink-1);
+    --foreground: var(--paper);
+    --card: var(--glass);
+    --card-foreground: var(--paper);
+    --popover: var(--glass-float);
+    --popover-foreground: var(--paper);
+    --primary: var(--paper);
+    --primary-foreground: #000000;
+    --secondary: var(--ink-3);
+    --secondary-foreground: var(--paper);
+    --muted: rgb(255 255 255 / 0.09);
+    --muted-foreground: var(--ink-6);
+    --accent: var(--ink-3);
+    --accent-foreground: var(--paper);
+    --destructive: var(--tijolo);
+    --border: var(--ink-4);
+    --input: var(--ink-5);
+    --ring: rgb(255 255 255 / 0.55);
+    --chart-1: var(--mark-0);
+    --chart-2: var(--mark-2);
+    --chart-3: var(--mark-4);
+    --chart-4: var(--mark-5);
+    --chart-5: var(--mark-7);
+    --radius: 12px;
+    --sidebar: rgb(255 255 255 / 0.045);
+    --sidebar-foreground: var(--ink-6);
+    --sidebar-primary: var(--paper);
+    --sidebar-primary-foreground: #000000;
+    --sidebar-accent: var(--ink-3);
+    --sidebar-accent-foreground: var(--paper);
+    --sidebar-border: var(--glass-border);
+    --sidebar-ring: var(--ring);
+
+    color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    scrollbar-color: var(--ink-5) transparent;
+    scrollbar-width: thin;
+  }
+  html {
+    @apply font-sans;
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-foreground;
+    caret-color: var(--paper);
+    accent-color: var(--paper);
+  }
+  /* The ground isn't flat: three soft lights, grey, far behind everything. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(52rem 38rem at 8% -8%, rgb(111 122 140 / 0.2), transparent 62%),
+      radial-gradient(46rem 36rem at 104% 34%, rgb(140 123 112 / 0.13), transparent 62%),
+      radial-gradient(44rem 34rem at 36% 112%, rgb(93 100 112 / 0.16), transparent 62%),
+      linear-gradient(180deg, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.45));
+  }
+  ::selection {
+    background: var(--paper);
+    color: #000000;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  h1 {
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  h2 {
+    letter-spacing: -0.015em;
+  }
+  a {
+    text-underline-offset: 0.2em;
+  }
+  code, kbd, pre, samp, .font-mono {
+    font-family: var(--mono-family);
+    font-stretch: 85%;
+    letter-spacing: -0.01em;
+  }
+  code, kbd, samp {
+    font-size: 0.8em;
+    color: var(--paper);
+  }
+  table, [data-slot="table"] {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline-color: var(--ring);
+  }
+}
+
+/* Glass: a card that lets the ground through. */
+@utility glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-edge);
+}
+
+/* A list in a card of glass: its rows are parted by hairlines. */
+@utility glass-list {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-edge);
+  padding: 0.25rem 1rem;
+  & > * {
+    border-bottom: 1px solid var(--ink-4);
+  }
+  & > *:last-child {
+    border-bottom-width: 0;
+  }
+}
+
+/* Glass that floats over the page and blurs it. */
+@utility glass-float {
+  background: var(--glass-float);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--shadow-float);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* What floats, whoever draws it: a dialog, a panel at the side, the menu on
+   a phone. Their components only say what they are. */
+[data-slot="dialog-content"],
+[data-slot="sheet-content"] {
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--shadow-float);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+[data-slot="dialog-content"] {
+  border-radius: var(--radius-3xl);
+}
+[data-slot="sheet-content"][data-side="bottom"] {
+  border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+}
+[data-slot="dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  background: rgb(0 0 0 / 0.55);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+/* The menu: a pane of glass beside the page, and over it on a phone. */
+[data-slot="sidebar-inner"] {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+[data-slot="sidebar"][data-mobile="true"] {
+  background: var(--glass-float);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* What floats alone over the page, as the buttons on top of it: a pill of the
+   darker glass, with a shadow small enough for its size. */
+@utility glass-pill {
+  background: var(--glass-float);
+  border: 1px solid var(--glass-border);
+  border-radius: 9999px;
+  box-shadow: var(--glass-edge), 0 6px 20px rgb(0 0 0 / 0.35);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* A table is a list in a card of glass, its rows parted by hairlines. */
+[data-slot="table-container"] {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-edge);
+  padding: 0.25rem 0.75rem;
+}
+[data-slot="table-container"]:has([data-slot="table-body"]:empty) {
+  display: none;
+}
+
+/* Labels: small and grey, as the name of a section on a phone. */
+@utility label-caps {
+  font-size: 0.8125rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* Ids, paths and logs: the mono, narrowed so that more fits. */
+@utility mono {
+  font-family: var(--mono-family);
+  font-stretch: 85%;
+  font-size: 0.75rem;
+  letter-spacing: -0.01em;
+}
+
+/* The texts that state limits keep a measure people can read. */
+@utility page {
+  & > p:not(.text-center), & .space-y-2 > p {
+    max-width: 68ch;
+  }
+}
+
+/* Fingers need more than a mouse does. */
+@media (pointer: coarse) {
+  [data-slot="button"], [data-slot="input"], [data-slot="native-select"] {
+    min-height: 2.75rem;
+  }
+  [data-slot="button"][data-size^="icon"] {
+    min-width: 2.75rem;
+  }
+}
+
+/* Hatching is the texture of work in progress. */
+@utility hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(255 255 255 / 0.16) 0 1.5px,
+    transparent 1.5px 6px
+  );
+}
+
+/* A row that changed while you watched stays lit until you pass over it. */
+@utility lit {
+  background-color: rgb(255 255 255 / 0.07);
+}
+
+@keyframes sign-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sign-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A table on a narrow screen: each row is a card, the same in every list. On
+   top its first cell that shows, the title, with the row's switch at its
+   right, as in a phone's settings; under it the other cells, two to a line,
+   each with the name of its column above it; last the row's buttons, at the
+   end. See Table. A cell with data-wide takes the whole line, for a text too
+   long to share it. These rules are outside the layers, so they hold
+   whatever classes a cell has. */
+@media (max-width: 767.98px) {
+  [data-slot="table-container"] {
+    overflow-x: visible;
+  }
+  [data-slot="table"],
+  [data-slot="table-body"] {
+    display: block;
+    width: 100%;
+  }
+  [data-slot="table-header"] {
+    display: none;
+  }
+  [data-slot="table-row"] {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.875rem 1rem;
+    padding: 1rem 0.25rem;
+  }
+  [data-slot="table-cell"] {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-slot="table-cell"].hidden,
+  [data-slot="table-cell"]:empty {
+    display: none;
+  }
+  [data-slot="table-cell"][data-title],
+  [data-slot="table-cell"][colspan],
+  [data-slot="table-cell"][data-wide] {
+    grid-column: 1 / -1;
+  }
+  [data-slot="table-row"]:has(> [data-slot="table-cell"] [data-slot="switch"]) > [data-slot="table-cell"][data-title] {
+    padding-right: 3.75rem;
+  }
+  [data-slot="table-cell"][data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.25rem;
+    font-family: var(--font-sans);
+    font-stretch: normal;
+    letter-spacing: 0;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  /* The switch says what it is beside the title, without its column's name. */
+  [data-slot="table-cell"]:not([data-title]):has([data-slot="switch"]) {
+    position: absolute;
+    top: 1rem;
+    right: 0.25rem;
+  }
+  [data-slot="table-cell"]:not([data-title]):has([data-slot="switch"])::before {
+    display: none;
+  }
+  /* A cell whose column has no name holds the row's buttons: a line of
+     their own, at the end. */
+  [data-slot="table"]:not([data-compact]) [data-slot="table-cell"]:not([data-label]):not([data-title]):not([colspan]):not(:has([data-slot="switch"])) {
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin: -0.25rem -0.25rem 0 0;
+  }
+  /* A table with data-compact is a long list of short rows, as files: each
+     row stays one line, the title first, the rest after it without names. */
+  [data-slot="table"][data-compact] [data-slot="table-row"] {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.25rem;
+  }
+  [data-slot="table"][data-compact] [data-slot="table-cell"] {
+    flex: none;
+    white-space: nowrap;
+  }
+  [data-slot="table"][data-compact] [data-slot="table-cell"][data-title] {
+    flex: 1 1 auto;
+    white-space: normal;
+  }
+  [data-slot="table"][data-compact] [data-slot="table-cell"][colspan] {
+    flex: 1 1 100%;
+  }
+  [data-slot="table"][data-compact] [data-slot="table-cell"][data-label]::before {
+    display: none;
+  }
+}

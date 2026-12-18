@@ -1,0 +1,12 @@
+{
+  "name": "nexus-motor",
+  "private": true,
+  "type": "module",
+  "description": "Runs the engines that are not Nexus's own: the Claude Agent SDK (kind claude) and OpenAI's Codex (kind codex). The engines themselves are not listed here: the Dockerfile installs the newest of each.",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.93.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "ws": "^8.18.0",
+    "zod": "^4.0.0"
+  }
+}
