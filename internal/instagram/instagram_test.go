@@ -67,6 +67,8 @@ func newGraph(t *testing.T) *fakeGraph {
 		case strings.HasSuffix(r.URL.Path, "/subscribed_apps") && strings.Contains(r.URL.Query().Get("subscribed_fields"), "story_insights"):
 			w.WriteHeader(http.StatusForbidden)
 			w.Write([]byte(`{"error": {"message": "(#200) Requires instagram_manage_insights permission", "code": 200}}`))
+		case strings.HasSuffix(r.URL.Path, "/subscribed_apps") && strings.Contains(r.URL.Query().Get("subscribed_fields"), "follow"):
+			w.Write([]byte(`{"success": false}`))
 		case strings.HasSuffix(r.URL.Path, "/subscribed_apps"):
 			w.Write([]byte(`{"success": true}`))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
@@ -495,6 +497,15 @@ func TestSubscribeEach(t *testing.T) {
 	}
 	if _, err := unified.SubscribeEach(ctx, "system-one", "17841400000000001", []string{"story_insights"}); err == nil || len(g.taken()) != 1 {
 		t.Errorf("a refused field: %v", err)
+	}
+	// Meta may say yes without subscribing: what it answered is said, and
+	// the fields are asked for one by one too.
+	refused, err = unified.SubscribeEach(ctx, "system-one", "17841400000000001", []string{"comments", "follow"})
+	if err != nil || len(refused) != 1 || refused["follow"] != `Instagram didn't subscribe the app to the account: it answered {"success": false}` {
+		t.Errorf("a field Meta says yes to, without subscribing: %v, %v", refused, err)
+	}
+	if calls := g.taken(); len(calls) != 4 || calls[3] != path+"comments system-one " {
+		t.Errorf("the calls: %q", calls)
 	}
 }
 

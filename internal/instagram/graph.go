@@ -259,8 +259,9 @@ func (g Graph) Me(ctx context.Context, token string) (Account, error) {
 func (g Graph) SubscribeEach(ctx context.Context, token, account string, fields []string) (refused map[string]string, err error) {
 	err = g.Subscribe(ctx, token, account, fields)
 	var e *GraphError
-	if err == nil || len(fields) < 2 || !errors.As(err, &e) || !e.Final() || e.Code == 190 {
-		return nil, err // all of them, or what one field can't explain: the token, Meta's limits
+	var not NotSubscribed
+	if err == nil || len(fields) < 2 || !errors.As(err, &not) && (!errors.As(err, &e) || !e.Final() || e.Code == 190) {
+		return nil, err // all of them, or what one field can't explain: the token, Meta's limits, the network
 	}
 	refused = map[string]string{}
 	var taken []string
@@ -291,13 +292,22 @@ func (g Graph) Subscribe(ctx context.Context, token, account string, fields []st
 		who = url.PathEscape(account)
 	}
 	q := url.Values{"subscribed_fields": {strings.Join(fields, ",")}}
-	if err := g.do(ctx, http.MethodPost, "/"+Version+"/"+who+"/subscribed_apps", token, q, nil, &r); err != nil {
+	var raw json.RawMessage
+	if err := g.do(ctx, http.MethodPost, "/"+Version+"/"+who+"/subscribed_apps", token, q, nil, &raw); err != nil {
 		return err
 	}
-	if !r.Success {
-		return errors.New("Instagram didn't subscribe the app to the account")
+	if json.Unmarshal(raw, &r) != nil || !r.Success {
+		return NotSubscribed(fmt.Sprintf("%.300s", raw))
 	}
 	return nil
+}
+
+// NotSubscribed is what Meta answered when it said yes to a subscription
+// without saying it subscribed.
+type NotSubscribed string
+
+func (n NotSubscribed) Error() string {
+	return "Instagram didn't subscribe the app to the account: it answered " + string(n)
 }
 
 // Message sends a direct message: to a person by their id (IGSID), or, as a
