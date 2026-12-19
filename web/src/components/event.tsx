@@ -5,6 +5,7 @@ import { api, type DeliveryStatus, type Event, type User } from '@/lib/api'
 import { locale, t, tn } from '@/lib/i18n'
 import { statusNames } from '@/lib/events'
 import { reasonText } from '@/lib/turns'
+import { cn } from '@/lib/utils'
 import { Clock, Eye, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 
@@ -12,14 +13,14 @@ import { IconButton } from '@/components/icon-button'
 // or pending until then.
 // waiting: that turn waits for its provider, and will go on. stopped: the
 // event is done because someone stopped its turn.
-export function Status(props: { status: DeliveryStatus; reading?: boolean; waiting?: boolean; stopped?: boolean; prefix?: string }) {
+export function Status(props: { status: DeliveryStatus; reading?: boolean; waiting?: boolean; stopped?: boolean; prefix?: string; className?: string }) {
   const { status, prefix = '' } = props
   const open = status !== 'done'
   const kind = open && props.waiting ? 'waiting' : open && props.reading ? 'reading' : status
   const tones = { new: 'text-paper', reading: 'text-ocre', waiting: 'text-ocre', pending: 'text-tijolo', done: 'text-muted-foreground' }
   const words = { ...statusNames, reading: t('reading'), waiting: t('waiting'), done: props.stopped ? t('stopped') : t('done') }
   return (
-    <span className={`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${tones[kind]}`}>
+    <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap', tones[kind], props.className)}>
       <Sign kind={kind} />
       {prefix + words[kind]}
     </span>
@@ -38,7 +39,7 @@ const sourceIcons: Record<string, LucideIcon> = {
 
 // Source shows who created an event: an agent by its mark, the others by
 // the icon of their kind.
-export function Source({ source, size = 20 }: { source: string; size?: number }) {
+export function Source({ source, size = 20, bare }: { source: string; size?: number; bare?: boolean }) {
   const me = useQueryClient().getQueryData<User | null>(['me'])
   const at = source.indexOf(':')
   const kind = at < 0 ? source : source.slice(0, at)
@@ -48,6 +49,10 @@ export function Source({ source, size = 20 }: { source: string; size?: number })
   // source doesn't say who yet. When it does, the mark goes by the author.
   const person = kind === 'user' && me ? me.handle : undefined
   if (person) name = person
+  // bare: the icon alone, for a picture of its own.
+  if (bare) {
+    return Icon ? <Icon className="size-[45%]" aria-label={source} /> : <span className="text-[10px] font-semibold uppercase">{kind.slice(0, 1)}</span>
+  }
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2 align-middle" title={source}>
       {kind === 'agent' || person ? (

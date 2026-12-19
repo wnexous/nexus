@@ -1,23 +1,23 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { ListFilter, MessageSquare, Minus, Paperclip, SendHorizontal } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ListFilter, MessageSquare, Minus, Paperclip, SendHorizontal, Users } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { toast } from 'sonner'
-import { Sign } from '@/components/brand'
+import { Mark, Sign } from '@/components/brand'
 import { Attachment, Chips, Recorder } from '@/components/attachments'
-import { AgentChoices, Choice } from '@/components/choices'
-import { Deliveries, Source } from '@/components/event'
+import { Choice } from '@/components/choices'
+import { Deliveries, Source, Status } from '@/components/event'
 import { IconButton } from '@/components/icon-button'
-import { Who } from '@/components/profile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { type Agent, api, type Event } from '@/lib/api'
+import { type Agent, api, type Event, type User } from '@/lib/api'
 import { message, type Pending, pending, send as keep } from '@/lib/attachments'
 import { useEvents, useEventTypes } from '@/lib/events'
 import { locale, t, tn } from '@/lib/i18n'
-import { doingText, span, useNow } from '@/lib/turns'
+import { useProfiles } from '@/lib/profiles'
+import { doingText, span, turnState, useNow } from '@/lib/turns'
 import { cn, matchesType, toggle } from '@/lib/utils'
 
 type Settings = {
@@ -95,7 +95,10 @@ export function FloatingChat() {
   const open = useOpened()
   const mobile = useIsMobile()
   const [settings, change] = useSettings()
-  const list = useEvents({ types: settings.listen, agent: '', status: '' })
+  // The agent the chat is with, if it still exists: the conversation is its.
+  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  const focus = settings.agents.find((slug) => agents.data?.some((a) => a.slug === slug)) ?? ''
+  const list = useEvents({ types: settings.listen, agent: focus, status: '' })
   const latest = list.data?.pages[0]?.events ?? []
   const [seen, setSeen] = useState(() => Number(read('chat-seen')) || Date.now())
   const newest = latest[0] ? Date.parse(latest[0].created_at) : 0
@@ -144,13 +147,19 @@ export function FloatingChat() {
           : 'animate-in fade-in-0 ' + (mobile ? 'slide-in-from-bottom' : 'zoom-in-90 slide-in-from-bottom-4'),
       )}
     >
-      <Chat settings={settings} change={change} list={list} onMinimise={minimise} />
+      <Chat settings={settings} change={change} list={list} focus={focus} onMinimise={minimise} />
     </section>
   )
 }
 
-function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => void; list: ReturnType<typeof useEvents>; onMinimise: () => void }) {
-  const { settings, change, list } = props
+function Chat(props: {
+  settings: Settings
+  change: (c: Partial<Settings>) => void
+  list: ReturnType<typeof useEvents>
+  focus: string
+  onMinimise: () => void
+}) {
+  const { settings, change, list, focus } = props
   const [filtering, setFiltering] = useState(false)
   const [text, setText] = useState('')
   // Files to go with the text: chosen, pasted, dropped or recorded.
@@ -180,8 +189,13 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
   const messages = useRef<HTMLDivElement>(null)
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const events = list.data?.pages.flatMap((page) => page.events) ?? []
-  // A remembered agent may no longer exist.
-  const selected = settings.agents.filter((slug) => agents.data?.some((a) => a.slug === slug))
+  const agent = agents.data?.find((a) => a.slug === focus)
+  // One agent at a time, or everyone: the conversation shows what is of the
+  // chosen one, and what is written goes to it.
+  const choose = (slug: string) => {
+    change({ agents: slug ? [slug] : [] })
+    messages.current?.scrollTo({ top: 0 })
+  }
 
   const send = useMutation({
     // The files go to Arquivos first, and the event names them.
@@ -189,7 +203,7 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
       const sent = []
       for (const p of files) sent.push(await keep(p))
       const context = sent.length ? JSON.stringify({ text, files: sent }) : text
-      return api<Event>('POST', '/events', { event_type: settings.type, agents: selected, context })
+      return api<Event>('POST', '/events', { event_type: settings.type, agents: focus ? [focus] : [], context })
     },
     onSuccess: (e) => {
       setText('')
@@ -203,10 +217,24 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
     },
   })
 
+  // Newest first, as the log is reversed: a day's line goes after its oldest
+  // message, and a message starts a group unless the one before it, from the
+  // same one, is a few minutes older.
+  const rows: React.ReactNode[] = []
+  events.forEach((e, i) => {
+    const older = events[i + 1]
+    const day = dayOf(e.created_at)
+    const sameDay = !!older && dayOf(older.created_at) === day
+    const first = !sameDay || older.source !== e.source || Date.parse(e.created_at) - Date.parse(older.created_at) > groupGap
+    rows.push(<Message key={e.id} event={e} first={first} />)
+    if (!sameDay) rows.push(<Day key={'day-' + e.id} at={e.created_at} />)
+  })
+  const working = (agents.data ?? []).filter((a) => a.enabled && a.turn?.status === 'running' && (!focus || a.slug === focus))
+
   return (
     <>
-      <header className="flex items-center gap-1 border-b px-4 py-2.5">
-        <h2 className="flex-1 text-base font-semibold">Chat</h2>
+      <header className="flex min-w-0 items-center gap-1 border-b px-4 py-2.5">
+        {agent ? <Heading agent={agent} /> : <h2 className="flex-1 text-base font-semibold">Chat</h2>}
         <IconButton
           label={settings.listen.length ? t('Listening to {types}', { types: settings.listen.join(', ') }) : t('Listening to all events')}
           icon={ListFilter}
@@ -221,6 +249,7 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
           <Listen types={settings.listen} onChange={(listen) => change({ listen })} />
         </div>
       )}
+      <Rail agents={agents.data ?? []} focus={focus} onChoose={choose} />
 
       {/* Reversed: it starts, and stays, at the newest event. */}
       <div
@@ -228,23 +257,23 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
         {...drop}
         role="log"
         aria-label={t('Conversation')}
-        className="flex min-h-0 flex-1 flex-col-reverse gap-3 overflow-y-auto px-4 py-3"
+        className="flex min-h-0 flex-1 flex-col-reverse gap-1 overflow-y-auto px-3 py-3"
       >
         {/* Who is working now, under the newest event: what each says as it goes. */}
-        {(agents.data ?? []).filter((a) => a.enabled && a.turn?.status === 'running').map((a) => (
+        {working.map((a) => (
           <Working key={a.slug} agent={a} />
         ))}
-        {events.map((e) => (
-          <Message key={e.id} event={e} />
-        ))}
+        {rows}
         {list.isSuccess && events.length === 0 && (
-          <p className="m-auto text-sm text-muted-foreground">{t('No events yet.')}</p>
+          <p className="m-auto px-6 text-center text-sm text-muted-foreground">
+            {agent ? t('Nothing with {name} yet. Write below and it reads it in its next turn.', { name: agent.name }) : t('No events yet.')}
+          </p>
         )}
         {list.hasNextPage && (
           <Button
             variant="outline"
             size="sm"
-            className="self-center"
+            className="mb-2 self-center"
             onClick={() => list.fetchNextPage()}
             disabled={list.isFetchingNextPage}
           >
@@ -255,28 +284,15 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
 
       <form
         {...drop}
-        className="grid gap-2.5 border-t px-4 pt-3 pb-4"
+        className="grid gap-2 border-t px-3 pt-2.5 pb-3"
         onSubmit={(e) => {
           e.preventDefault()
           if (!send.isPending && agents.data) send.mutate() // or the choices would be lost
         }}
       >
-        <AgentChoices agents={agents.data ?? []} selected={selected} onChange={(agents) => change({ agents })} />
         <TypeList />
-        <label className="flex items-center gap-2 text-sm font-medium">
-          {t('Type')}
-          <Input
-            className="h-8 w-40 font-mono text-xs"
-            value={settings.type}
-            onChange={(e) => change({ type: e.target.value })}
-            pattern="[a-z0-9][a-z0-9._\-]*"
-            title={t('Lowercase letters, numbers, dot, hyphen and _')}
-            list="event-types"
-            required
-          />
-        </label>
         <Chips list={files} onRemove={removeFile} />
-        <div className="flex items-end gap-1.5">
+        <div className="flex items-end gap-1">
           <input
             ref={picker}
             type="file"
@@ -292,9 +308,10 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
             <Recorder onDone={(p) => setFiles((was) => [...was, p])} />
           </span>
           <Textarea
-            className="max-h-40 min-h-11"
+            className="max-h-40 min-h-11 rounded-[1.375rem]"
             aria-label={t('Content')}
-            placeholder={t('Write. Enter sends, Shift+Enter breaks the line.')}
+            title={t('Enter sends, Shift+Enter breaks the line.')}
+            placeholder={agent ? t('Message {name}', { name: agent.name }) : t('Message whoever listens')}
             rows={1}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -314,8 +331,152 @@ function Chat(props: { settings: Settings; change: (c: Partial<Settings>) => voi
           />
           <IconButton type="submit" label={send.isPending && files.length ? t('Sending the files...') : t('Send')} icon={SendHorizontal} className="mb-1.5" disabled={send.isPending || !agents.data} />
         </div>
+        <Kind type={settings.type} agent={agent} onChange={(type) => change({ type })} />
       </form>
     </>
+  )
+}
+
+// groupGap is how far apart two messages of the same one may be and still go
+// together, under one name.
+const groupGap = 5 * 60_000
+
+const dayOf = (at: string) => new Date(at).toDateString()
+
+// Day is the line over the first message of a day.
+function Day({ at }: { at: string }) {
+  const date = new Date(at)
+  const now = useNow(60_000)
+  const today = new Date(now)
+  const yesterday = new Date(now - 86_400_000)
+  const label =
+    date.toDateString() === today.toDateString()
+      ? t('Today')
+      : date.toDateString() === yesterday.toDateString()
+        ? t('Yesterday')
+        : date.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
+  return (
+    <p className="my-2 flex items-center gap-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" role="separator">
+      <span className="h-px flex-1 bg-[var(--glass-border)]" />
+      {label}
+      <span className="h-px flex-1 bg-[var(--glass-border)]" />
+    </p>
+  )
+}
+
+// Face is who wrote, as a round picture: an agent's or a person's photo or
+// mark, or the icon of what else it was (a cron, a sentinel, WhatsApp...).
+function Face({ source, size }: { source: string; size: number }) {
+  const me = useQueryClient().getQueryData<User | null>(['me'])
+  const at = source.indexOf(':')
+  const kind = at < 0 ? source : source.slice(0, at)
+  const handle = kind === 'agent' ? source.slice(at + 1) : kind === 'user' ? (me?.handle ?? '') : ''
+  return (
+    <span className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-ink-3 text-muted-foreground" style={{ width: size, height: size }}>
+      {handle ? <Mark name={handle} size={size} className="rounded-none" /> : <Source source={source} size={size} bare />}
+    </span>
+  )
+}
+
+// Rail is who the chat is with: everyone, or one agent, by its round
+// picture, with a dot while it works or needs a person.
+function Rail({ agents, focus, onChoose }: { agents: Agent[]; focus: string; onChoose: (slug: string) => void }) {
+  const now = useNow(30_000)
+  const item = 'grid w-14 shrink-0 justify-items-center gap-1 rounded-2xl py-1 text-[11px] leading-tight outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  const ring = (on: boolean) => cn('rounded-full p-0.5 transition-colors', on ? 'ring-2 ring-paper' : 'ring-1 ring-transparent')
+  return (
+    <div role="group" aria-label={t('Who the chat is with')} className="flex gap-1 overflow-x-auto border-b px-2 py-2 [scrollbar-width:none]">
+      <button type="button" className={item} aria-pressed={!focus} onClick={() => onChoose('')}>
+        <span className={ring(!focus)}>
+          <span className="grid size-10 place-items-center rounded-full bg-ink-3 text-paper-dim">
+            <Users className="size-4.5" />
+          </span>
+        </span>
+        <span className={cn('max-w-full truncate', !focus ? 'text-paper' : 'text-muted-foreground')}>{t('Everyone')}</span>
+      </button>
+      {agents.map((a) => {
+        const on = focus === a.slug
+        const state = turnState(a, now)
+        const busy = a.enabled && a.turn?.status === 'running'
+        return (
+          <button
+            key={a.slug}
+            type="button"
+            className={item}
+            aria-pressed={on}
+            title={`${a.name}: ${state.word}${state.detail ? ' · ' + state.detail : ''}`}
+            onClick={() => onChoose(on ? '' : a.slug)}
+          >
+            <span className={cn('relative', ring(on))}>
+              <Face source={'agent:' + a.slug} size={40} />
+              {(busy || state.needsYou) && (
+                <span
+                  className={cn(
+                    'absolute right-0 bottom-0 size-3 rounded-full border-2 border-[var(--glass-float)]',
+                    busy ? 'animate-pulse bg-ocre' : 'bg-tijolo',
+                  )}
+                />
+              )}
+            </span>
+            <span className={cn('max-w-full truncate', on ? 'text-paper' : 'text-muted-foreground')}>{a.name}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// Heading is the agent the chat is with: who, how it is now, and its page.
+function Heading({ agent }: { agent: Agent }) {
+  const now = useNow(30_000)
+  const state = turnState(agent, now)
+  return (
+    <Link to={`/agents/${agent.slug}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl hover:opacity-90">
+      <Face source={'agent:' + agent.slug} size={30} />
+      <span className="grid min-w-0">
+        <span className="truncate text-base leading-tight font-semibold">{agent.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <Sign kind={state.sign} />
+          <span className={cn('shrink-0', state.tone)}>{state.word}</span>
+          <span className="truncate">{state.detail}</span>
+        </span>
+      </span>
+    </Link>
+  )
+}
+
+// Kind is who what is written goes to, and the type of its event: chat,
+// unless it is changed here, for other agents' subscriptions.
+function Kind({ type, agent, onChange }: { type: string; agent?: Agent; onChange: (type: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground">
+      <span className="truncate">{agent ? t('To {name}, and whoever listens to', { name: agent.name }) : t('To whoever listens to')}</span>
+      {editing ? (
+        <Input
+          autoFocus
+          className="h-7 w-36 font-mono text-xs"
+          aria-label={t('Event type')}
+          value={type}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), setEditing(false))}
+          pattern="[a-z0-9][a-z0-9._\-]*"
+          title={t('Lowercase letters, numbers, dot, hyphen and _')}
+          list="event-types"
+          required
+        />
+      ) : (
+        <button
+          type="button"
+          className="mono shrink-0 rounded-md border border-[var(--glass-border)] px-1.5 py-0.5 text-paper-dim hover:text-paper"
+          title={t('The type of the event: change it to reach who listens to another')}
+          onClick={() => setEditing(true)}
+        >
+          {type}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -375,60 +536,99 @@ function Working({ agent }: { agent: Agent }) {
   if (!turn) return null
   const since = turn.doing_since ? ' ' + t('for {time}', { time: span(now - Date.parse(turn.doing_since)) }) : ''
   return (
-    <div className="grid max-w-[85%] min-w-0 grid-cols-[minmax(0,1fr)] gap-1 self-start text-sm" role="status" aria-label={t('{name} working', { name: agent.name })}>
-      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <Who handle={agent.slug} size={14} />
-        <span>{t('working for {time}', { time: span(now - Date.parse(turn.started_at)) })}</span>
-        <span>{tn(turn.calls, '1 call', '{n} calls')}</span>
-      </p>
-      <div className="grid w-fit max-w-full min-w-0 gap-1.5 rounded-[1.25rem] border border-dashed border-[var(--glass-border)] px-3.5 py-2 text-paper-dim">
-        {agent.said.map((line) => (
-          <p key={line.at} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {line.text}
-          </p>
-        ))}
-        <p className="flex min-w-0 items-center gap-1.5 text-xs text-ocre">
-          <Sign kind="reading" />
-          <span className="truncate">
-            {doingText(turn.doing)}
-            {since}
-            {turn.stop ? ' · ' + t('stopping after this step') : ''}
-          </span>
+    <div className="mt-2.5 flex max-w-[88%] min-w-0 gap-2 self-start" role="status" aria-label={t('{name} working', { name: agent.name })}>
+      <Face source={'agent:' + agent.slug} size={28} />
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 text-sm">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+          <span className="font-medium text-paper-dim">{agent.name}</span>
+          <span>{t('working for {time}', { time: span(now - Date.parse(turn.started_at)) })}</span>
+          <span>{tn(turn.calls, '1 call', '{n} calls')}</span>
         </p>
+        <div className="grid w-fit max-w-full min-w-0 gap-1.5 rounded-[1.25rem] rounded-tl-md border border-dashed border-[var(--glass-border)] px-3.5 py-2 text-paper-dim">
+          {agent.said.map((line) => (
+            <p key={line.at} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {line.text}
+            </p>
+          ))}
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-ocre">
+            <Sign kind="reading" />
+            <span className="truncate">
+              {doingText(turn.doing)}
+              {since}
+              {turn.stop ? ' · ' + t('stopping after this step') : ''}
+            </span>
+          </p>
+        </div>
       </div>
     </div>
   )
 }
 
-function Message({ event }: { event: Event }) {
+// Message is an event as a chat shows it: on the right what a person wrote,
+// on the left the rest, with who wrote it once for a group of messages.
+function Message({ event, first }: { event: Event; first: boolean }) {
   const mine = event.source === 'user'
   const { text, files } = message(event.context)
+  const profiles = useProfiles().data
+  const at = event.source.indexOf(':')
+  const handle = at < 0 ? '' : event.source.slice(at + 1)
+  const name = event.source.startsWith('agent:') ? (profiles?.find((p) => p.handle === handle)?.name ?? handle) : handle || event.source
+  const time = new Date(event.created_at).toLocaleTimeString(locale(), { timeStyle: 'short' })
+  const typed = event.event_type !== 'chat'
   return (
-    <div className={cn('grid max-w-[85%] min-w-0 grid-cols-[minmax(0,1fr)] gap-1 text-sm', mine ? 'justify-items-end self-end' : 'self-start')}>
-      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <Source source={event.source} />
-        <span>{event.event_type}</span>
-        <span>{new Date(event.created_at).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}</span>
-      </p>
-      {(text || files.length === 0) && (
-        <p
-          className={cn(
-            'w-fit max-w-full min-w-0 rounded-[1.25rem] px-3.5 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]',
-            mine ? 'bg-paper text-ink-0' : 'border border-[var(--glass-border)] bg-ink-2',
-          )}
-        >
-          {text || t('(no content)')}
-        </p>
-      )}
-      {files.map((f) => (
-        <Attachment key={f.file} file={f} />
-      ))}
-      {/* That nobody gets an answer is how it usually is. */}
-      {(Object.keys(event.deliveries).length > 0 || mine) && (
-        <div className="grid gap-1 text-xs">
-          <Deliveries event={event} />
-        </div>
-      )}
+    <div className={cn('flex max-w-[88%] min-w-0 gap-2', mine ? 'self-end' : 'self-start', first && 'mt-2.5')}>
+      {!mine && <span className="w-7 shrink-0">{first && <Face source={event.source} size={28} />}</span>}
+      <div className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 text-sm', mine && 'justify-items-end')}>
+        {first && (
+          <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+            {!mine && <span className="truncate font-medium text-paper-dim">{name}</span>}
+            {typed && <span className="mono text-[11px]">{event.event_type}</span>}
+            <time dateTime={event.created_at} title={new Date(event.created_at).toLocaleString(locale())}>
+              {time}
+            </time>
+          </p>
+        )}
+        {(text || files.length === 0) && (
+          <p
+            className={cn(
+              'w-fit max-w-full min-w-0 rounded-[1.25rem] px-3.5 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]',
+              mine ? 'bg-paper text-ink-0' : 'border border-[var(--glass-border)] bg-ink-2',
+              first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
+            )}
+          >
+            {text || t('(no content)')}
+          </p>
+        )}
+        {files.map((f) => (
+          <Attachment key={f.file} file={f} />
+        ))}
+        <Receipts event={event} />
+      </div>
     </div>
+  )
+}
+
+// Receipts is how the agents are doing with an event: a small picture and
+// a word each, or the whole of it when one has a problem.
+function Receipts({ event }: { event: Event }) {
+  const list = Object.entries(event.deliveries)
+  const trouble = !!event.status_context || list.some(([, d]) => d.status === 'pending' || !!d.reason || !!d.attempts)
+  if (trouble) {
+    return (
+      <div className="grid gap-1 text-xs">
+        <Deliveries event={event} />
+      </div>
+    )
+  }
+  if (list.length === 0) return null
+  return (
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      {list.map(([agent, d]) => (
+        <span key={agent} className="inline-flex items-center gap-1" title={agent}>
+          <Face source={'agent:' + agent} size={14} />
+          <Status status={d.status} reading={d.reading} waiting={d.waiting} stopped={d.reason?.startsWith('stopped by')} className="gap-1 text-[11px] font-normal" />
+        </span>
+      ))}
+    </p>
   )
 }
