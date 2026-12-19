@@ -236,10 +236,10 @@ function NeedsYou({ agents }: { agents: Agent[] }) {
         {asked.length > 0 && (
           <Link to="/home" className="flex min-w-0 items-center gap-2 text-sm hover:underline">
             <Sign kind="waiting" />
-            <span className="shrink-0 font-medium text-ocre">
+            <span className="max-w-full shrink-0 truncate font-medium text-ocre">
               {tn(asked.length, '1 request waiting for you to approve', '{n} requests waiting for you to approve')}
             </span>
-            <span className="truncate text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
               {asked.map((a) => `${agents.find((x) => x.slug === a.agent_slug)?.name ?? a.agent_slug}: ${a.what}`).join(' · ')}
             </span>
           </Link>
@@ -247,13 +247,13 @@ function NeedsYou({ agents }: { agents: Agent[] }) {
         {stuck.map((b) => (
           <Link key={b.slug} to={`/browsers/${b.slug}`} className="flex min-w-0 items-center gap-2 text-sm hover:underline">
             <Sign kind="waiting" />
-            <span className="shrink-0 font-medium text-ocre">
+            <span className="max-w-[70%] min-w-0 truncate font-medium text-ocre">
               {t('{agent} asked for help in the browser {browser}', {
                 agent: agents.find((a) => a.slug === b.request?.agent_slug)?.name ?? b.request?.agent_slug ?? '',
                 browser: b.name,
               })}
             </span>
-            <span className="truncate text-muted-foreground">{b.request?.reason}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">{b.request?.reason}</span>
           </Link>
         ))}
         {needy.map((a) => {
@@ -261,9 +261,9 @@ function NeedsYou({ agents }: { agents: Agent[] }) {
           return (
             <Link key={a.slug} to={`/agents/${a.slug}`} className="flex min-w-0 items-center gap-2 text-sm hover:underline">
               <Sign kind={state.sign} />
-              <span className="shrink-0 font-medium">{a.name}</span>
+              <span className="max-w-[45%] min-w-0 truncate font-medium">{a.name}</span>
               <span className={`shrink-0 ${state.tone}`}>{state.word}</span>
-              <span className="truncate text-muted-foreground">{state.detail}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">{state.detail}</span>
             </Link>
           )
         })}

@@ -172,6 +172,10 @@
     scrollbar-width: thin;
   }
   html {
+    /* Nothing makes the page wider than the screen: on a phone, a line a few
+       pixels too long let the page slide sideways, and the bars that float at
+       its foot (the tab bar, the chat) went with it, half off the screen. */
+    overflow-x: clip;
     @apply font-sans;
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
