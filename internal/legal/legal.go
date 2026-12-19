@@ -65,6 +65,10 @@ type page struct {
 	Lang, Path, Updated string
 	Mailto              template.URL // an email to the operator, asking for a deletion
 	Other               []link       // the page in the other languages
+	// Around the page: a proxy that hides email addresses behind a script,
+	// as Cloudflare does, leaves them as they are, for readers (and Meta's
+	// crawler) without JavaScript.
+	EmailOff, EmailOn template.HTML
 }
 
 type link struct{ Lang, Name, Href string }
@@ -81,6 +85,7 @@ func (p Pages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Operator, p.Email = strings.TrimSpace(p.Operator), strings.TrimSpace(p.Email)
 	data := page{Pages: p, Lang: lang, Path: path, Updated: updated[lang],
+		EmailOff: "<!--email_off-->", EmailOn: "<!--/email_off-->",
 		Mailto: template.URL("mailto:" + url.PathEscape(p.Email) + "?subject=" + url.PathEscape(subject[lang]))}
 	for _, other := range Languages {
 		if other != lang {

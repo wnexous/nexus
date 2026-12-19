@@ -43,7 +43,7 @@ func TestPages(t *testing.T) {
 		if code != 200 || header.Get("Content-Type") != "text/html; charset=utf-8" || header.Get("Content-Language") != c.lang {
 			t.Errorf("%s %q: %d %v", c.path, c.accept, code, header)
 		}
-		for _, want := range []string{"<!doctype html>", `<html lang="` + c.lang + `">`, c.says, "Lumen &lt;Studio&gt;", "privacy@lumen.example</a>"} {
+		for _, want := range []string{"<!doctype html>", "<body>\n<!--email_off-->", "<!--/email_off-->\n</body>", `<html lang="` + c.lang + `">`, c.says, "Lumen &lt;Studio&gt;", "privacy@lumen.example</a>"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s %q hasn't %q", c.path, c.accept, want)
 			}

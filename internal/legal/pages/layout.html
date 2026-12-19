@@ -44,6 +44,7 @@
 </style>
 </head>
 <body>
+{{.EmailOff}}
 <div class="page">
 <header>
   <p class="brand">{{.Operator}} <span>· Nexus</span></p>
@@ -54,6 +55,7 @@
 </main>
 <footer>{{template "footer" .}}</footer>
 </div>
+{{.EmailOn}}
 </body>
 </html>
 {{end}}
