@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
+import { ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
 import { Fragment, lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Logo, Mark, Sign, Wordmark } from '@/components/brand'
@@ -272,6 +272,43 @@ function NeedsYou({ agents }: { agents: Agent[] }) {
   )
 }
 
+type VersionState = { version: string; checking: boolean; outdated: boolean; latest: { version: string; url: string } }
+
+// NewVersion is, at the foot of the sidebar, the news that a newer Nexus was
+// released, with its page; otherwise, quietly, the version this one is.
+function NewVersion() {
+  const { state } = useSidebar()
+  const v = useQuery({
+    queryKey: ['version'],
+    queryFn: () => api<VersionState>('GET', '/version'),
+    staleTime: 60 * 60_000,
+    refetchInterval: 60 * 60_000,
+  })
+  if (!v.data) return null
+  if (!v.data.outdated) {
+    return state === 'collapsed' ? null : <p className="mono px-2 text-[11px] text-muted-foreground">Nexus {v.data.version}</p>
+  }
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          asChild
+          tooltip={t('Nexus {version} is out', { version: v.data.latest.version })}
+          className="h-auto border border-ocre/40 bg-ocre/10 py-2 text-ocre hover:bg-ocre/20 hover:text-ocre"
+        >
+          <a href={v.data.latest.url} target="_blank" rel="noreferrer">
+            <ArrowUpCircle />
+            <span className="grid min-w-0 leading-tight">
+              <span className="truncate font-medium">{t('Nexus {version} is out', { version: v.data.latest.version })}</span>
+              <span className="truncate text-[11px] text-ocre/80">{t('You have {version}: see what changed', { version: v.data.version })}</span>
+            </span>
+          </a>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
 // TabBar is how a phone goes between the places most gone to: a bar of glass
 // that floats over the foot of the page. The rest is in the menu, which its
 // last button opens.
@@ -383,6 +420,7 @@ function Menu({ user, agents }: { user: User; agents: Agent[] }) {
         ))}
       </SidebarContent>
       <SidebarFooter>
+        <NewVersion />
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={() => setProfile(true)} tooltip={t('My profile')}>

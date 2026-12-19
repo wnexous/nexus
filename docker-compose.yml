@@ -31,6 +31,8 @@ services:
       EMBEDDINGS_KEY: ${EMBEDDINGS_KEY:-}
       NEXUS_PUBLIC_URL: ${NEXUS_PUBLIC_URL:-http://localhost:8080}
       NEXUS_CLIENT_IP_HEADER: ${NEXUS_CLIENT_IP_HEADER:-}
+      NEXUS_UPDATE_CHECK: ${NEXUS_UPDATE_CHECK:-}
+      NEXUS_UPDATE_REPO: ${NEXUS_UPDATE_REPO:-}
       TZ: ${TZ:-UTC}
     networks: [front, db, files, motor, browser, sentinels, embeddings]
 

@@ -38,5 +38,8 @@ TZ=UTC
 # Behind a proxy that you trust, the headers in which it tells the caller's
 # address (wrong logins are counted by address), like X-Forwarded-For.
 # NEXUS_CLIENT_IP_HEADER=
+
+# Nexus asks GitHub every 6 hours whether a newer release is out. off stops it.
+# NEXUS_UPDATE_CHECK=off
 EOF
 echo "wrote .env"

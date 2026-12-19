@@ -909,6 +909,14 @@ PUT /api/map/places
 DELETE /api/map/places
 : Forgets where every piece was put: the map places them all itself again.
 
+## Version
+
+GET /api/version
+: {version, checking, latest: {version, url, checked, error}, outdated}. version is this Nexus's,
+  from the file VERSION. Every 6 hours Nexus asks GitHub for the latest release of wnexous/nexus (or
+  NEXUS_UPDATE_REPO): latest is what it said, and outdated is true when that release is newer than
+  this one. With NEXUS_UPDATE_CHECK=off it never asks: checking is false and latest stays empty.
+
 ## Settings
 
 GET /api/settings

@@ -126,6 +126,7 @@ These are the environment variables of the server, `nexus`. `docker compose` set
 | `NEXUS_PUBLIC_URL` | Where public file links start |
 | `NEXUS_CLIENT_IP_HEADER` | Headers in which a trusted proxy tells the caller's address, like `X-Forwarded-For` |
 | `NEXUS_DENO`, `NEXUS_DENO_DIR` | The `deno` that runs sentinels, and where it keeps packages |
+| `NEXUS_UPDATE_CHECK`, `NEXUS_UPDATE_REPO` | `off` stops the check, every 6 hours, for a newer release on GitHub. The repository it checks is `wnexous/nexus` by default. |
 | `TZ` | Time zone of the crons |
 
 When you update a Nexus you run yourself, stop the old server before you start the new one: a second server on the same database exits with an error.

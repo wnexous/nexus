@@ -18,12 +18,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/time/rate"
 
+	"nexus"
 	"nexus/internal/agent"
 	"nexus/internal/browser"
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/index"
 	"nexus/internal/sentinel"
+	"nexus/internal/update"
 )
 
 const maxBody = 1 << 20
@@ -40,6 +42,7 @@ type Server struct {
 	index    *index.Index      // of what the files say; nil if it isn't set up
 	browsers *browser.Manager  // the browsers; nil if there are none
 	motor    agent.Motor       // where the Claude Agent SDK runs; nil if there is none
+	update   *update.Checker   // whether a newer Nexus was released; nil in tests
 	mux      *http.ServeMux    // the routes, to run what a person approved
 	// publicURL is where people outside open Nexus, for public links.
 	publicURL PublicURL
@@ -63,6 +66,8 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 			s.browsers = part
 		case agent.Motor:
 			s.motor = part
+		case *update.Checker:
+			s.update = part
 		case ClientAddress:
 			s.address = part
 		case PublicURL:
@@ -275,6 +280,7 @@ func (s *Server) routes() []route {
 		{"DELETE /api/map/places", s.forgetPlaces, all},
 
 		{"GET /api/settings", s.listSettings, all},
+		{"GET /api/version", s.version, all},
 		{"PUT /api/settings", s.saveSettings, all},
 		{"GET /api/secrets", s.listSecrets, all},
 		{"PUT /api/secrets/{key}", s.saveSecret, all},
@@ -393,4 +399,12 @@ func orEmpty(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// version is this build's version, and whether a newer one was released.
+func (s *Server) version(_ http.ResponseWriter, _ *http.Request) (any, error) {
+	if s.update == nil {
+		return update.State{Version: nexus.Version()}, nil
+	}
+	return s.update.State(), nil
 }

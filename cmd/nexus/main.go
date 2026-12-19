@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/term"
 
+	"nexus"
 	"nexus/internal/agent"
 	"nexus/internal/api"
 	"nexus/internal/browser"
@@ -29,6 +30,7 @@ import (
 	"nexus/internal/index"
 	"nexus/internal/provider"
 	"nexus/internal/sentinel"
+	"nexus/internal/update"
 	"nexus/internal/webhook"
 	"nexus/internal/whatsapp"
 	"nexus/web"
@@ -59,6 +61,10 @@ environment:
                        http://sentinels:9555, with NEXUS_SENTINEL_TOKEN.
                        Without it sentinels run here, where a script could
                        read this server's environment
+  NEXUS_UPDATE_CHECK   off: never ask GitHub whether a newer Nexus was
+                       released (it asks every 6 hours)
+  NEXUS_UPDATE_REPO    the repository whose releases it asks about, like
+                       owner/name (default wnexous/nexus)
   NEXUS_CLIENT_IP_HEADER  the headers in which the proxy in front tells the
                        address of who calls (optional), by which wrong logins
                        are counted: like CF-Connecting-IP,X-Forwarded-For.
@@ -164,7 +170,9 @@ func serve(ctx context.Context) error {
 		log.Print("sentinels run in this server's container, where a script could read its environment: set NEXUS_SENTINEL_URL (see docker-compose.yml)")
 	}
 	sentinels := &sentinel.Runner{Pool: pool, Deno: deno}
-	more := []any{search, browsers}
+	// Whether a newer Nexus was released, asked of GitHub now and then.
+	updates := &update.Checker{Current: nexus.Version(), Repo: os.Getenv("NEXUS_UPDATE_REPO"), Off: os.Getenv("NEXUS_UPDATE_CHECK") == "off"}
+	more := []any{search, browsers, updates}
 	if motor != nil {
 		more = append(more, motor) // not a nil in an interface
 	}
@@ -187,6 +195,7 @@ func serve(ctx context.Context) error {
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends the live connections
 	}
 	parts := []func() error{
+		func() error { return updates.Run(ctx) },
 		func() error { return runner.Run(ctx) },
 		func() error { return hub.Run(ctx) },
 		func() error { return search.Run(ctx) },

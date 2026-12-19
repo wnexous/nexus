@@ -68,6 +68,15 @@ Abra **http://localhost:8080** e entre. Depois, no app:
 
 Para parar, rode `docker compose down`. Os dados ficam nos volumes do Docker, e `docker compose down -v` apaga tudo.
 
+**Atualizando.** Quando sai uma versão nova, a barra lateral avisa. Para atualizar:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+O Nexus pergunta ao GitHub qual é a última versão a cada 6 horas, sem enviar nenhum dado seu. Para desligar, coloque `NEXUS_UPDATE_CHECK=off` no `.env`.
+
 <details>
 <summary>Opcional: busca por significado nos arquivos</summary>
 

@@ -30,4 +30,6 @@ export default {
   'All agents': 'Todos os agentes',
   'My profile': 'Meu perfil',
   'Log out': 'Sair',
+  'Nexus {version} is out': 'Saiu o Nexus {version}',
+  'You have {version}: see what changed': 'Você tem a {version}: veja o que mudou',
 }

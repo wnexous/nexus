@@ -68,6 +68,15 @@ Open **http://localhost:8080** and log in. Then, in the app:
 
 To stop it, run `docker compose down`. Your data stays in Docker volumes, and `docker compose down -v` erases it.
 
+**Updating.** When a newer release is out, the sidebar says so. Update with:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Nexus asks GitHub for the latest release every 6 hours, with no data of yours. To turn this off, set `NEXUS_UPDATE_CHECK=off` in `.env`.
+
 <details>
 <summary>Optional: search files by meaning</summary>
 
@@ -155,6 +164,13 @@ go test ./...                       # starts its own Postgres
 ```
 
 For the web app with live reload, run `npm run dev` in `web/`. It sends `/api` to the server.
+
+**Releasing.** To release a version:
+1. Set the new number in `VERSION`, following semver.
+2. Commit, and tag the commit `v<version>`.
+3. Publish a GitHub release for the tag.
+
+Running installs compare their `VERSION` with the latest release.
 
 ```
 cmd/nexus           the server, `nexus user add` and `nexus browser-host`
