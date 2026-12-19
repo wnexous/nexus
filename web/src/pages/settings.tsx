@@ -55,7 +55,6 @@ function SettingsForm({ settings }: { settings: SettingsType }) {
           onChange={(e) => setRules(e.target.value)}
           rows={28}
           className="font-mono text-xs"
-          wrap="off"
           required
         />
       </Field>

@@ -39,7 +39,8 @@ export default function AgentPage() {
     <>
       <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">
         <Mark name={agent.slug} size={48} />
-        <div className="grid min-w-0 flex-1 gap-1">
+        {/* At least 12rem for who it is: on a phone its buttons go to a line of their own. */}
+        <div className="grid min-w-48 flex-1 gap-1">
           <h1 className="flex flex-wrap items-baseline gap-x-2 text-lg">
             {agent.name}
             <span className="mono font-normal text-muted-foreground">{agent.slug}</span>
@@ -58,7 +59,7 @@ export default function AgentPage() {
           </p>
           {profile?.bio && <p className="max-w-[68ch] text-sm text-paper-dim">{profile.bio}</p>}
         </div>
-        <div className="flex gap-1">
+        <div className="ml-auto flex gap-1">
           <TurnControls agent={agent} />
           <IconButton label={t('Map')} icon={MapIcon} to={`/map?sel=${encodeURIComponent('agent:' + agent.slug)}`} />
           <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(true)} />

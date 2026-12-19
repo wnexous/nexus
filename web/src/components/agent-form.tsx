@@ -113,8 +113,7 @@ function Form(props: { agent?: Agent; profile?: Profile; engines: Engine[]; envi
             onChange={(e) => setRules(e.target.value)}
             rows={12}
             className="font-mono text-xs"
-            wrap="off"
-            required
+              required
           />
         </Field>
         <div className="-mt-2">
