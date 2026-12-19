@@ -843,7 +843,9 @@ GET /api/integrations
   - instagram: a Meta app of the Instagram API, whose accounts are the Instagram accounts. It also
     has app_id, login, verify_token (which Nexus makes) and callback: the address its webhooks go
     to, NEXUS_PUBLIC_URL + /hooks/instagram/<slug>. Set both on Meta's app dashboard, with the
-    fields messages and comments. Its login is how its accounts log in, as the dashboard calls it:
+    fields its accounts take (see Instagram). With NEXUS_OPERATOR_NAME and NEXUS_OPERATOR_EMAIL set,
+    it also has privacy_url and data_deletion_url: the public pages Nexus serves, which the app
+    needs to go Live. Its login is how its accounts log in, as the dashboard calls it:
     - unified: the API setup with Unified Login, the only one new Meta apps have, on
       graph.facebook.com. The token is a system user's (Facebook Login for Business), of the
       accounts assigned to it, and doesn't expire.
@@ -906,12 +908,23 @@ POST /api/whatsapps/{slug}/call
 ## Instagram
 
 Instagram accounts are professional accounts (business or creator) that logged in to a Meta app,
-an integration of the kind instagram, in the way its login says. What happens to an account becomes events
-instagram.<slug>.<kind>, of the kinds it chose:
-- message: a direct message to it, {from (the person's id), text, id, attachments [{type, url}],
+an integration of the kind instagram, in the way its login says. What Meta's webhooks send of an
+account becomes events instagram.<slug>.<kind>, of the kinds it chose. The kinds are the webhook
+fields, as Meta names them:
+- messages: a direct message to it, {from (the person's id), text, id, attachments [{type, url}],
   reply_to (the message it answers), story (the URL of the story it answers)};
-- comment: a comment on one of its posts, {comment_id, from, username, text, media_id,
-  media_type, parent_id (the comment it answers)}.
+- comments and live_comments: a comment on one of its posts or live videos, {comment_id, from,
+  username, text, media_id, media_type, parent_id (the comment it answers)};
+- message_edit, message_reactions, messaging_handover, messaging_postbacks, messaging_referral,
+  messaging_seen and standby (what comes while another app has the conversation): {from (the
+  person's id), <the key Meta sends it under>: <what Meta sent>}, as {"from": "...", "reaction":
+  {"mid": "...", "action": "react", "emoji": "..."}};
+- mentions and story_insights: the value Meta sent, as it is, as {"comment_id", "media_id"} for a
+  mention in a comment.
+
+A field needs the app to subscribe to it on Meta's app dashboard, and the token a permission for it
+(story_insights needs instagram_manage_insights): Meta refuses a subscription with one it doesn't
+allow.
 
 Their source is instagram:<slug>. Meta's webhooks come to /hooks/instagram/<integration>:
 - Meta checks the address there with the verify token.
@@ -921,8 +934,8 @@ Their source is instagram:<slug>. Meta's webhooks come to /hooks/instagram/<inte
 - What the account itself sends (its echoes, its replies) is no event.
 
 An event instagram.<slug>.enviar is sent by the account. The context is the text, to answer the
-nearest message or comment of the account that it follows from: a direct message back to who wrote
-the message, or a public reply under the comment. It can also say whom:
+nearest event of the account that it follows from and that says who did it: a public reply under a
+comment (of comments or live_comments), or else a direct message to its from. It can also say whom:
 - {"to": "<the person's id>", "text": "..."} for a direct message;
 - {"comment": "<comment id>", "text": "..."} for a public reply under a comment, with
   "private": true for a direct message to who wrote it instead (one, within 7 days of the comment).
@@ -940,23 +953,24 @@ token, of Unified Login, doesn't expire; it stops working if the account leaves 
 business, and then needs a new one.
 
 GET /api/instagrams
-: {accounts, kinds}. Each account has slug, name, integration, account_id (as Meta's webhooks name
+: {accounts, kinds, default_kinds}. Each account has slug, name, integration, account_id (as Meta's webhooks name
   it), username, kinds, enabled, subscribed (Meta sends its events to the app), token_at (when its
   token was given or refreshed), token_expires_at, last_event_at and last_error. Its token is never
   shown.
 
 POST /api/instagrams
-: {slug, name, integration, token, account, kinds}: kinds are all if left out, and integration may
-  be left out when there is one Meta app. The token is, with Unified Login, the system user's
+: {slug, name, integration, token, account, kinds}: kinds are the default ones (comments and
+  messages) if left out, and integration may be left out when there is one Meta app. The token is, with Unified Login, the system user's
   access token, which the app's Facebook Login for Business configuration makes; with Instagram
   Login, the account's long-lived token. Nexus reads whose the token is: a system user's may be of
   several accounts, and then account says which, by its id or username. Then it has Meta send the
-  account's messages and comments to the app; if that fails, the account is kept, with subscribed
+  account's webhooks of its kinds to the app; if that fails, the account is kept, with subscribed
   false and why.
 
 PUT /api/instagrams/{slug}
-: {name, kinds, enabled, token}: a token, if given, of the same account, replaces the one there is,
-  and the account is subscribed again.
+: {name, kinds, enabled, token}: a token, if given, of the same account, replaces the one there is.
+  Other kinds or a new token subscribe the account again, to its kinds; with no kinds, Meta isn't
+  asked, and what it sends is let go.
 
 DELETE /api/instagrams/{slug}
 : Only takes it out of Nexus: Meta's app keeps it.

@@ -1,0 +1,59 @@
+{{define "layout"}}<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{template "title" .}} · {{.Operator}}</title>
+<meta name="description" content="{{template "description" .}}">
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #0b0c10;
+    --text: #e8e6e1;
+    --muted: #a3a09a;
+    --rule: #2a2b31;
+    --accent: #f2c14e;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f7f5f0; --text: #1b1b1f; --muted: #5d5b57; --rule: #dedad2; --accent: #8a5a00; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .page { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+    padding-bottom: 1.25rem; border-bottom: 1px solid var(--rule); }
+  .brand { margin: 0; font-weight: 650; letter-spacing: .01em; }
+  .brand span { color: var(--muted); font-weight: 400; }
+  nav a { margin-left: .75rem; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 2rem 0 .25rem; letter-spacing: -.01em; }
+  .updated { margin: 0 0 2rem; color: var(--muted); font-size: .9rem; }
+  h2 { font-size: 1.15rem; margin: 2.25rem 0 .5rem; }
+  p, li { max-width: 40rem; }
+  ul { padding-left: 1.25rem; }
+  li { margin: .35rem 0; }
+  a { color: var(--accent); text-underline-offset: .2em; }
+  .box { border: 1px solid var(--rule); border-radius: 12px; padding: 1rem 1.25rem; margin: 1.5rem 0; }
+  .box p { margin: .25rem 0; }
+  footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: .9rem; }
+  footer a { margin-right: 1rem; }
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <p class="brand">{{.Operator}} <span>· Nexus</span></p>
+  <nav>{{range .Other}}<a href="{{.Href}}" hreflang="{{.Lang}}" lang="{{.Lang}}">{{.Name}}</a>{{end}}</nav>
+</header>
+<main>
+{{template "content" .}}
+</main>
+<footer>{{template "footer" .}}</footer>
+</div>
+</body>
+</html>
+{{end}}

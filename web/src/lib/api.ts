@@ -447,6 +447,8 @@ export type Integration = {
   login?: 'unified' | 'instagram' // of a Meta app: how its accounts log in
   verify_token?: string // of a Meta app: to give Meta
   callback?: string // of a Meta app: where its webhooks go
+  privacy_url?: string // of a Meta app: the privacy policy, if Nexus serves it
+  data_deletion_url?: string // of a Meta app: how to have one's data deleted, if Nexus serves it
   created_at: string
   updated_at: string
 }
@@ -467,7 +469,7 @@ export type Instagram = {
   last_error: string
 }
 
-export type Instagrams = { accounts: Instagram[]; kinds: string[] }
+export type Instagrams = { accounts: Instagram[]; kinds: string[]; default_kinds: string[] }
 
 // A WhatsApp number, an instance that already exists in Evolution Go.
 export type Whatsapp = {

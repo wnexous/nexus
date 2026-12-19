@@ -33,6 +33,8 @@ services:
       NEXUS_CLIENT_IP_HEADER: ${NEXUS_CLIENT_IP_HEADER:-}
       NEXUS_UPDATE_CHECK: ${NEXUS_UPDATE_CHECK:-}
       NEXUS_UPDATE_REPO: ${NEXUS_UPDATE_REPO:-}
+      NEXUS_OPERATOR_NAME: ${NEXUS_OPERATOR_NAME:-}
+      NEXUS_OPERATOR_EMAIL: ${NEXUS_OPERATOR_EMAIL:-}
       TZ: ${TZ:-UTC}
     networks: [front, db, files, motor, browser, sentinels, embeddings]
 

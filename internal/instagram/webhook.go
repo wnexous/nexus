@@ -21,9 +21,15 @@ import (
 	"nexus/internal/db"
 )
 
-// Kinds are what of an account can become events: a direct message to it,
-// and a comment on its posts.
-var Kinds = []string{"message", "comment"}
+// Kinds are the fields of Meta's webhooks for an account, as its app
+// dashboard lists them: what each sends becomes events
+// instagram.<slug>.<field>, of the fields the account takes, which Nexus
+// asks Meta to send (Graph.Subscribe).
+var Kinds = []string{"comments", "live_comments", "mentions", "message_edit", "message_reactions", "messages",
+	"messaging_handover", "messaging_postbacks", "messaging_referral", "messaging_seen", "standby", "story_insights"}
+
+// DefaultKinds are those of a new account: what people write to it.
+var DefaultKinds = []string{"comments", "messages"}
 
 // maxBody is the most of a notification that is read: Meta batches up to a
 // thousand updates in one.
@@ -101,58 +107,68 @@ type notification struct {
 	Entry  []entry `json:"entry"`
 }
 
+// entry is what happened to one account: direct messages and what is done
+// to them come in messaging (or in standby, when another app has the
+// conversation), the other fields in changes.
 type entry struct {
-	ID        string      `json:"id"` // the professional account
-	Messaging []messaging `json:"messaging"`
-	Changes   []change    `json:"changes"`
+	ID        string            `json:"id"` // the professional account
+	Messaging []json.RawMessage `json:"messaging"`
+	Standby   []json.RawMessage `json:"standby"`
+	Changes   []change          `json:"changes"`
 	// A comment may come in the entry itself, not in changes.
 	change
 }
 
-type messaging struct {
-	Sender    struct{ ID string } `json:"sender"`
-	Recipient struct{ ID string } `json:"recipient"`
-	Timestamp int64               `json:"timestamp"`
-	Message   *struct {
-		MID         string `json:"mid"`
-		Text        string `json:"text"`
-		IsEcho      bool   `json:"is_echo"`
-		IsDeleted   bool   `json:"is_deleted"`
-		Attachments []struct {
-			Type    string `json:"type"`
-			Payload struct {
-				URL string `json:"url"`
-			} `json:"payload"`
-		} `json:"attachments"`
-		ReplyTo *struct {
-			MID   string `json:"mid"`
-			Story *struct {
-				ID  string `json:"id"`
-				URL string `json:"url"`
-			} `json:"story"`
-		} `json:"reply_to"`
-	} `json:"message"`
-}
-
 type change struct {
-	Field string `json:"field"`
-	Value *struct {
-		ID        string `json:"id"`
-		CommentID string `json:"comment_id"` // as Unified Login's example has it
-		Text      string `json:"text"`
-		From      struct {
-			ID       string `json:"id"`
-			Username string `json:"username"`
-		} `json:"from"`
-		Media struct {
-			ID   string `json:"id"`
-			Type string `json:"media_product_type"`
-		} `json:"media"`
-		ParentID string `json:"parent_id"`
-	} `json:"value"`
+	Field string          `json:"field"`
+	Value json.RawMessage `json:"value"`
 }
 
-// Message is the context of an event instagram.<slug>.message: a direct
+// sender is who did what an item of messaging or standby says.
+type sender struct {
+	Sender struct {
+		ID string `json:"id"`
+	} `json:"sender"`
+}
+
+// message is a direct message, as an item of messaging has it.
+type message struct {
+	MID         string `json:"mid"`
+	Text        string `json:"text"`
+	IsEcho      bool   `json:"is_echo"`
+	IsDeleted   bool   `json:"is_deleted"`
+	Attachments []struct {
+		Type    string `json:"type"`
+		Payload struct {
+			URL string `json:"url"`
+		} `json:"payload"`
+	} `json:"attachments"`
+	ReplyTo *struct {
+		MID   string `json:"mid"`
+		Story *struct {
+			ID  string `json:"id"`
+			URL string `json:"url"`
+		} `json:"story"`
+	} `json:"reply_to"`
+}
+
+// comment is a comment, as the fields comments and live_comments have it.
+type comment struct {
+	ID        string `json:"id"`
+	CommentID string `json:"comment_id"` // as Unified Login's example has it
+	Text      string `json:"text"`
+	From      struct {
+		ID       string `json:"id"`
+		Username string `json:"username"`
+	} `json:"from"`
+	Media struct {
+		ID   string `json:"id"`
+		Type string `json:"media_product_type"`
+	} `json:"media"`
+	ParentID string `json:"parent_id"`
+}
+
+// Message is the context of an event instagram.<slug>.messages: a direct
 // message to the account. From is the person's id (IGSID), which a direct
 // message back goes to.
 type Message struct {
@@ -169,8 +185,9 @@ type Attachment struct {
 	URL  string `json:"url,omitempty"`
 }
 
-// Comment is the context of an event instagram.<slug>.comment: a comment on
-// one of the account's posts, or an answer to one (parent).
+// Comment is the context of an event instagram.<slug>.comments or
+// .live_comments: a comment on one of the account's posts or live videos, or
+// an answer to one (parent).
 type Comment struct {
 	ID        string `json:"comment_id"`
 	From      string `json:"from"`
@@ -181,10 +198,30 @@ type Comment struct {
 	Parent    string `json:"parent_id,omitempty"`
 }
 
+// keys are the keys an item of messaging (or standby) has what it says
+// under, and the field that sends each, in the order they are looked for.
+var keys = []struct{ key, field string }{
+	{"message", "messages"},
+	{"message_edit", "message_edit"},
+	{"reaction", "message_reactions"},
+	{"read", "messaging_seen"},
+	{"postback", "messaging_postbacks"},
+	{"referral", "messaging_referral"},
+	{"pass_thread_control", "messaging_handover"},
+	{"take_thread_control", "messaging_handover"},
+	{"request_thread_control", "messaging_handover"},
+	{"app_roles", "messaging_handover"},
+}
+
 // Receive turns a notification for the app into events of its accounts.
-// What an account sent itself (an echo of its own message, its own replies)
+// What an account did itself (an echo of its own message, its own replies)
 // isn't an event: an agent would answer itself. What isn't of an account of
-// Nexus, or of a kind it doesn't take, is let go.
+// Nexus, or of a field it doesn't take, is let go.
+//
+// A direct message becomes a Message, and a comment a Comment. What else
+// comes in messaging or standby becomes {"from": <the person's id>, <its
+// key>: <what Meta sent under it>}, as {"from": "...", "reaction": {...}}; and
+// what else comes in changes, the value Meta sent, as it is.
 func Receive(ctx context.Context, q *db.Queries, app string, body []byte) error {
 	var n notification
 	if err := json.Unmarshal(body, &n); err != nil {
@@ -203,58 +240,107 @@ func Receive(ctx context.Context, q *db.Queries, app string, body []byte) error 
 		if !account.Enabled {
 			continue
 		}
-		heard := false
-		for _, m := range e.Messaging {
-			if m.Message == nil || m.Message.IsEcho || m.Message.IsDeleted || m.Sender.ID == account.AccountID || m.Message.MID == "" {
-				continue
-			}
-			heard = true
-			if !slices.Contains(account.Kinds, "message") {
-				continue
-			}
-			msg := Message{From: m.Sender.ID, Text: m.Message.Text, ID: m.Message.MID}
-			for _, a := range m.Message.Attachments {
-				msg.Attachments = append(msg.Attachments, Attachment{Type: a.Type, URL: a.Payload.URL})
-			}
-			if r := m.Message.ReplyTo; r != nil {
-				msg.ReplyTo = r.MID
-				if r.Story != nil {
-					msg.Story = r.Story.URL
-				}
-			}
-			if err := create(ctx, q, account.Slug, "message", "m:"+msg.ID, msg); err != nil {
-				return err
-			}
+		var found []found
+		for _, raw := range e.Messaging {
+			found = append(found, fromMessaging(account.AccountID, raw, "")...)
+		}
+		for _, raw := range e.Standby {
+			found = append(found, fromMessaging(account.AccountID, raw, "standby")...)
 		}
 		changes := e.Changes
 		if e.Field != "" {
 			changes = append(changes, e.change)
 		}
 		for _, c := range changes {
-			v := c.Value
-			if v != nil {
-				v.ID = cmp.Or(v.ID, v.CommentID)
-			}
-			if c.Field != "comments" || v == nil || v.ID == "" || v.From.ID == account.AccountID {
+			found = append(found, fromChange(account.AccountID, c)...)
+		}
+		for _, f := range found {
+			if !slices.Contains(account.Kinds, f.field) {
 				continue
 			}
-			heard = true
-			if !slices.Contains(account.Kinds, "comment") {
-				continue
-			}
-			comment := Comment{ID: v.ID, From: v.From.ID, Username: v.From.Username, Text: v.Text,
-				Media: v.Media.ID, MediaType: v.Media.Type, Parent: v.ParentID}
-			if err := create(ctx, q, account.Slug, "comment", "c:"+comment.ID, comment); err != nil {
+			if err := create(ctx, q, account.Slug, f.field, f.field+":"+f.id, f.context); err != nil {
 				return err
 			}
 		}
-		if heard {
+		if len(found) > 0 {
 			if err := q.InstagramHeard(ctx, account.Slug); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// found is what an item of a notification becomes: an event of a field, the
+// id Meta sends it again by, and its context.
+type found struct {
+	field, id string
+	context   any
+}
+
+// fromMessaging reads an item of messaging, or of standby (field), which
+// has items as those of messaging.
+func fromMessaging(account string, raw json.RawMessage, field string) []found {
+	var who sender
+	var item map[string]json.RawMessage
+	if json.Unmarshal(raw, &who) != nil || json.Unmarshal(raw, &item) != nil || who.Sender.ID == account {
+		return nil
+	}
+	for _, k := range keys {
+		said, ok := item[k.key]
+		if !ok {
+			continue
+		}
+		if field == "" && k.key == "message" {
+			var m message
+			if json.Unmarshal(said, &m) != nil || m.IsEcho || m.IsDeleted || m.MID == "" {
+				return nil
+			}
+			msg := Message{From: who.Sender.ID, Text: m.Text, ID: m.MID}
+			for _, a := range m.Attachments {
+				msg.Attachments = append(msg.Attachments, Attachment{Type: a.Type, URL: a.Payload.URL})
+			}
+			if r := m.ReplyTo; r != nil {
+				msg.ReplyTo = r.MID
+				if r.Story != nil {
+					msg.Story = r.Story.URL
+				}
+			}
+			return []found{{k.field, msg.ID, msg}}
+		}
+		if field == "" {
+			field = k.field
+		}
+		return []found{{field, digest(raw), map[string]any{"from": who.Sender.ID, k.key: said}}}
+	}
+	return nil
+}
+
+// fromChange reads an item of changes.
+func fromChange(account string, c change) []found {
+	if !slices.Contains(Kinds, c.Field) || len(c.Value) == 0 || string(c.Value) == "null" {
+		return nil
+	}
+	var v comment
+	if json.Unmarshal(c.Value, &v) != nil || v.From.ID == account {
+		return nil
+	}
+	if c.Field == "comments" || c.Field == "live_comments" {
+		v.ID = cmp.Or(v.ID, v.CommentID)
+		if v.ID == "" {
+			return nil
+		}
+		return []found{{c.Field, v.ID, Comment{ID: v.ID, From: v.From.ID, Username: v.From.Username, Text: v.Text,
+			Media: v.Media.ID, MediaType: v.Media.Type, Parent: v.ParentID}}}
+	}
+	return []found{{c.Field, digest(c.Value), c.Value}}
+}
+
+// digest names what has no id of its own by what it says: what Meta sends
+// again is the same.
+func digest(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:12])
 }
 
 // create makes the event of an account, once for what Meta sends again.

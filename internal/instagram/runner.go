@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -125,11 +126,16 @@ type Outgoing struct {
 // maxDM is the most a direct message has, in bytes, as Meta takes it.
 const maxDM = 1000
 
+// answerable are the kinds whose comment_id is a comment a reply goes under.
+// Of the others, what has a from is answered by a direct message to them.
+var answerable = []string{"comments", "live_comments"}
+
 // Address reads what an event instagram.<slug>.enviar asks to send, its
 // context as a text or an Outgoing. Without to or comment, it answers what it
-// follows from: the nearest message or comment of the account among its
-// parents, a direct message to who wrote the message, or a public reply
-// under the comment. What is wrong with it is a Mistake.
+// follows from: the nearest event of the account among its parents that
+// says who did it, a direct message to who wrote a message (or reacted, or
+// tapped a button), or a public reply under a comment. What is wrong with it
+// is a Mistake.
 func Address(ctx context.Context, q *db.Queries, slug, context string, parents []string) (Outgoing, error) {
 	out := Outgoing{Text: context}
 	var in Outgoing
@@ -162,8 +168,9 @@ func Address(ctx context.Context, q *db.Queries, slug, context string, parents [
 		if json.Unmarshal([]byte(p.Context), &m) != nil {
 			continue
 		}
+		kind := strings.TrimPrefix(p.EventType, "instagram."+slug+".")
 		switch {
-		case m.CommentID != "":
+		case m.CommentID != "" && slices.Contains(answerable, kind):
 			comments = append(comments, m.CommentID)
 		case m.From != "":
 			people = append(people, m.From)
@@ -171,7 +178,7 @@ func Address(ctx context.Context, q *db.Queries, slug, context string, parents [
 	}
 	switch {
 	case len(people)+len(comments) == 0:
-		return out, Mistake(`it answers no message nor comment of this account: say whom it goes to, as {"to": "<the person's id>", "text": "..."} or {"comment": "<comment id>", "text": "..."}`)
+		return out, Mistake(`it answers no message nor comment of this account, nor anything someone did: say whom it goes to, as {"to": "<the person's id>", "text": "..."} or {"comment": "<comment id>", "text": "..."}`)
 	case len(people)+len(comments) > 1:
 		return out, Mistake(`it follows from several messages or comments: say which, as {"to": "<the person's id>", "text": "..."} or {"comment": "<comment id>", "text": "..."}`)
 	case len(comments) == 1:

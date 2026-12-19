@@ -1,0 +1,34 @@
+{{define "title"}}Exclusão de dados{{end}}
+{{define "description"}}Como pedir a {{.Operator}} a exclusão dos dados que esta instância do Nexus guarda sobre você.{{end}}
+{{define "content"}}
+<h1>Exclusão de dados</h1>
+<p class="updated">Atualizada em {{.Updated}}.</p>
+
+<p>Você pode pedir a qualquer momento que <strong>{{.Operator}}</strong> apague os dados que esta instância do Nexus guarda sobre você: o que você mandou para as nossas contas no Instagram ou no WhatsApp, e o que respondemos.</p>
+
+<h2>Como pedir</h2>
+<div class="box">
+  <p>Envie um email para <a href="{{.Mailto}}">{{.Email}}</a> com o assunto <strong>Exclusão de dados</strong>.</p>
+  <p>Diga por onde você falou conosco, para acharmos seus dados: o seu @ do Instagram, ou o seu número de WhatsApp.</p>
+</div>
+<p>Respondemos pelo mesmo email, confirmando quando a exclusão estiver feita. Se precisarmos confirmar que a conta é sua, pedimos que você mande uma mensagem por ela.</p>
+
+<h2>O que é apagado</h2>
+<ul>
+  <li>As mensagens diretas, comentários, menções, reações e outras interações que recebemos de você.</li>
+  <li>As respostas que enviamos a você.</li>
+  <li>Os arquivos que você mandou (fotos, vídeos, áudios e documentos).</li>
+  <li>As anotações que os agentes fizeram sobre você.</li>
+</ul>
+
+<h2>O que não depende de nós</h2>
+<ul>
+  <li>O que você publicou no Instagram ou no WhatsApp continua lá. Para apagar, use as opções do próprio app, como apagar o comentário ou cancelar o envio da mensagem.</li>
+  <li>Os provedores de IA que processaram as conversas guardam o que receberam pelo tempo que os termos deles definem.</li>
+</ul>
+
+<p>Desconectar uma conta do Instagram ou um número de WhatsApp do Nexus só faz as novas mensagens deixarem de chegar: o que já chegou continua guardado até ser apagado a pedido, como acima.</p>
+
+<p>Mais detalhes na <a href="/privacy?lang={{.Lang}}">política de privacidade</a>.</p>
+{{end}}
+{{define "footer"}}<a href="/privacy?lang={{.Lang}}">Política de privacidade</a><a href="/data-deletion?lang={{.Lang}}">Exclusão de dados</a>{{end}}

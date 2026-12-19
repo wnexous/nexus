@@ -15,6 +15,7 @@ import (
 	"nexus/internal/agent"
 	"nexus/internal/db"
 	"nexus/internal/instagram"
+	"nexus/internal/legal"
 	"nexus/internal/whatsapp"
 )
 
@@ -28,14 +29,17 @@ import (
 var integrationKinds = []string{"evolution", "instagram"}
 
 type integrationView struct {
-	Slug        string    `json:"slug"`
-	Kind        string    `json:"kind"`
-	Name        string    `json:"name"`
-	URL         string    `json:"url"`
-	AppID       string    `json:"app_id,omitempty"`       // of a Meta app
-	Login       string    `json:"login,omitempty"`        // of a Meta app: unified or instagram
-	VerifyToken string    `json:"verify_token,omitempty"` // to give Meta, with the callback
-	Callback    string    `json:"callback,omitempty"`     // where Meta's webhooks go
+	Slug        string `json:"slug"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	AppID       string `json:"app_id,omitempty"`       // of a Meta app
+	Login       string `json:"login,omitempty"`        // of a Meta app: unified or instagram
+	VerifyToken string `json:"verify_token,omitempty"` // to give Meta, with the callback
+	Callback    string `json:"callback,omitempty"`     // where Meta's webhooks go
+	// The pages a Meta app needs to go Live, if this instance serves them.
+	PrivacyURL  string    `json:"privacy_url,omitempty"`
+	DeletionURL string    `json:"data_deletion_url,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -44,7 +48,11 @@ func (s *Server) viewIntegration(i db.Integration) integrationView {
 	v := integrationView{Slug: i.Slug, Kind: i.Kind, Name: i.Name, URL: i.Url, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 	if i.Kind == "instagram" {
 		v.AppID, v.VerifyToken, v.Login = i.AppID, i.VerifyToken, i.Login
-		v.Callback = strings.TrimRight(string(s.publicURL), "/") + "/hooks/instagram/" + i.Slug
+		public := strings.TrimRight(string(s.publicURL), "/")
+		v.Callback = public + "/hooks/instagram/" + i.Slug
+		if s.legal.On() {
+			v.PrivacyURL, v.DeletionURL = public+legal.PrivacyPath, public+legal.DeletionPath
+		}
 	}
 	return v
 }

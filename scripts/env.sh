@@ -41,5 +41,11 @@ TZ=UTC
 
 # Nexus asks GitHub every 6 hours whether a newer release is out. off stops it.
 # NEXUS_UPDATE_CHECK=off
+
+# Who runs this Nexus and answers for its data, and their email: with both,
+# Nexus serves a privacy policy at /privacy and data deletion instructions at
+# /data-deletion, which a Meta app needs to go Live.
+# NEXUS_OPERATOR_NAME=
+# NEXUS_OPERATOR_EMAIL=
 EOF
 echo "wrote .env"

@@ -90,10 +90,10 @@ WITH RECURSIVE up AS (
     FROM up JOIN events e ON e.id = ANY (up.parent_ids)
     WHERE up.source <> @source::text AND up.depth < 8
 )
-SELECT e.id, e.context, min(up.depth)::int AS depth
+SELECT e.id, e.event_type, e.context, min(up.depth)::int AS depth
 FROM up JOIN events e ON e.id = up.id
 WHERE up.source = @source::text
-GROUP BY e.id, e.context, e.seq
+GROUP BY e.id, e.event_type, e.context, e.seq
 ORDER BY depth, e.seq DESC;
 
 -- name: RetryWhatsappSend :execrows

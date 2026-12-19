@@ -45,7 +45,7 @@ func (s *Server) listInstagrams(_ http.ResponseWriter, r *http.Request) (any, er
 	for _, a := range list {
 		views = append(views, viewInstagram(a))
 	}
-	return map[string]any{"accounts": views, "kinds": instagram.Kinds}, err
+	return map[string]any{"accounts": views, "kinds": instagram.Kinds, "default_kinds": instagram.DefaultKinds}, err
 }
 
 func checkInstagramKinds(kinds []string) error {
@@ -90,11 +90,15 @@ func graphFailed(err error) error {
 	return fail(http.StatusBadGateway, err.Error())
 }
 
-// subscribe makes Meta send the account's events to the app, and keeps how
-// it went: an account that isn't subscribed is still kept, and says why.
+// subscribe makes Meta send the account's events of its kinds to the app,
+// and keeps how it went: an account that isn't subscribed is still kept, and
+// says why. Without kinds, Meta isn't asked: what it sends is let go.
 func (s *Server) subscribe(ctx context.Context, app db.Integration, a db.Instagram) (db.Instagram, error) {
+	if len(a.Kinds) == 0 {
+		return a, nil
+	}
 	problem := ""
-	if err := graph(app).Subscribe(ctx, a.Token, a.AccountID); err != nil {
+	if err := graph(app).Subscribe(ctx, a.Token, a.AccountID, a.Kinds); err != nil {
 		problem = "Meta doesn't send its events: " + err.Error()
 	}
 	if err := s.q.InstagramSubscribed(ctx, db.InstagramSubscribedParams{Slug: a.Slug, Subscribed: problem == "", LastError: problem}); err != nil {
@@ -112,12 +116,12 @@ func (s *Server) createInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 		Integration string    `json:"integration"` // the Meta app; may be left out when there is one
 		Token       string    `json:"token"`
 		Account     string    `json:"account"` // its id or username, when the token is of several
-		Kinds       *[]string `json:"kinds"`   // null for all
+		Kinds       *[]string `json:"kinds"`   // null for the default ones
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	kinds := instagram.Kinds
+	kinds := instagram.DefaultKinds
 	if in.Kinds != nil {
 		kinds = *in.Kinds
 	}
@@ -159,8 +163,8 @@ func (s *Server) createInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 }
 
 // updateInstagram changes its name, kinds and whether it is on; a token
-// given, of the same account, replaces the one there is, and subscribes the
-// account again.
+// given, of the same account, replaces the one there is. Other kinds or a
+// new token subscribe the account again.
 func (s *Server) updateInstagram(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Name    string   `json:"name"`
@@ -177,17 +181,25 @@ func (s *Server) updateInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 	if err := checkInstagramKinds(in.Kinds); err != nil {
 		return nil, err
 	}
+	was, err := s.q.GetInstagram(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		return nil, err
+	}
 	a, err := s.q.UpdateInstagram(r.Context(), db.UpdateInstagramParams{
 		Slug: r.PathValue("slug"), Name: strings.TrimSpace(in.Name), Kinds: in.Kinds, Enabled: in.Enabled,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if token := strings.TrimSpace(in.Token); token != "" {
-		app, err := s.metaApp(r.Context(), a.Integration)
-		if err != nil {
-			return nil, err
-		}
+	token := strings.TrimSpace(in.Token)
+	if token == "" && sameKinds(was.Kinds, a.Kinds) {
+		return viewInstagram(a), nil
+	}
+	app, err := s.metaApp(r.Context(), a.Integration)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
 		who, err := graph(app).Account(r.Context(), token, a.AccountID)
 		if err != nil {
 			return nil, graphFailed(err)
@@ -200,11 +212,15 @@ func (s *Server) updateInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 		if a, err = s.q.GetInstagram(r.Context(), a.Slug); err != nil {
 			return nil, err
 		}
-		if a, err = s.subscribe(r.Context(), app, a); err != nil {
-			return nil, err
-		}
 	}
-	return viewInstagram(a), nil
+	a, err = s.subscribe(r.Context(), app, a)
+	return viewInstagram(a), err
+}
+
+// sameKinds tells whether two lists have the same kinds, in any order.
+func sameKinds(a, b []string) bool {
+	a, b = slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b))
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
 // deleteInstagram only removes the account from Nexus: Meta's app keeps it.

@@ -1,6 +1,7 @@
 // Package instagram links Instagram professional accounts to Nexus, through
-// Meta's Instagram API: what happens to an account (a direct message, a
-// comment) becomes an event instagram.<slug>.<kind>, and an event
+// Meta's Instagram API: what Meta's webhooks send of an account (a direct
+// message, a comment, a reaction, ...) becomes an event
+// instagram.<slug>.<field>, and an event
 // instagram.<slug>.enviar is sent by the account (a direct message, a
 // private reply to a comment, or a public reply under it).
 //
@@ -250,13 +251,12 @@ func (g Graph) Me(ctx context.Context, token string) (Account, error) {
 	return Account{ID: id, Username: me.Username}, nil
 }
 
-// Fields are what an account's webhooks send to the app.
-var Fields = []string{"messages", "comments"}
-
-// Subscribe makes Meta send the account's messages and comments to the app's
-// webhook: with Instagram Login, the token's account is /me; with Unified
-// Login, /me is the system user, and the account is named.
-func (g Graph) Subscribe(ctx context.Context, token, account string) error {
+// Subscribe has Meta send the account's webhooks of these fields (Kinds) to
+// the app's, those the app also subscribed to on its dashboard: with
+// Instagram Login, the token's account is /me; with Unified Login, /me is the
+// system user, and the account is named. A field the token has no
+// permission for makes Meta refuse them all.
+func (g Graph) Subscribe(ctx context.Context, token, account string, fields []string) error {
 	var r struct {
 		Success bool `json:"success"`
 	}
@@ -264,7 +264,7 @@ func (g Graph) Subscribe(ctx context.Context, token, account string) error {
 	if g.Login == Unified {
 		who = url.PathEscape(account)
 	}
-	q := url.Values{"subscribed_fields": {strings.Join(Fields, ",")}}
+	q := url.Values{"subscribed_fields": {strings.Join(fields, ",")}}
 	if err := g.do(ctx, http.MethodPost, "/"+Version+"/"+who+"/subscribed_apps", token, q, nil, &r); err != nil {
 		return err
 	}

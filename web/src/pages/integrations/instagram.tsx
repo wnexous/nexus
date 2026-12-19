@@ -17,10 +17,20 @@ import { locale, T, t, tn } from '@/lib/i18n'
 import { toggle } from '@/lib/utils'
 import type { IntegrationKind } from './index'
 
-// What each kind of event is, in the words of the page.
+// What each kind of event, a field of Meta's webhooks, is.
 const kindNames: Record<string, string> = {
-  message: 'direct messages to the account',
-  comment: "comments on the account's posts",
+  comments: "comments on the account's posts",
+  live_comments: "comments on the account's live videos, while they are live",
+  mentions: 'the account @mentioned in a comment or caption',
+  message_edit: 'a direct message edited',
+  message_reactions: 'reactions to direct messages',
+  messages: 'direct messages to the account',
+  messaging_handover: 'a conversation passed between apps',
+  messaging_postbacks: 'a button or ice breaker tapped',
+  messaging_referral: 'someone came to a conversation by a link or an ad',
+  messaging_seen: 'the account\'s direct messages seen',
+  standby: 'direct messages while another app has the conversation',
+  story_insights: "a story's numbers, when it expires (needs instagram_manage_insights)",
 }
 
 function formatTime(time: string | null) {
@@ -34,7 +44,7 @@ export const instagram: IntegrationKind = {
   name: 'Instagram',
   by: 'Meta',
   icon: Camera,
-  summary: 'Instagram professional accounts, through a Meta app: direct messages and comments become events, and agents answer with events.',
+  summary: 'Instagram professional accounts, through a Meta app: direct messages, comments and the rest of its webhooks become events, and agents answer with events.',
   key: 'App secret',
   keyHint:
     "On Meta's app dashboard: with Unified Login, the Meta app's secret (App settings > Basic); with Instagram Login, the Instagram app's. It checks the webhooks, and Nexus never shows it.",
@@ -99,7 +109,7 @@ function Info() {
     <>
       <p>
         <T
-          text="The integration is a Meta app, and each account is a professional account (business or creator) that logged in to it: with Unified Login, by a token of a system user it is assigned to, which doesn't expire; with Instagram Login, by its own token. Nexus turns its direct messages and comments into {kindType} events, of the kinds ticked on each account. To answer, create a {send} event with the text: it answers what it follows from, a direct message back to who wrote, or a public reply under the comment. Or say whom: {to} for a direct message, {comment} for a public reply, with {private} for a direct message to who wrote the comment. If it fails, it tries again after 1 and 2 minutes, and then the event is left pending; what Meta refuses as it is is left pending at once, and the agent that asked is told with a {notSent} event. Details in {docs}."
+          text="The integration is a Meta app, and each account is a professional account (business or creator) that logged in to it: with Unified Login, by a token of a system user it is assigned to, which doesn't expire; with Instagram Login, by its own token. Nexus turns what Meta's webhooks send of it into {kindType} events, a kind for each webhook field, as Meta names it, of the fields ticked on each account. To answer, create a {send} event with the text: it answers what it follows from, a public reply under a comment, or else a direct message back to who wrote, reacted or tapped. Or say whom: {to} for a direct message, {comment} for a public reply, with {private} for a direct message to who wrote the comment. If it fails, it tries again after 1 and 2 minutes, and then the event is left pending; what Meta refuses as it is is left pending at once, and the agent that asked is told with a {notSent} event. Details in {docs}."
           nodes={{
             kindType: <span className="font-mono">{t('instagram.<slug>.<kind>')}</span>,
             send: <span className="font-mono">instagram.&lt;slug&gt;.enviar</span>,
@@ -117,7 +127,7 @@ function Info() {
       </p>
       <p>
         {t(
-          "Limits, Meta's: a direct message has up to 1000 bytes, and goes only within 24 hours of the person's last message; a private reply to a comment is one, within 7 days of it. Comments only arrive for a public account, and once the app has Advanced Access to comments. Meta sends again what Nexus didn't get, for 36 hours; what it sends twice becomes one event. A token of Instagram Login lasts 60 days, and Nexus refreshes it every week: if that fails, the account says so, and needs a new token.",
+          "Limits, Meta's: a direct message has up to 1000 bytes, and goes only within 24 hours of the person's last message; a private reply to a comment is one, within 7 days of it. Comments and mentions only arrive for a public account, and once the app has Advanced Access to comments. Meta sends no webhook until the app is Live. A field the token has no permission for makes Meta refuse the account's subscription. Meta sends again what Nexus didn't get, for 36 hours; what it sends twice becomes one event. A token of Instagram Login lasts 60 days, and Nexus refreshes it every week: if that fails, the account says so, and needs a new token.",
         )}
       </p>
     </>
@@ -181,10 +191,10 @@ function InstagramSection({ integration }: { integration: Integration }) {
         <p className="text-sm">
           {integration.login === 'unified'
             ? t(
-                "On Meta's app dashboard, in Use cases > Manage messaging & content on Instagram > API setup with Unified login > Configure webhooks, set these two, and subscribe to the fields messages and comments.",
+                "On Meta's app dashboard, in Use cases > Manage messaging & content on Instagram > API setup with Unified login > Configure webhooks, set these two, and subscribe to the fields the accounts take.",
               )
             : t(
-                "On Meta's app dashboard, in Use cases > Manage messaging & content on Instagram > API setup with Instagram login > Configure webhooks, set these two, and subscribe to the fields messages and comments.",
+                "On Meta's app dashboard, in Use cases > Manage messaging & content on Instagram > API setup with Instagram login > Configure webhooks, set these two, and subscribe to the fields the accounts take.",
               )}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -194,6 +204,32 @@ function InstagramSection({ integration }: { integration: Integration }) {
         <p className="text-xs text-muted-foreground">
           {t('App ID: {id}', { id: integration.app_id ?? '-' })} · {t(logins[integration.login ?? ''] ?? integration.login ?? '')}
         </p>
+      </div>
+
+      <div className="glass grid gap-3 p-4">
+        {integration.privacy_url && integration.data_deletion_url ? (
+          <>
+            <p className="text-sm">
+              {t(
+                "Meta asks for these two before the app goes Live. On Meta's app dashboard, in App settings > Basic, set the first as the Privacy Policy URL, and the second as the Data deletion instructions URL, under User data deletion. They name the operator of this Nexus, and are in English or Portuguese, as the reader's browser.",
+              )}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Copyable label={t('Privacy Policy URL')} value={integration.privacy_url} />
+              <Copyable label={t('Data deletion instructions URL')} value={integration.data_deletion_url} />
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            <T
+              text="Meta asks for a privacy policy and for data deletion instructions before the app goes Live. Nexus serves both, naming who runs it, once its server has {name} and {email}."
+              nodes={{
+                name: <span className="font-mono">NEXUS_OPERATOR_NAME</span>,
+                email: <span className="font-mono">NEXUS_OPERATOR_EMAIL</span>,
+              }}
+            />
+          </p>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-3">
@@ -237,11 +273,15 @@ function InstagramSection({ integration }: { integration: Integration }) {
               </TableCell>
               <TableCell className="whitespace-normal">
                 <div className="flex flex-wrap gap-1">
-                  {a.kinds.map((k) => (
-                    <Badge key={k} variant="outline">
-                      {k}
-                    </Badge>
-                  ))}
+                  {accounts.data && a.kinds.length === accounts.data.kinds.length ? (
+                    <Badge variant="outline">{t('all fields')}</Badge>
+                  ) : (
+                    a.kinds.map((k) => (
+                      <Badge key={k} variant="outline">
+                        {k}
+                      </Badge>
+                    ))
+                  )}
                 </div>
               </TableCell>
               <TableCell>{formatTime(a.last_event_at)}</TableCell>
@@ -278,6 +318,7 @@ function InstagramSection({ integration }: { integration: Integration }) {
           integration={integration}
           account={editing === 'new' ? undefined : editing}
           kinds={accounts.data.kinds}
+          defaultKinds={accounts.data.default_kinds}
           onSaved={() => {
             refresh()
             setEditing(undefined)
@@ -289,8 +330,16 @@ function InstagramSection({ integration }: { integration: Integration }) {
   )
 }
 
-function InstagramForm(props: { integration: Integration; account?: Instagram; kinds: string[]; onSaved: () => void; onClose: () => void }) {
-  const [kinds, setKinds] = useState(props.account?.kinds ?? props.kinds)
+function InstagramForm(props: {
+  integration: Integration
+  account?: Instagram
+  kinds: string[]
+  defaultKinds: string[]
+  onSaved: () => void
+  onClose: () => void
+}) {
+  const [kinds, setKinds] = useState(props.account?.kinds ?? props.defaultKinds)
+  const all = kinds.length === props.kinds.length
   const unified = props.integration.login === 'unified'
   const save = useMutation({
     mutationFn: async ({ slug, name, token, account }: Record<string, string>) => {
@@ -312,7 +361,7 @@ function InstagramForm(props: { integration: Integration; account?: Instagram; k
       onSubmit={save.mutate}
       onClose={props.onClose}
     >
-      <NameSlug isNew={!props.account} name={props.account?.name} slugHint={t("Goes in the event types, as in instagram.<slug>.message, and doesn't change later.")} />
+      <NameSlug isNew={!props.account} name={props.account?.name} slugHint={t("Goes in the event types, as in instagram.<slug>.messages, and doesn't change later.")} />
       <Field
         label={t('Access token')}
         hint={
@@ -339,6 +388,9 @@ function InstagramForm(props: { integration: Integration; account?: Instagram; k
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">{t('Become events')}</p>
         <div className="flex flex-wrap gap-1">
+          <Choice selected={all} onClick={() => setKinds(all ? [] : props.kinds)}>
+            {t('All')}
+          </Choice>
           {props.kinds.map((k) => (
             <Choice key={k} selected={kinds.includes(k)} onClick={() => setKinds(toggle(kinds, k))}>
               {k}

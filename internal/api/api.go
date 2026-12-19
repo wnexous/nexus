@@ -25,6 +25,7 @@ import (
 	"nexus/internal/files"
 	"nexus/internal/index"
 	"nexus/internal/instagram"
+	"nexus/internal/legal"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
 )
@@ -47,13 +48,15 @@ type Server struct {
 	mux      *http.ServeMux    // the routes, to run what a person approved
 	// publicURL is where people outside open Nexus, for public links.
 	publicURL PublicURL
+	legal     legal.Pages // the privacy policy and how to delete one's data, if they are served
 }
 
 // New returns the handler of /api, /ws and /p, the public files. store may
 // be nil. What else is set up comes after: the index of the files
 // (*index.Index), the browsers (*browser.Manager), the motor of the Claude
 // Agent SDK (agent.Motor), the headers in which a proxy tells who calls
-// (ClientAddress) and the address people outside open (PublicURL).
+// (ClientAddress), the address people outside open (PublicURL) and the legal
+// pages (legal.Pages), which are served elsewhere.
 func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor, more ...any) http.Handler {
 	s := &Server{
 		pool: pool, q: db.New(pool), hub: hub, files: files.Files{Store: store}, deno: deno,
@@ -73,6 +76,8 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 			s.address = part
 		case PublicURL:
 			s.publicURL = part
+		case legal.Pages:
+			s.legal = part
 		}
 	}
 	mux := http.NewServeMux()

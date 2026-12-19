@@ -102,7 +102,7 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - Audio is transcribed by a provider that transcribes, such as Groq.
 - **Instagram** works through a Meta app (the Instagram API), also on the Integrations page.
   - The app's accounts are professional accounts (business or creator). New Meta apps use Unified Login: an account is added by a system user's token, which doesn't expire. Older apps may use Instagram Login, where each account gives its own token, and Nexus refreshes it every week.
-  - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns direct messages and comments into events `instagram.<slug>.message` and `.comment`.
+  - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns each webhook field an account takes into events `instagram.<slug>.<field>`, named as Meta names the fields: `messages`, `comments`, `message_reactions`, `mentions`, `story_insights` and the rest. A new account takes `messages` and `comments`.
   - An event `instagram.<slug>.enviar` sends a direct message, a public reply under a comment, or a private reply to who wrote it. Meta's limits apply: a direct message only within 24 hours of the person's last one, and up to 1000 bytes.
 
 ## Users
@@ -130,6 +130,7 @@ These are the environment variables of the server, `nexus`. `docker compose` set
 | `NEXUS_PUBLIC_URL` | Where public file links start |
 | `NEXUS_CLIENT_IP_HEADER` | Headers in which a trusted proxy tells the caller's address, like `X-Forwarded-For` |
 | `NEXUS_DENO`, `NEXUS_DENO_DIR` | The `deno` that runs sentinels, and where it keeps packages |
+| `NEXUS_OPERATOR_NAME`, `NEXUS_OPERATOR_EMAIL` | Who runs this Nexus and answers for its data, and their email. With both, Nexus serves public pages without login: a privacy policy at `/privacy` and data deletion instructions at `/data-deletion`, in English or Portuguese by the reader's browser (`?lang=pt-BR` or `?lang=en` chooses). A Meta app needs both to go Live. |
 | `NEXUS_UPDATE_CHECK`, `NEXUS_UPDATE_REPO` | `off` stops the check, every 6 hours, for a newer release on GitHub. The repository it checks is `wnexous/nexus` by default. |
 | `TZ` | Time zone of the crons |
 

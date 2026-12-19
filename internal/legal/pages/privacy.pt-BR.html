@@ -1,0 +1,53 @@
+{{define "title"}}Política de privacidade{{end}}
+{{define "description"}}Como {{.Operator}} trata os dados de quem fala com suas contas pelo Nexus.{{end}}
+{{define "content"}}
+<h1>Política de privacidade</h1>
+<p class="updated">Atualizada em {{.Updated}}.</p>
+
+<p>Esta instância do Nexus é operada por <strong>{{.Operator}}</strong>. O Nexus é um software livre e auto-hospedado de agentes de IA: quem o opera instala o Nexus nos próprios servidores e conecta a ele seus canais, como contas profissionais do Instagram e números de WhatsApp, para que agentes de IA e a equipe leiam e respondam o que chega. Esta política diz que dados esta instância trata, para quê, com quem eles são compartilhados, por quanto tempo ficam guardados e como pedir a exclusão.</p>
+
+<div class="box">
+  <p><strong>Responsável pelos dados:</strong> {{.Operator}}</p>
+  <p><strong>Contato:</strong> <a href="mailto:{{.Email}}">{{.Email}}</a></p>
+</div>
+
+<h2>Que dados tratamos</h2>
+<ul>
+  <li><strong>O que você manda para uma conta conectada:</strong> mensagens diretas, comentários, menções, reações e toques em botões, com o texto, os anexos (fotos, vídeos, áudios e documentos) e a data e hora.</li>
+  <li><strong>Quem você é na plataforma:</strong> o identificador que a plataforma nos passa (no Instagram, um ID próprio desta conta e o seu nome de usuário; no WhatsApp, o seu número e o nome do perfil).</li>
+  <li><strong>O que respondemos a você</strong> e as anotações que os agentes fazem sobre a conversa para continuar o atendimento.</li>
+  <li><strong>Das contas do próprio operador:</strong> os tokens de acesso que a Meta emite para elas, guardados no banco de dados da instância e nunca mostrados.</li>
+</ul>
+<p>Você não faz login com Facebook nem com Instagram para falar conosco, e não lemos seus contatos, sua localização nem outros dados da sua conta: só o que a plataforma nos envia quando você interage com uma conta conectada.</p>
+
+<h2>Para que usamos</h2>
+<ul>
+  <li>Para receber e responder suas mensagens e comentários, por agentes de IA e pelas pessoas da equipe do operador.</li>
+  <li>Para continuar uma conversa já começada, lembrando o que foi dito.</li>
+</ul>
+<p>Não vendemos seus dados, não os usamos para publicidade e não criamos perfis para anúncios.</p>
+
+<h2>Com quem compartilhamos</h2>
+<ul>
+  <li><strong>Provedores de modelos de IA</strong> escolhidos pelo operador (por exemplo, Anthropic ou OpenAI), que processam o conteúdo das conversas para gerar as respostas, sob os termos deles.</li>
+  <li><strong>A plataforma pela qual você falou</strong> (Instagram, da Meta, ou WhatsApp), quando enviamos uma resposta.</li>
+  <li><strong>A infraestrutura</strong> em que a instância roda: os servidores e o armazenamento do operador.</li>
+  <li><strong>Autoridades</strong>, quando a lei exigir.</li>
+</ul>
+
+<h2>Por quanto tempo guardamos</h2>
+<p>O Nexus não apaga os dados sozinho: eles ficam guardados enquanto o operador mantiver a instância, até que ele os apague ou até que você peça a exclusão. Se o operador desconectar uma conta ou um número do Nexus, as novas mensagens deixam de chegar, mas o que já chegou continua guardado até ser apagado.</p>
+
+<h2>Segurança</h2>
+<p>Só as pessoas que o operador cadastra acessam a instância, com login. Os tokens de acesso nunca são mostrados, nem a elas.</p>
+
+<h2>Seus direitos</h2>
+<p>Pela Lei Geral de Proteção de Dados (LGPD) e pelas leis que valem para você, você pode pedir a confirmação de que tratamos seus dados, o acesso a eles, a correção, a exclusão e saber com quem eles foram compartilhados. Escreva para <a href="mailto:{{.Email}}">{{.Email}}</a>. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+
+<h2>Exclusão dos seus dados</h2>
+<p>Veja <a href="/data-deletion?lang={{.Lang}}">como pedir a exclusão dos seus dados</a>.</p>
+
+<h2>Mudanças</h2>
+<p>Se esta política mudar, a nova versão fica nesta página, com a data em que foi atualizada.</p>
+{{end}}
+{{define "footer"}}<a href="/privacy?lang={{.Lang}}">Política de privacidade</a><a href="/data-deletion?lang={{.Lang}}">Exclusão de dados</a>{{end}}

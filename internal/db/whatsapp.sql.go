@@ -307,10 +307,10 @@ WITH RECURSIVE up AS (
     FROM up JOIN events e ON e.id = ANY (up.parent_ids)
     WHERE up.source <> $1::text AND up.depth < 8
 )
-SELECT e.id, e.context, min(up.depth)::int AS depth
+SELECT e.id, e.event_type, e.context, min(up.depth)::int AS depth
 FROM up JOIN events e ON e.id = up.id
 WHERE up.source = $1::text
-GROUP BY e.id, e.context, e.seq
+GROUP BY e.id, e.event_type, e.context, e.seq
 ORDER BY depth, e.seq DESC
 `
 
@@ -320,9 +320,10 @@ type ParentMessagesParams struct {
 }
 
 type ParentMessagesRow struct {
-	ID      string `json:"id"`
-	Context string `json:"context"`
-	Depth   int32  `json:"depth"`
+	ID        string `json:"id"`
+	EventType string `json:"event_type"`
+	Context   string `json:"context"`
+	Depth     int32  `json:"depth"`
 }
 
 // The messages of the number that a send follows from, the nearest first: its
@@ -338,7 +339,12 @@ func (q *Queries) ParentMessages(ctx context.Context, arg ParentMessagesParams) 
 	items := []ParentMessagesRow{}
 	for rows.Next() {
 		var i ParentMessagesRow
-		if err := rows.Scan(&i.ID, &i.Context, &i.Depth); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventType,
+			&i.Context,
+			&i.Depth,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

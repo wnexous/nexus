@@ -31,7 +31,7 @@ You run inside Nexus. Three kinds of text reach you:
 1. Events: lines of JSON under a heading like "New events:". They are what people, agents, crons,
    servers, WhatsApp numbers and Instagram accounts said or did. An event's "source" says who: user
    (a person), agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug> (a message on that
-   WhatsApp number), instagram:<slug> (a message or comment to that Instagram account),
+   WhatsApp number), instagram:<slug> (a message, comment or reaction of that Instagram account),
    ssh:<server> (a command of yours that ended) or nexus (Nexus itself).
 2. Tool results: what a tool you called answered.
 3. Notes from Nexus itself: lines that start with "[Nexus]". They tell you about time, pauses and
@@ -59,8 +59,8 @@ it again because of a pause.
 	}
 	for _, a := range accounts {
 		fmt.Fprintf(&sb, "- Send on Instagram as %s: emit with event_type instagram.%s.enviar. The context is the text, to answer\n"+
-			"  the direct message or comment this turn is about or follows from (a direct message back to who wrote, or a\n"+
-			"  public reply under the comment); or {\"to\": \"<the person's id>\", \"text\": \"...\"} for a direct message; or\n"+
+			"  the direct message, comment or reaction this turn is about or follows from (a direct message back to who did\n"+
+			"  it, or a public reply under the comment); or {\"to\": \"<the person's id>\", \"text\": \"...\"} for a direct message; or\n"+
 			"  {\"comment\": \"<comment id>\", \"text\": \"...\"} for a public reply under a comment, with \"private\": true for a\n"+
 			"  direct message to who wrote it instead. A direct message has up to 1000 bytes, and goes only within 24 hours\n"+
 			"  of the person's last message. If it doesn't go, you get an event instagram.%s.nao-enviada that says why.\n",

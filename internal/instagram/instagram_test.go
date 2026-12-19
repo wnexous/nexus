@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -41,7 +42,11 @@ func newGraph(t *testing.T) *fakeGraph {
 		body, _ := io.ReadAll(r.Body)
 		auth := r.Header.Get("Authorization")
 		g.mu.Lock()
-		g.calls = append(g.calls, r.Method+" "+r.URL.Path+" "+strings.TrimPrefix(auth, "Bearer ")+" "+string(body))
+		path := r.URL.Path
+		if fields := r.URL.Query().Get("subscribed_fields"); fields != "" {
+			path += "?subscribed_fields=" + fields
+		}
+		g.calls = append(g.calls, r.Method+" "+path+" "+strings.TrimPrefix(auth, "Bearer ")+" "+string(body))
 		fail := g.fail
 		g.mu.Unlock()
 		switch {
@@ -219,12 +224,12 @@ func TestReceive(t *testing.T) {
 	}
 	var m Message
 	json.Unmarshal([]byte(got[0].Context), &m)
-	if got[0].EventType != "instagram.loja.message" || got[0].Source != "instagram:loja" || m.From != "IGSID-ana" || m.Text != "Do you ship to Portugal?" || m.ID != "mid.1" {
+	if got[0].EventType != "instagram.loja.messages" || got[0].Source != "instagram:loja" || m.From != "IGSID-ana" || m.Text != "Do you ship to Portugal?" || m.ID != "mid.1" {
 		t.Errorf("the message: %+v %+v", got[0], m)
 	}
 	var c Comment
 	json.Unmarshal([]byte(got[2].Context), &c)
-	if got[1].EventType != "instagram.loja.comment" || c.ID != "c2" || c.Parent != "c1" || c.Username != "caio" || c.Media != "m1" {
+	if got[1].EventType != "instagram.loja.comments" || c.ID != "c2" || c.Parent != "c1" || c.Username != "caio" || c.Media != "m1" {
 		t.Errorf("the comments: %+v %+v", got[1:], c)
 	}
 	if json.Unmarshal([]byte(got[3].Context), &c); c.ID != "c5" || c.From != "IGSID-dani" {
@@ -233,12 +238,69 @@ func TestReceive(t *testing.T) {
 	if a, _ := q.GetInstagram(ctx, "loja"); a.LastEventAt == nil {
 		t.Error("the account wasn't heard")
 	}
-	// An account that takes only messages lets comments go.
-	q.UpdateInstagram(ctx, db.UpdateInstagramParams{Slug: "loja", Name: "Loja", Kinds: []string{"message"}, Enabled: true})
+
+	// Every other field: what comes in messaging or standby becomes {from,
+	// <its key>}, what comes in changes its value; once, even when sent again.
+	// The account's own reaction and a field Meta doesn't have make none.
+	others := []byte(`{"object": "instagram", "entry": [{"id": "17841400000000001", "time": 8, "messaging": [
+		{"sender": {"id": "IGSID-ana"}, "recipient": {"id": "17841400000000001"}, "timestamp": 8,
+		 "reaction": {"mid": "mid.out", "action": "react", "reaction": "love", "emoji": "\u2764"}},
+		{"sender": {"id": "17841400000000001"}, "recipient": {"id": "IGSID-ana"}, "timestamp": 9,
+		 "reaction": {"mid": "mid.1", "action": "react", "reaction": "love"}},
+		{"sender": {"id": "IGSID-ana"}, "recipient": {"id": "17841400000000001"}, "timestamp": 10, "read": {"mid": "mid.out"}},
+		{"sender": {"id": "IGSID-bia"}, "recipient": {"id": "17841400000000001"}, "timestamp": 11,
+		 "postback": {"mid": "mid.3", "title": "See prices", "payload": "PRICES"}},
+		{"sender": {"id": "IGSID-bia"}, "recipient": {"id": "17841400000000001"}, "timestamp": 12,
+		 "referral": {"ref": "ad-7", "source": "IGME", "type": "OPEN_THREAD"}},
+		{"sender": {"id": "IGSID-ana"}, "recipient": {"id": "17841400000000001"}, "timestamp": 13,
+		 "message_edit": {"mid": "mid.1", "text": "Do you ship to Lisbon?", "num_edit": 1}},
+		{"sender": {"id": "IGSID-caio"}, "recipient": {"id": "17841400000000001"}, "timestamp": 14,
+		 "pass_thread_control": {"previous_owner_app_id": "1", "new_owner_app_id": "1234", "metadata": "to the bot"}}],
+		"standby": [{"sender": {"id": "IGSID-dani"}, "recipient": {"id": "17841400000000001"}, "timestamp": 15,
+		 "message": {"mid": "mid.4", "text": "anyone there?"}}],
+		"changes": [
+		 {"field": "live_comments", "value": {"id": "lc1", "text": "hi from the live", "from": {"id": "IGSID-ema", "username": "ema"}, "media": {"id": "live1"}}},
+		 {"field": "mentions", "value": {"comment_id": "c7", "media_id": "m9"}},
+		 {"field": "story_insights", "value": {"media_id": "s1", "impressions": 44, "reach": 40, "taps_forward": 3, "taps_back": -1, "exits": 2, "replies": 0}},
+		 {"field": "made_up", "value": {"id": "x"}}]}]}`)
+	for range 2 {
+		if code := post(t, url, others, sign(others)); code != 200 {
+			t.Fatalf("the other fields: %d", code)
+		}
+	}
+	got = events(t, pool, "instagram.%")[4:]
+	wanted := []struct{ kind, context string }{
+		{"message_reactions", `{"from": "IGSID-ana", "reaction": {"mid": "mid.out", "action": "react", "reaction": "love", "emoji": "\u2764"}}`},
+		{"messaging_seen", `{"from": "IGSID-ana", "read": {"mid": "mid.out"}}`},
+		{"messaging_postbacks", `{"from": "IGSID-bia", "postback": {"mid": "mid.3", "title": "See prices", "payload": "PRICES"}}`},
+		{"messaging_referral", `{"from": "IGSID-bia", "referral": {"ref": "ad-7", "source": "IGME", "type": "OPEN_THREAD"}}`},
+		{"message_edit", `{"from": "IGSID-ana", "message_edit": {"mid": "mid.1", "text": "Do you ship to Lisbon?", "num_edit": 1}}`},
+		{"messaging_handover", `{"from": "IGSID-caio", "pass_thread_control": {"previous_owner_app_id": "1", "new_owner_app_id": "1234", "metadata": "to the bot"}}`},
+		{"standby", `{"from": "IGSID-dani", "message": {"mid": "mid.4", "text": "anyone there?"}}`},
+		{"live_comments", `{"comment_id": "lc1", "from": "IGSID-ema", "username": "ema", "text": "hi from the live", "media_id": "live1"}`},
+		{"mentions", `{"comment_id": "c7", "media_id": "m9"}`},
+		{"story_insights", `{"media_id": "s1", "impressions": 44, "reach": 40, "taps_forward": 3, "taps_back": -1, "exits": 2, "replies": 0}`},
+	}
+	if len(got) != len(wanted) {
+		t.Fatalf("the other fields made %d events: %+v", len(got), got)
+	}
+	for i, w := range wanted {
+		var have, want any
+		json.Unmarshal([]byte(got[i].Context), &have)
+		json.Unmarshal([]byte(w.context), &want)
+		if got[i].EventType != "instagram.loja."+w.kind || !reflect.DeepEqual(have, want) {
+			t.Errorf("%s: %s %s", w.kind, got[i].EventType, got[i].Context)
+		}
+	}
+
+	// An account that takes only messages lets the rest go.
+	q.UpdateInstagram(ctx, db.UpdateInstagramParams{Slug: "loja", Name: "Loja", Kinds: []string{"messages"}, Enabled: true})
 	again := []byte(strings.ReplaceAll(string(comments), `"c1"`, `"c9"`))
 	post(t, url, again, sign(again))
-	if got := events(t, pool, "instagram.%"); len(got) != 4 {
-		t.Errorf("with comments off: %d events", len(got))
+	again = []byte(strings.ReplaceAll(string(others), `"timestamp": 1`, `"timestamp": 2`))
+	post(t, url, again, sign(again))
+	if got := events(t, pool, "instagram.%"); len(got) != 14 {
+		t.Errorf("with only messages: %d events", len(got))
 	}
 }
 
@@ -264,13 +326,18 @@ func testSend(t *testing.T, login string) {
 		}
 		return id
 	}
-	dm := ev("instagram.loja.message", `{"from": "IGSID-ana", "text": "hi", "id": "mid.1"}`, "instagram:loja")
-	comment := ev("instagram.loja.comment", `{"comment_id": "c1", "from": "IGSID-bia", "text": "price?"}`, "instagram:loja")
+	dm := ev("instagram.loja.messages", `{"from": "IGSID-ana", "text": "hi", "id": "mid.1"}`, "instagram:loja")
+	comment := ev("instagram.loja.comments", `{"comment_id": "c1", "from": "IGSID-bia", "text": "price?"}`, "instagram:loja")
+	tapped := ev("instagram.loja.messaging_postbacks", `{"from": "IGSID-dani", "postback": {"mid": "mid.3", "payload": "PRICES"}}`, "instagram:loja")
+	mention := ev("instagram.loja.mentions", `{"comment_id": "c7", "media_id": "m9"}`, "instagram:loja")
 	ev("instagram.loja.enviar", "Yes, we ship to Portugal.", "agent:mira", dm)
 	ev("instagram.loja.enviar", "It's R$ 289.", "agent:mira", comment)
 	ev("instagram.loja.enviar", `{"comment": "c1", "private": true, "text": "Sent you the details!"}`, "agent:mira")
 	ev("instagram.loja.enviar", `{"to": "IGSID-caio", "text": "Hello"}`, "agent:mira")
+	ev("instagram.loja.enviar", "From R$ 189.", "agent:mira", tapped)
 	lost := ev("instagram.loja.enviar", "to nobody", "agent:mira")
+	// A mention is under a post of someone else's: it isn't answered under it.
+	unanswerable := ev("instagram.loja.enviar", "thanks!", "agent:mira", mention)
 
 	r := &Runner{Pool: pool}
 	r.SendAll(ctx, q)
@@ -280,22 +347,25 @@ func testSend(t *testing.T, login string) {
 		`POST /` + Version + `/c1/replies tok-1 {"message":"It's R$ 289."}`,
 		`POST /` + Version + `/17841400000000001/messages tok-1 {"message":{"text":"Sent you the details!"},"recipient":{"comment_id":"c1"}}`,
 		`POST /` + Version + `/17841400000000001/messages tok-1 {"message":{"text":"Hello"},"recipient":{"id":"IGSID-caio"}}`,
+		`POST /` + Version + `/17841400000000001/messages tok-1 {"message":{"text":"From R$ 189."},"recipient":{"id":"IGSID-dani"}}`,
 	}
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 	sent := events(t, pool, "instagram.loja.enviar")
-	for _, e := range sent[:4] {
+	for _, e := range sent[:5] {
 		if got, _ := q.GetEvent(ctx, e.ID); got.Status != "done" {
 			t.Errorf("event %s is %s", e.ID, got.Status)
 		}
 	}
 	// One that answers nothing is a mistake: pending at once, and Mira is told.
-	if got, _ := q.GetEvent(ctx, lost); got.Status != "pending" {
-		t.Errorf("the lost one is %s", got.Status)
+	for _, id := range []string{lost, unanswerable} {
+		if got, _ := q.GetEvent(ctx, id); got.Status != "pending" {
+			t.Errorf("the lost one is %s", got.Status)
+		}
 	}
 	unsent := events(t, pool, "instagram.loja.nao-enviada")
-	if len(unsent) != 1 || !strings.Contains(unsent[0].Context, "answers no message nor comment") {
+	if len(unsent) != 2 || !strings.Contains(unsent[0].Context, "answers no message nor comment") {
 		t.Errorf("unsent: %+v", unsent)
 	}
 
@@ -308,7 +378,7 @@ func testSend(t *testing.T, login string) {
 	if got, _ := q.GetEvent(ctx, late); got.Status != "pending" {
 		t.Errorf("a refused one is %s", got.Status)
 	}
-	if got := events(t, pool, "instagram.loja.nao-enviada"); len(got) != 2 || !strings.Contains(got[1].Context, "outside of allowed window") {
+	if got := events(t, pool, "instagram.loja.nao-enviada"); len(got) != 3 || !strings.Contains(got[2].Context, "outside of allowed window") {
 		t.Errorf("unsent after a refusal: %+v", got)
 	}
 	// A direct message over 1000 bytes isn't sent at all.
@@ -380,11 +450,11 @@ func TestAccount(t *testing.T) {
 		t.Errorf("of Instagram Login: %+v, %v", a, err)
 	}
 	g.taken()
-	unified.Subscribe(ctx, "system-one", "17841400000000001")
-	Graph{URL: g.URL, Login: Instagram}.Subscribe(ctx, "tok-1", "17841400000000001")
+	unified.Subscribe(ctx, "system-one", "17841400000000001", Kinds)
+	Graph{URL: g.URL, Login: Instagram}.Subscribe(ctx, "tok-1", "17841400000000001", []string{"comments", "messages"})
 	want := []string{
-		"POST /" + Version + "/17841400000000001/subscribed_apps system-one ",
-		"POST /" + Version + "/me/subscribed_apps tok-1 ",
+		"POST /" + Version + "/17841400000000001/subscribed_apps?subscribed_fields=" + strings.Join(Kinds, ",") + " system-one ",
+		"POST /" + Version + "/me/subscribed_apps?subscribed_fields=comments,messages tok-1 ",
 	}
 	if calls := g.taken(); !slices.Equal(calls, want) {
 		t.Errorf("the subscriptions: %q", calls)

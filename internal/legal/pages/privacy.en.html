@@ -1,0 +1,53 @@
+{{define "title"}}Privacy policy{{end}}
+{{define "description"}}How {{.Operator}} handles the data of people who talk to its accounts through Nexus.{{end}}
+{{define "content"}}
+<h1>Privacy policy</h1>
+<p class="updated">Last updated on {{.Updated}}.</p>
+
+<p>This Nexus instance is run by <strong>{{.Operator}}</strong>. Nexus is free, self-hosted software for AI agents: whoever runs it installs Nexus on their own servers and connects their channels to it, such as Instagram professional accounts and WhatsApp numbers, so that AI agents and their team read and answer what comes in. This policy says what data this instance handles, what for, who it is shared with, how long it is kept, and how to ask for it to be deleted.</p>
+
+<div class="box">
+  <p><strong>Responsible for the data:</strong> {{.Operator}}</p>
+  <p><strong>Contact:</strong> <a href="mailto:{{.Email}}">{{.Email}}</a></p>
+</div>
+
+<h2>What data we handle</h2>
+<ul>
+  <li><strong>What you send to a connected account:</strong> direct messages, comments, mentions, reactions and button taps, with their text, attachments (photos, videos, audio and documents) and date and time.</li>
+  <li><strong>Who you are on the platform:</strong> the identifier the platform gives us (on Instagram, an ID of its own for this account and your username; on WhatsApp, your number and profile name).</li>
+  <li><strong>What we answer you</strong>, and the notes agents take about the conversation to carry it on.</li>
+  <li><strong>Of the operator's own accounts:</strong> the access tokens Meta issues for them, kept in the instance's database and never shown.</li>
+</ul>
+<p>You don't log in with Facebook or Instagram to talk to us, and we don't read your contacts, your location or other data of your account: only what the platform sends us when you interact with a connected account.</p>
+
+<h2>What we use it for</h2>
+<ul>
+  <li>To receive and answer your messages and comments, by AI agents and by the people of the operator's team.</li>
+  <li>To carry on a conversation already started, remembering what was said.</li>
+</ul>
+<p>We don't sell your data, we don't use it for advertising, and we don't build profiles for ads.</p>
+
+<h2>Who we share it with</h2>
+<ul>
+  <li><strong>AI model providers</strong> the operator chooses (for example, Anthropic or OpenAI), which process the content of conversations to write the answers, under their own terms.</li>
+  <li><strong>The platform you wrote on</strong> (Meta's Instagram, or WhatsApp), when we send an answer.</li>
+  <li><strong>The infrastructure</strong> the instance runs on: the operator's servers and storage.</li>
+  <li><strong>Authorities</strong>, when the law requires it.</li>
+</ul>
+
+<h2>How long we keep it</h2>
+<p>Nexus doesn't delete data by itself: it is kept while the operator runs the instance, until they delete it or you ask for it to be deleted. If the operator disconnects an account or a number from Nexus, new messages stop coming in, but what already came in is kept until it is deleted.</p>
+
+<h2>Security</h2>
+<p>Only the people the operator adds can open the instance, with a login. Access tokens are never shown, not even to them.</p>
+
+<h2>Your rights</h2>
+<p>Under the law that applies to you, such as Brazil's LGPD or the European Union's GDPR, you can ask us to confirm that we handle your data, to see it, to correct it, to delete it, and to tell you who it was shared with. Write to <a href="mailto:{{.Email}}">{{.Email}}</a>. You may also complain to your data protection authority.</p>
+
+<h2>Deleting your data</h2>
+<p>See <a href="/data-deletion?lang={{.Lang}}">how to ask for your data to be deleted</a>.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be on this page, with the date it was updated.</p>
+{{end}}
+{{define "footer"}}<a href="/privacy?lang={{.Lang}}">Privacy policy</a><a href="/data-deletion?lang={{.Lang}}">Data deletion</a>{{end}}

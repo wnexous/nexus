@@ -29,6 +29,7 @@ import (
 	"nexus/internal/files"
 	"nexus/internal/index"
 	"nexus/internal/instagram"
+	"nexus/internal/legal"
 	"nexus/internal/provider"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
@@ -182,6 +183,14 @@ func serve(ctx context.Context) error {
 	}
 	if public := os.Getenv("NEXUS_PUBLIC_URL"); public != "" {
 		more = append(more, api.PublicURL(public)) // for the links of public files
+	}
+	// The privacy policy and how to have one's data deleted, public: only
+	// when they can say who runs the instance.
+	pages := legal.Pages{Operator: os.Getenv("NEXUS_OPERATOR_NAME"), Email: os.Getenv("NEXUS_OPERATOR_EMAIL")}
+	if pages.On() {
+		more = append(more, pages)
+		mux.Handle("GET "+legal.PrivacyPath, pages)
+		mux.Handle("GET "+legal.DeletionPath, pages)
 	}
 	handler := api.New(pool, hub, store, deno, more...)
 	runner.API = handler

@@ -31,6 +31,7 @@ import (
 	"nexus/internal/engine/claude"
 	"nexus/internal/files"
 	"nexus/internal/instagram"
+	"nexus/internal/legal"
 	"nexus/internal/llm"
 	"nexus/internal/provider"
 	"nexus/internal/sentinel"
@@ -2915,7 +2916,11 @@ func TestInstagram(t *testing.T) {
 	var mu sync.Mutex
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		calls = append(calls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		path := r.URL.Path
+		if fields := r.URL.Query().Get("subscribed_fields"); fields != "" {
+			path += "?subscribed_fields=" + fields
+		}
+		calls = append(calls, r.Method+" "+path+" "+r.Header.Get("Authorization"))
 		mu.Unlock()
 		switch {
 		case r.Header.Get("Authorization") == "Bearer bad-token":
@@ -2934,19 +2939,22 @@ func TestInstagram(t *testing.T) {
 		}
 	}))
 	defer graph.Close()
-	c, _ := setup(t, PublicURL("https://nexus.example.com/"))
+	c, _ := setup(t, PublicURL("https://nexus.example.com/"), legal.Pages{Operator: "Lumen", Email: "privacy@lumen.example"})
 	c.login()
 	c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "api_key": "secret"}, 400, nil) // no app id
 	var app struct {
 		Kind, URL, Callback, Login string
 		AppID                      string `json:"app_id"`
 		VerifyToken                string `json:"verify_token"`
+		PrivacyURL                 string `json:"privacy_url"`
+		DeletionURL                string `json:"data_deletion_url"`
 	}
 	c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "app_id": "1234", "api_key": "s", "login": "facebook"}, 400, nil)
 	answer := c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "url": graph.URL, "app_id": "1234", "api_key": "the-app-secret",
 		"login": "instagram"}, 200, &app)
 	if app.Kind != "instagram" || app.AppID != "1234" || len(app.VerifyToken) < 20 || app.Callback != "https://nexus.example.com/hooks/instagram/meta" ||
-		app.Login != "instagram" || strings.Contains(answer, "the-app-secret") {
+		app.Login != "instagram" || strings.Contains(answer, "the-app-secret") ||
+		app.PrivacyURL != "https://nexus.example.com/privacy" || app.DeletionURL != "https://nexus.example.com/data-deletion" {
 		t.Errorf("the app: %s", answer)
 	}
 	c.do("PUT", "/api/integrations/meta", object{"name": "Meta app", "api_key": ""}, 200, nil) // keeps the secret, the url and the app id
@@ -2961,19 +2969,36 @@ func TestInstagram(t *testing.T) {
 	}
 	answer = c.do("POST", "/api/instagrams", object{"slug": "loja", "name": "Loja", "token": "tok"}, 200, &account) // the one app
 	if account.AccountID != "17841400000000001" || account.Username != "lumen.store" || account.Integration != "meta" || !account.Subscribed ||
-		!slices.Equal(account.Kinds, instagram.Kinds) || strings.Contains(answer, `"tok"`) {
+		!slices.Equal(account.Kinds, instagram.DefaultKinds) || strings.Contains(answer, `"tok"`) {
 		t.Errorf("the account: %s", answer)
 	}
 	if got := c.do("GET", "/api/instagrams", nil, 200, nil); strings.Contains(got, `"tok"`) || !strings.Contains(got, `"username":"lumen.store"`) {
 		t.Errorf("the list: %s", got)
 	}
 	mu.Lock()
-	if len(calls) < 3 || calls[len(calls)-1] != "POST /"+instagram.Version+"/me/subscribed_apps Bearer tok" {
+	if len(calls) < 3 || calls[len(calls)-1] != "POST /"+instagram.Version+"/me/subscribed_apps?subscribed_fields=comments,messages Bearer tok" {
 		t.Errorf("the calls: %v", calls)
 	}
+	calls = nil
 	mu.Unlock()
-	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"message"}, "enabled": true, "token": "tok-2"}, 200, nil)
+	// Other kinds subscribe it again to those fields, and only then.
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"messages"}, "enabled": true, "token": "tok-2"}, 200, nil)
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja 2", "kinds": []string{"messages"}, "enabled": false}, 200, nil)
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": instagram.Kinds, "enabled": true}, 200, nil)
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{}, "enabled": true}, 200, nil)
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"messages", "dms"}, "enabled": true}, 400, nil)
 	c.do("POST", "/api/instagrams/loja/subscribe", nil, 200, nil)
+	mu.Lock()
+	want := []string{
+		"GET /" + instagram.Version + "/me Bearer tok-2",
+		"POST /" + instagram.Version + "/me/subscribed_apps?subscribed_fields=messages Bearer tok-2",
+		"POST /" + instagram.Version + "/me/subscribed_apps?subscribed_fields=" + strings.Join(instagram.Kinds, ",") + " Bearer tok-2",
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("the calls of other kinds: %q", calls)
+	}
+	mu.Unlock()
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"comments", "messages"}, "enabled": true}, 200, nil)
 
 	// What it sends is retried by its "instagram:<slug>".
 	var e struct{ ID string }
@@ -3000,11 +3025,11 @@ func TestInstagram(t *testing.T) {
 		t.Errorf("the account of a system user: %+v", account)
 	}
 	mu.Lock()
-	if calls[len(calls)-1] != "POST /"+instagram.Version+"/17841400000000002/subscribed_apps Bearer system" {
+	if calls[len(calls)-1] != "POST /"+instagram.Version+"/17841400000000002/subscribed_apps?subscribed_fields=comments,messages Bearer system" {
 		t.Errorf("its subscription: %v", calls[len(calls)-1])
 	}
 	mu.Unlock()
 	// A new token must be of the same account.
-	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"message"}, "enabled": true, "token": "system-2"}, 200, nil)
-	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"message"}, "enabled": true, "token": "system-other"}, 400, nil)
+	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"messages"}, "enabled": true, "token": "system-2"}, 200, nil)
+	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"messages"}, "enabled": true, "token": "system-other"}, 400, nil)
 }
