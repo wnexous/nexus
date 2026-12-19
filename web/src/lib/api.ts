@@ -443,9 +443,30 @@ export type Integration = {
   kind: string
   name: string
   url: string
+  app_id?: string // of a Meta app
+  verify_token?: string // of a Meta app: to give Meta
+  callback?: string // of a Meta app: where its webhooks go
   created_at: string
   updated_at: string
 }
+
+// An Instagram account, a professional account that logged in to a Meta app.
+export type Instagram = {
+  slug: string
+  name: string
+  integration: string
+  account_id: string
+  username: string
+  kinds: string[]
+  enabled: boolean
+  subscribed: boolean
+  token_at: string
+  token_expires_at: string | null
+  last_event_at: string | null
+  last_error: string
+}
+
+export type Instagrams = { accounts: Instagram[]; kinds: string[] }
 
 // A WhatsApp number, an instance that already exists in Evolution Go.
 export type Whatsapp = {

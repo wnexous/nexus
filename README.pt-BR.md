@@ -41,7 +41,7 @@ O Nexus roda no seu computador. Seus agentes, com a memória, os arquivos e os l
 - **Navegadores de verdade.** Os agentes usam um Chrome real, e você assiste ao vivo. Pegue o mouse para fazer um login ou resolver um captcha, e o login fica salvo. Vigias acordam um agente quando uma página muda.
 - **Memória que você lê.** A memória é feita de arquivos Markdown (`SOUL.md`, `IDENTITY.md`, `MEMORY.md` e as notas de cada dia), em cartões que você pluga nos agentes. Uma mesma memória serve a vários agentes, só para leitura ou para escrita. A busca nos arquivos é por palavras, e também por significado com um modelo local opcional.
 - **Skills.** Pastas no formato de Agent Skills da Anthropic, importadas do GitHub ou escritas pelos próprios agentes.
-- **Tudo mais que quem opera precisa:** quadro de tarefas, planos, crons, sentinelas (scripts Deno isolados), webhooks, tokens de API, WhatsApp pelo Evolution Go, um chat que aceita imagem, áudio e documento, um mapa 3D do que está ligado em quê, usuários com login em duas etapas, e interface em português ou inglês.
+- **Tudo mais que quem opera precisa:** quadro de tarefas, planos, crons, sentinelas (scripts Deno isolados), webhooks, tokens de API, WhatsApp pelo Evolution Go, mensagens diretas e comentários do Instagram por um app da Meta, um chat que aceita imagem, áudio e documento, um mapa 3D do que está ligado em quê, usuários com login em duas etapas, e interface em português ou inglês.
 
 <p align="center">
   <img src="docs/images/agent.jpg" alt="A página de um agente: o plano, o trabalho ao vivo e a memória" width="900">

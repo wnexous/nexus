@@ -1,0 +1,309 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Camera, Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { Choice } from '@/components/choices'
+import { ask } from '@/components/confirm'
+import { Field, FormDialog, NameSlug } from '@/components/form'
+import { IconButton } from '@/components/icon-button'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { api, type Instagram, type Instagrams, type Integration } from '@/lib/api'
+import { locale, T, t, tn } from '@/lib/i18n'
+import { toggle } from '@/lib/utils'
+import type { IntegrationKind } from './index'
+
+// What each kind of event is, in the words of the page.
+const kindNames: Record<string, string> = {
+  message: 'direct messages to the account',
+  comment: "comments on the account's posts",
+}
+
+function formatTime(time: string | null) {
+  return time ? new Date(time).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) : '-'
+}
+
+// Instagram: professional accounts of a Meta app, whose direct messages and
+// comments become events.
+export const instagram: IntegrationKind = {
+  kind: 'instagram',
+  name: 'Instagram',
+  by: 'Meta',
+  icon: Camera,
+  summary: 'Instagram professional accounts, through a Meta app: direct messages and comments become events, and agents answer with events.',
+  key: 'App secret',
+  keyHint: "The Instagram app secret, on Meta's app dashboard (Instagram > API setup with Instagram login). Nexus never shows it.",
+  Fields: AppID,
+  Info,
+  Status,
+  Page: InstagramSection,
+}
+
+// AppID is what else the form of a Meta app asks.
+function AppID({ integration }: { integration?: Integration }) {
+  return (
+    <Field label={t('App ID')} hint={t("The Instagram app ID, on Meta's app dashboard, beside the secret.")}>
+      <Input name="app_id" defaultValue={integration?.app_id} inputMode="numeric" autoComplete="off" required={!integration} />
+    </Field>
+  )
+}
+
+const useAccounts = (refetch?: number) =>
+  useQuery({ queryKey: ['instagrams'], queryFn: () => api<Instagrams>('GET', '/instagrams'), refetchInterval: refetch })
+
+// Status is how the integration is, in a line, for its card.
+function Status({ integration }: { integration: Integration }) {
+  const accounts = useAccounts()
+  if (!accounts.data) return null
+  const list = accounts.data.accounts.filter((a) => a.integration === integration.slug)
+  const receiving = list.filter((a) => a.enabled && a.subscribed).length
+  return (
+    <span className="text-muted-foreground">
+      {tn(list.length, '1 account', '{n} accounts')}
+      {list.length > 0 && ` · ${tn(receiving, '1 receiving', '{n} receiving')}`}
+    </span>
+  )
+}
+
+// Info is what the page of an Instagram integration explains.
+function Info() {
+  return (
+    <>
+      <p>
+        <T
+          text="The integration is a Meta app (Instagram API with Instagram Login), and each account is a professional account (business or creator) that logged in to it. Nexus turns its direct messages and comments into {kindType} events, of the kinds ticked on each account. To answer, create a {send} event with the text: it answers what it follows from, a direct message back to who wrote, or a public reply under the comment. Or say whom: {to} for a direct message, {comment} for a public reply, with {private} for a direct message to who wrote the comment. If it fails, it tries again after 1 and 2 minutes, and then the event is left pending; what Meta refuses as it is is left pending at once, and the agent that asked is told with a {notSent} event. Details in {docs}."
+          nodes={{
+            kindType: <span className="font-mono">{t('instagram.<slug>.<kind>')}</span>,
+            send: <span className="font-mono">instagram.&lt;slug&gt;.enviar</span>,
+            to: <span className="font-mono">{'{"to": ..., "text": ...}'}</span>,
+            comment: <span className="font-mono">{'{"comment": ..., "text": ...}'}</span>,
+            private: <span className="font-mono">{'"private": true'}</span>,
+            notSent: <span className="font-mono">instagram.&lt;slug&gt;.nao-enviada</span>,
+            docs: (
+              <a className="underline" href="/api/docs" target="_blank" rel="noreferrer">
+                /api/docs
+              </a>
+            ),
+          }}
+        />
+      </p>
+      <p>
+        {t(
+          "Limits, Meta's: a direct message has up to 1000 bytes, and goes only within 24 hours of the person's last message; a private reply to a comment is one, within 7 days of it. Comments only arrive for a public account, and once the app has Advanced Access to comments. Meta sends again what Nexus didn't get, for 36 hours; what it sends twice becomes one event. The account's token lasts 60 days, and Nexus refreshes it every week: if that fails, the account says so, and needs a new token.",
+        )}
+      </p>
+    </>
+  )
+}
+
+// Copyable is a value to give Meta, with a button that copies it.
+function Copyable({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid min-w-0 gap-1">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <div className="flex min-w-0 items-center gap-1">
+        <code className="min-w-0 flex-1 truncate rounded-lg border border-[var(--glass-border)] bg-ink-2 px-2.5 py-1.5 font-mono text-xs">{value}</code>
+        <IconButton
+          label={t('Copy {what}', { what: label })}
+          icon={Copy}
+          onClick={() =>
+            navigator.clipboard.writeText(value).then(
+              () => toast.success(t('Copied')),
+              () => toast.error(t("The browser didn't let it copy: select and copy it by hand")),
+            )
+          }
+        />
+      </div>
+    </div>
+  )
+}
+
+function InstagramSection({ integration }: { integration: Integration }) {
+  const client = useQueryClient()
+  const [editing, setEditing] = useState<Instagram | 'new'>()
+  const accounts = useAccounts(10_000) // for the state of each account
+  const mine = accounts.data?.accounts.filter((a) => a.integration === integration.slug)
+  const refresh = () => client.invalidateQueries({ queryKey: ['instagrams'] })
+  const save = useMutation({
+    mutationFn: ({ a, ...changes }: { a: Instagram } & Partial<Instagram>) => {
+      const { name, kinds, enabled } = { ...a, ...changes }
+      return api('PUT', '/instagrams/' + a.slug, { name, kinds, enabled })
+    },
+    onSettled: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: (slug: string) => api('DELETE', '/instagrams/' + slug),
+    onSuccess: () => {
+      toast.success(t('Instagram account removed from Nexus'))
+      refresh()
+    },
+  })
+  const subscribe = useMutation({
+    mutationFn: (slug: string) => api<Instagram>('POST', `/instagrams/${slug}/subscribe`),
+    onSuccess: (a) => {
+      if (a.subscribed) toast.success(t('Meta sends its events again'))
+      else toast.error(a.last_error)
+      refresh()
+    },
+  })
+
+  return (
+    <section className="space-y-5">
+      <div className="glass grid gap-3 p-4">
+        <p className="text-sm">
+          {t("On Meta's app dashboard, in the webhooks of Instagram, set these two, and subscribe to the fields messages and comments.")}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Copyable label={t('Callback URL')} value={integration.callback ?? ''} />
+          <Copyable label={t('Verify token')} value={integration.verify_token ?? ''} />
+        </div>
+        <p className="text-xs text-muted-foreground">{t('App ID: {id}', { id: integration.app_id ?? '-' })}</p>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">{t('Accounts')}</h2>
+        <Button onClick={() => setEditing('new')}>
+          <Plus /> {t('Add account')}
+        </Button>
+      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t('Name')}</TableHead>
+            <TableHead>{t('State')}</TableHead>
+            <TableHead>{t('Events')}</TableHead>
+            <TableHead>{t('Last event')}</TableHead>
+            <TableHead />
+            <TableHead>{t('Active')}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {mine?.map((a) => (
+            <TableRow key={a.slug}>
+              <TableCell className="space-y-1 whitespace-normal">
+                <p>
+                  {a.name} <span className="text-muted-foreground">{a.slug}</span>
+                </p>
+                {a.username && <p className="font-mono text-xs text-muted-foreground">@{a.username}</p>}
+              </TableCell>
+              <TableCell className="max-w-xs space-y-1 whitespace-normal">
+                <div className="flex flex-wrap gap-1">
+                  {a.subscribed ? <Badge variant="secondary">{t('receiving')}</Badge> : <Badge variant="destructive">{t('not receiving')}</Badge>}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {a.token_expires_at
+                    ? t('token until {date}', { date: formatTime(a.token_expires_at) })
+                    : t('token from {date}', { date: formatTime(a.token_at) })}
+                </p>
+                {a.last_error && <p className="line-clamp-2 text-xs break-words text-destructive">{a.last_error}</p>}
+              </TableCell>
+              <TableCell className="whitespace-normal">
+                <div className="flex flex-wrap gap-1">
+                  {a.kinds.map((k) => (
+                    <Badge key={k} variant="outline">
+                      {k}
+                    </Badge>
+                  ))}
+                </div>
+              </TableCell>
+              <TableCell>{formatTime(a.last_event_at)}</TableCell>
+              <TableCell>
+                <div className="flex justify-end gap-1">
+                  <IconButton
+                    label={t('Have Meta send its events again')}
+                    icon={RefreshCw}
+                    disabled={subscribe.isPending}
+                    onClick={() => subscribe.mutate(a.slug)}
+                  />
+                  <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(a)} />
+                  <IconButton
+                    label={t('Remove from Nexus')}
+                    icon={Trash2}
+                    danger
+                    disabled={remove.isPending}
+                    onClick={() =>
+                      ask(t("Remove {name} from Nexus? The account stays in Meta's app, as it is.", { name: a.name })).then((yes) => yes && remove.mutate(a.slug))
+                    }
+                  />
+                </div>
+              </TableCell>
+              <TableCell>
+                <Switch aria-label={a.name} checked={a.enabled} disabled={save.isPending} onCheckedChange={(enabled) => save.mutate({ a, enabled })} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {mine?.length === 0 && <p className="text-sm text-muted-foreground">{t('No Instagram account yet.')}</p>}
+      {editing && accounts.data && (
+        <InstagramForm
+          integration={integration.slug}
+          account={editing === 'new' ? undefined : editing}
+          kinds={accounts.data.kinds}
+          onSaved={() => {
+            refresh()
+            setEditing(undefined)
+          }}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
+    </section>
+  )
+}
+
+function InstagramForm(props: { integration: string; account?: Instagram; kinds: string[]; onSaved: () => void; onClose: () => void }) {
+  const [kinds, setKinds] = useState(props.account?.kinds ?? props.kinds)
+  const save = useMutation({
+    mutationFn: async ({ slug, name, token }: Record<string, string>) => {
+      if (props.account) {
+        return api('PUT', '/instagrams/' + props.account.slug, { name, kinds, enabled: props.account.enabled, token })
+      }
+      return api('POST', '/instagrams', { slug, name, integration: props.integration, token, kinds })
+    },
+    onSuccess: () => {
+      toast.success(t('Instagram account saved'))
+      props.onSaved()
+    },
+  })
+  return (
+    <FormDialog
+      title={props.account ? props.account.name : t('Add Instagram account')}
+      submit={t('Save')}
+      pending={save.isPending}
+      onSubmit={save.mutate}
+      onClose={props.onClose}
+    >
+      <NameSlug isNew={!props.account} name={props.account?.name} slugHint={t("Goes in the event types, as in instagram.<slug>.message, and doesn't change later.")} />
+      <Field
+        label={t('Access token')}
+        hint={
+          props.account
+            ? t('Empty keeps the current one. Nexus refreshes it every week, and never shows it.')
+            : t("The account's long-lived token, which Meta's app dashboard makes when the account is added there. Nexus checks whose it is, has Meta send its events, and never shows it.")
+        }
+      >
+        <Input name="token" type="password" autoComplete="off" required={!props.account} />
+      </Field>
+      <div className="grid gap-1.5">
+        <p className="text-sm font-medium">{t('Become events')}</p>
+        <div className="flex flex-wrap gap-1">
+          {props.kinds.map((k) => (
+            <Choice key={k} selected={kinds.includes(k)} onClick={() => setKinds(toggle(kinds, k))}>
+              {k}
+            </Choice>
+          ))}
+        </div>
+        <ul className="grid gap-0.5 text-xs text-muted-foreground">
+          {props.kinds.map((k) => (
+            <li key={k}>
+              <span className="font-mono">{k}</span>: {kindNames[k] ? t(kindNames[k]) : k}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </FormDialog>
+  )
+}

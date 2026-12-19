@@ -1,0 +1,330 @@
+package instagram
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"nexus/internal/db"
+	"nexus/internal/db/dbtest"
+)
+
+func TestMain(m *testing.M) { dbtest.Main(m) }
+
+var ctx = context.Background()
+
+const secret = "the-app-secret"
+
+// fakeGraph plays Meta's Graph API: it keeps what it was asked.
+type fakeGraph struct {
+	*httptest.Server
+	mu    sync.Mutex
+	calls []string // method, path and body, as one line each
+	fail  string   // a path that answers 400
+}
+
+func newGraph(t *testing.T) *fakeGraph {
+	g := &fakeGraph{}
+	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		auth := r.Header.Get("Authorization")
+		g.mu.Lock()
+		g.calls = append(g.calls, r.Method+" "+r.URL.Path+" "+strings.TrimPrefix(auth, "Bearer ")+" "+string(body))
+		fail := g.fail
+		g.mu.Unlock()
+		switch {
+		case fail != "" && r.URL.Path == fail:
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error": {"message": "(#10) This message is sent outside of allowed window.", "code": 10}}`))
+		case r.URL.Path == "/"+Version+"/me":
+			w.Write([]byte(`{"user_id": "17841400000000001", "username": "lumen.store", "id": "9876"}`))
+		case r.URL.Path == "/"+Version+"/me/subscribed_apps":
+			w.Write([]byte(`{"success": true}`))
+		case strings.HasSuffix(r.URL.Path, "/messages"):
+			w.Write([]byte(`{"recipient_id": "x", "message_id": "mid.out"}`))
+		case strings.HasSuffix(r.URL.Path, "/replies"):
+			w.Write([]byte(`{"id": "17890000000000999"}`))
+		case r.URL.Path == "/refresh_access_token":
+			if r.URL.Query().Get("access_token") != "tok-1" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Write([]byte(`{"access_token": "tok-2", "token_type": "bearer", "expires_in": 5183944}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(g.Close)
+	return g
+}
+
+func (g *fakeGraph) taken() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := g.calls
+	g.calls = nil
+	return out
+}
+
+// setup makes a Meta app on the fake Graph API, and an account of it.
+func setup(t *testing.T, g *fakeGraph) (*pgxpool.Pool, *db.Queries) {
+	pool := dbtest.New(t)
+	q := db.New(pool)
+	if _, err := q.CreateIntegration(ctx, db.CreateIntegrationParams{
+		Slug: "meta", Kind: "instagram", Name: "Meta", Url: g.URL, ApiKey: secret, AppID: "1234", VerifyToken: "verify-me",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateInstagram(ctx, db.CreateInstagramParams{
+		Slug: "loja", Integration: "meta", Name: "Loja", AccountID: "17841400000000001", Username: "lumen.store", Token: "tok-1", Kinds: Kinds,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return pool, q
+}
+
+func sign(body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+func hook(t *testing.T, pool *pgxpool.Pool) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.Handle("/hooks/instagram/{slug}", Webhook{Pool: pool})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func post(t *testing.T, url string, body []byte, signature string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(string(body)))
+	req.Header.Set("X-Hub-Signature-256", signature)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func events(t *testing.T, pool *pgxpool.Pool, like string) (out []db.Event) {
+	t.Helper()
+	rows, err := pool.Query(ctx, "SELECT id, event_type, context, source FROM events WHERE event_type LIKE $1 ORDER BY seq", like)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e db.Event
+		if err := rows.Scan(&e.ID, &e.EventType, &e.Context, &e.Source); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// Meta checks the address with the verify token, and gets its challenge.
+func TestVerify(t *testing.T) {
+	g := newGraph(t)
+	pool, _ := setup(t, g)
+	srv := hook(t, pool)
+	get := func(path string) (int, string) {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := get("/hooks/instagram/meta?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=1158201444"); code != 200 || body != "1158201444" {
+		t.Errorf("the right token: %d %q", code, body)
+	}
+	if code, _ := get("/hooks/instagram/meta?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1"); code != http.StatusForbidden {
+		t.Errorf("a wrong token: %d", code)
+	}
+	if code, _ := get("/hooks/instagram/nope?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=1"); code != http.StatusNotFound {
+		t.Errorf("an integration that isn't there: %d", code)
+	}
+}
+
+// What Meta sends, signed with the app's secret, becomes events of the
+// account, once even when sent twice; what the account sent itself, or a
+// wrong signature, makes none.
+func TestReceive(t *testing.T) {
+	g := newGraph(t)
+	pool, q := setup(t, g)
+	srv := hook(t, pool)
+	url := srv.URL + "/hooks/instagram/meta"
+	dm := []byte(`{"object": "instagram", "entry": [{"id": "17841400000000001", "time": 1, "messaging": [
+		{"sender": {"id": "IGSID-ana"}, "recipient": {"id": "17841400000000001"}, "timestamp": 1,
+		 "message": {"mid": "mid.1", "text": "Do you ship to Portugal?"}},
+		{"sender": {"id": "17841400000000001"}, "recipient": {"id": "IGSID-ana"}, "timestamp": 2,
+		 "message": {"mid": "mid.2", "text": "an echo of ours", "is_echo": true}}]}]}`)
+	if code := post(t, url, dm, "sha256=00"); code != http.StatusUnauthorized {
+		t.Errorf("a wrong signature: %d", code)
+	}
+	if got := events(t, pool, "instagram.%"); len(got) != 0 {
+		t.Fatalf("a wrong signature made events: %+v", got)
+	}
+	for range 2 { // Meta sends it again
+		if code := post(t, url, dm, sign(dm)); code != 200 {
+			t.Fatalf("a signed message: %d", code)
+		}
+	}
+	// A comment, in changes and in the entry itself, and the account's own reply.
+	comments := []byte(`{"object": "instagram", "entry": [
+		{"id": "17841400000000001", "time": 3, "changes": [{"field": "comments", "value": {
+			"id": "c1", "text": "Love the Arc!", "from": {"id": "IGSID-bia", "username": "bia"},
+			"media": {"id": "m1", "media_product_type": "FEED"}}}]},
+		{"id": "17841400000000001", "time": 4, "field": "comments", "value": {
+			"id": "c2", "text": "price?", "from": {"id": "IGSID-caio", "username": "caio"}, "media": {"id": "m1"}, "parent_id": "c1"}},
+		{"id": "17841400000000001", "time": 5, "changes": [{"field": "comments", "value": {
+			"id": "c3", "text": "thanks!", "from": {"id": "17841400000000001", "username": "lumen.store"}}}]},
+		{"id": "someone-else", "time": 6, "changes": [{"field": "comments", "value": {"id": "c4", "text": "not ours", "from": {"id": "x"}}}]}]}`)
+	if code := post(t, url, comments, sign(comments)); code != 200 {
+		t.Fatalf("signed comments: %d", code)
+	}
+	got := events(t, pool, "instagram.%")
+	if len(got) != 3 {
+		t.Fatalf("events: %+v", got)
+	}
+	var m Message
+	json.Unmarshal([]byte(got[0].Context), &m)
+	if got[0].EventType != "instagram.loja.message" || got[0].Source != "instagram:loja" || m.From != "IGSID-ana" || m.Text != "Do you ship to Portugal?" || m.ID != "mid.1" {
+		t.Errorf("the message: %+v %+v", got[0], m)
+	}
+	var c Comment
+	json.Unmarshal([]byte(got[2].Context), &c)
+	if got[1].EventType != "instagram.loja.comment" || c.ID != "c2" || c.Parent != "c1" || c.Username != "caio" || c.Media != "m1" {
+		t.Errorf("the comments: %+v %+v", got[1:], c)
+	}
+	if a, _ := q.GetInstagram(ctx, "loja"); a.LastEventAt == nil {
+		t.Error("the account wasn't heard")
+	}
+	// An account that takes only messages lets comments go.
+	q.UpdateInstagram(ctx, db.UpdateInstagramParams{Slug: "loja", Name: "Loja", Kinds: []string{"message"}, Enabled: true})
+	again := []byte(strings.ReplaceAll(string(comments), `"c1"`, `"c9"`))
+	post(t, url, again, sign(again))
+	if got := events(t, pool, "instagram.%"); len(got) != 3 {
+		t.Errorf("with comments off: %d events", len(got))
+	}
+}
+
+// An event instagram.<slug>.enviar goes as it asks: a direct message, a
+// public reply under a comment, or a private one; a text alone answers what
+// it follows from. What Meta refuses for good tells the agent.
+func TestSend(t *testing.T) {
+	g := newGraph(t)
+	pool, q := setup(t, g)
+	if _, err := q.CreateAgent(ctx, db.CreateAgentParams{Slug: "mira", Name: "Mira", Prompt: "p", EngineSlug: ""}); err != nil {
+		t.Fatal(err)
+	}
+	ev := func(typ, context, source string, parents ...string) string {
+		id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: typ, Context: context, Source: source, ParentIds: parents})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	dm := ev("instagram.loja.message", `{"from": "IGSID-ana", "text": "hi", "id": "mid.1"}`, "instagram:loja")
+	comment := ev("instagram.loja.comment", `{"comment_id": "c1", "from": "IGSID-bia", "text": "price?"}`, "instagram:loja")
+	ev("instagram.loja.enviar", "Yes, we ship to Portugal.", "agent:mira", dm)
+	ev("instagram.loja.enviar", "It's R$ 289.", "agent:mira", comment)
+	ev("instagram.loja.enviar", `{"comment": "c1", "private": true, "text": "Sent you the details!"}`, "agent:mira")
+	ev("instagram.loja.enviar", `{"to": "IGSID-caio", "text": "Hello"}`, "agent:mira")
+	lost := ev("instagram.loja.enviar", "to nobody", "agent:mira")
+
+	r := &Runner{Pool: pool}
+	r.SendAll(ctx, q)
+	calls := g.taken()
+	want := []string{
+		`POST /` + Version + `/17841400000000001/messages tok-1 {"message":{"text":"Yes, we ship to Portugal."},"recipient":{"id":"IGSID-ana"}}`,
+		`POST /` + Version + `/c1/replies tok-1 {"message":"It's R$ 289."}`,
+		`POST /` + Version + `/17841400000000001/messages tok-1 {"message":{"text":"Sent you the details!"},"recipient":{"comment_id":"c1"}}`,
+		`POST /` + Version + `/17841400000000001/messages tok-1 {"message":{"text":"Hello"},"recipient":{"id":"IGSID-caio"}}`,
+	}
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+	sent := events(t, pool, "instagram.loja.enviar")
+	for _, e := range sent[:4] {
+		if got, _ := q.GetEvent(ctx, e.ID); got.Status != "done" {
+			t.Errorf("event %s is %s", e.ID, got.Status)
+		}
+	}
+	// One that answers nothing is a mistake: pending at once, and Mira is told.
+	if got, _ := q.GetEvent(ctx, lost); got.Status != "pending" {
+		t.Errorf("the lost one is %s", got.Status)
+	}
+	unsent := events(t, pool, "instagram.loja.nao-enviada")
+	if len(unsent) != 1 || !strings.Contains(unsent[0].Context, "answers no message nor comment") {
+		t.Errorf("unsent: %+v", unsent)
+	}
+
+	// Meta refusing for good (outside the 24-hour window) is pending at once too.
+	g.mu.Lock()
+	g.fail = "/" + Version + "/17841400000000001/messages"
+	g.mu.Unlock()
+	late := ev("instagram.loja.enviar", `{"to": "IGSID-ana", "text": "late"}`, "agent:mira")
+	r.SendAll(ctx, q)
+	if got, _ := q.GetEvent(ctx, late); got.Status != "pending" {
+		t.Errorf("a refused one is %s", got.Status)
+	}
+	if got := events(t, pool, "instagram.loja.nao-enviada"); len(got) != 2 || !strings.Contains(got[1].Context, "outside of allowed window") {
+		t.Errorf("unsent after a refusal: %+v", got)
+	}
+	// A direct message over 1000 bytes isn't sent at all.
+	long := ev("instagram.loja.enviar", `{"to": "IGSID-ana", "text": "`+strings.Repeat("a", 1001)+`"}`, "agent:mira")
+	r.SendAll(ctx, q)
+	if got, _ := q.GetEvent(ctx, long); got.Status != "pending" {
+		t.Errorf("a long one is %s", got.Status)
+	}
+}
+
+// A token a week old is refreshed, and the new one kept.
+func TestRefresh(t *testing.T) {
+	g := newGraph(t)
+	pool, q := setup(t, g)
+	r := &Runner{Pool: pool}
+	r.RefreshAll(ctx, q)
+	if calls := g.taken(); len(calls) != 0 {
+		t.Errorf("a new token was refreshed: %v", calls)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE instagrams SET token_at = now() - interval '8 days'"); err != nil {
+		t.Fatal(err)
+	}
+	r.RefreshAll(ctx, q)
+	a, _ := q.GetInstagram(ctx, "loja")
+	if a.Token != "tok-2" || a.TokenExpiresAt == nil || a.LastError != "" {
+		t.Errorf("after the refresh: token %q, expires %v, error %q", a.Token, a.TokenExpiresAt, a.LastError)
+	}
+	// A token Meta won't refresh says so on the account.
+	if _, err := pool.Exec(ctx, "UPDATE instagrams SET token_at = now() - interval '8 days'"); err != nil {
+		t.Fatal(err)
+	}
+	r.RefreshAll(ctx, q)
+	if a, _ := q.GetInstagram(ctx, "loja"); !strings.Contains(a.LastError, "couldn't be refreshed") || a.Token != "tok-2" {
+		t.Errorf("a refused refresh: %q, token %q", a.LastError, a.Token)
+	}
+}
+
+func TestSigned(t *testing.T) {
+	body := []byte(`{"a":1}`)
+	if !Signed(body, sign(body), secret) || Signed(body, sign(body), "other") || Signed(body, "", secret) || Signed(body, "sha1=00", secret) || Signed(body, sign(body), "") {
+		t.Error("Signed is wrong")
+	}
+}

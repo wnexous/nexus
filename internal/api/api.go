@@ -24,6 +24,7 @@ import (
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/index"
+	"nexus/internal/instagram"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
 )
@@ -87,6 +88,9 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 	}
 	// A public file, to anyone with its link.
 	mux.HandleFunc("GET /p/{token}/{name}", s.publicFile)
+	// Meta's webhooks for a Meta app: public, and signed with the app's secret.
+	mux.Handle("GET /hooks/instagram/{slug}", instagram.Webhook{Pool: s.pool})
+	mux.Handle("POST /hooks/instagram/{slug}", instagram.Webhook{Pool: s.pool})
 	mux.Handle("GET /ws", s.loggedIn(all, false, s.live))
 	mux.Handle("GET /ws/browsers/{slug}", s.loggedIn(people, false, s.liveBrowser))
 	mux.HandleFunc("/api/", handle(func(http.ResponseWriter, *http.Request) (any, error) {
@@ -275,6 +279,11 @@ func (s *Server) routes() []route {
 		{"DELETE /api/whatsapps/{slug}", s.deleteWhatsapp, all},
 		{"GET /api/whatsapps/{slug}/status", s.whatsappStatus, all},
 		{"POST /api/whatsapps/{slug}/call", s.whatsappCall, all},
+		{"GET /api/instagrams", s.listInstagrams, all},
+		{"POST /api/instagrams", s.createInstagram, all},
+		{"PUT /api/instagrams/{slug}", s.updateInstagram, all},
+		{"DELETE /api/instagrams/{slug}", s.deleteInstagram, all},
+		{"POST /api/instagrams/{slug}/subscribe", s.subscribeInstagram, all},
 		{"GET /api/map/places", s.listPlaces, all},
 		{"PUT /api/map/places", s.savePlaces, all},
 		{"DELETE /api/map/places", s.forgetPlaces, all},

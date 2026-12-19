@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"slices"
@@ -12,34 +14,44 @@ import (
 
 	"nexus/internal/agent"
 	"nexus/internal/db"
+	"nexus/internal/instagram"
 	"nexus/internal/whatsapp"
 )
 
-// Integrations: outside servers Nexus is joined to, as many of each kind as
-// are wanted, each added and removed by itself. Their only kind for now is
-// evolution, an Evolution Go server whose instances are WhatsApp numbers.
-// The key is never shown.
+// Integrations: outside services Nexus is joined to, as many of each kind as
+// are wanted, each added and removed by itself. Of the kind evolution, an
+// Evolution Go server whose instances are WhatsApp numbers; of the kind
+// instagram, a Meta app whose accounts are Instagram accounts (its secret is
+// in api_key). The key is never shown.
 
-var integrationKinds = []string{"evolution"}
+var integrationKinds = []string{"evolution", "instagram"}
 
 type integrationView struct {
-	Slug      string    `json:"slug"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	URL       string    `json:"url"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Slug        string    `json:"slug"`
+	Kind        string    `json:"kind"`
+	Name        string    `json:"name"`
+	URL         string    `json:"url"`
+	AppID       string    `json:"app_id,omitempty"`       // of a Meta app
+	VerifyToken string    `json:"verify_token,omitempty"` // to give Meta, with the callback
+	Callback    string    `json:"callback,omitempty"`     // where Meta's webhooks go
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-func viewIntegration(i db.Integration) integrationView {
-	return integrationView{i.Slug, i.Kind, i.Name, i.Url, i.CreatedAt, i.UpdatedAt}
+func (s *Server) viewIntegration(i db.Integration) integrationView {
+	v := integrationView{Slug: i.Slug, Kind: i.Kind, Name: i.Name, URL: i.Url, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
+	if i.Kind == "instagram" {
+		v.AppID, v.VerifyToken = i.AppID, i.VerifyToken
+		v.Callback = strings.TrimRight(string(s.publicURL), "/") + "/hooks/instagram/" + i.Slug
+	}
+	return v
 }
 
 func (s *Server) listIntegrations(_ http.ResponseWriter, r *http.Request) (any, error) {
 	list, err := s.q.ListIntegrations(r.Context())
 	views := []integrationView{}
 	for _, i := range list {
-		views = append(views, viewIntegration(i))
+		views = append(views, s.viewIntegration(i))
 	}
 	return views, err
 }
@@ -48,14 +60,23 @@ type integrationInput struct {
 	Slug   string `json:"slug"`
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
-	URL    string `json:"url"`
+	URL    string `json:"url"`     // of a Meta app, Meta's Graph API if empty
 	APIKey string `json:"api_key"` // on a change, empty keeps the old one
+	AppID  string `json:"app_id"`  // of a Meta app
 }
 
 // checkServer says whether the server answers to the key, as its kind wants.
+// A Meta app has nothing to ask without an account's token: its accounts are
+// checked as they are added.
 func checkServer(ctx context.Context, in integrationInput) error {
 	if !strings.HasPrefix(in.URL, "http://") && !strings.HasPrefix(in.URL, "https://") {
 		return fail(http.StatusBadRequest, "url starts with http:// or https://")
+	}
+	if in.Kind == "instagram" {
+		if in.AppID == "" {
+			return fail(http.StatusBadRequest, "app_id is required: the Instagram app ID, on Meta's app dashboard")
+		}
+		return nil
 	}
 	if err := (whatsapp.Evolution{URL: in.URL, Key: in.APIKey}).Check(ctx); err != nil {
 		return evolutionFailed(err)
@@ -71,6 +92,7 @@ func readIntegration(r *http.Request) (integrationInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.URL = strings.TrimRight(strings.TrimSpace(in.URL), "/")
 	in.APIKey = strings.TrimSpace(in.APIKey)
+	in.AppID = strings.TrimSpace(in.AppID)
 	if in.Name == "" {
 		return in, fail(http.StatusBadRequest, "name is required")
 	}
@@ -101,11 +123,18 @@ func (s *Server) createIntegration(w http.ResponseWriter, r *http.Request) (any,
 	if _, err := s.q.GetIntegration(r.Context(), in.Slug); err == nil {
 		return nil, fail(http.StatusConflict, "there is already an integration "+in.Slug)
 	}
+	verify := ""
+	if in.Kind == "instagram" {
+		in.URL = cmp.Or(in.URL, instagram.GraphURL)
+		verify = rand.Text() // what Meta's webhooks are set up with, and send back
+	}
 	if err := checkServer(r.Context(), in); err != nil {
 		return nil, err
 	}
-	created, err := s.q.CreateIntegration(r.Context(), db.CreateIntegrationParams{Slug: in.Slug, Kind: in.Kind, Name: in.Name, Url: in.URL, ApiKey: in.APIKey})
-	return viewIntegration(created), err
+	created, err := s.q.CreateIntegration(r.Context(), db.CreateIntegrationParams{
+		Slug: in.Slug, Kind: in.Kind, Name: in.Name, Url: in.URL, ApiKey: in.APIKey, AppID: in.AppID, VerifyToken: verify,
+	})
+	return s.viewIntegration(created), err
 }
 
 // updateIntegration changes its name, its address or its key. The saved key
@@ -125,23 +154,30 @@ func (s *Server) updateIntegration(w http.ResponseWriter, r *http.Request) (any,
 	if err != nil {
 		return nil, err
 	}
+	in.Kind = old.Kind
+	if old.Kind == "instagram" {
+		in.URL = cmp.Or(in.URL, old.Url)
+		in.AppID = cmp.Or(in.AppID, old.AppID)
+	}
 	if in.APIKey == "" {
 		if in.URL != old.Url {
 			return nil, fail(http.StatusBadRequest, "the url changed: give the api_key again")
 		}
 		in.APIKey = old.ApiKey
 	}
-	if in.URL != old.Url || in.APIKey != old.ApiKey {
+	if in.URL != old.Url || in.APIKey != old.ApiKey || in.AppID != old.AppID {
 		if err := checkServer(r.Context(), in); err != nil {
 			return nil, err
 		}
 	}
-	saved, err := s.q.UpdateIntegration(r.Context(), db.UpdateIntegrationParams{Slug: old.Slug, Name: in.Name, Url: in.URL, ApiKey: in.APIKey})
-	return viewIntegration(saved), err
+	saved, err := s.q.UpdateIntegration(r.Context(), db.UpdateIntegrationParams{
+		Slug: old.Slug, Name: in.Name, Url: in.URL, ApiKey: in.APIKey, AppID: in.AppID,
+	})
+	return s.viewIntegration(saved), err
 }
 
-// deleteIntegration takes it out of Nexus, with its numbers. On the server,
-// everything stays as it is.
+// deleteIntegration takes it out of Nexus, with its numbers or accounts. On
+// the server, or in Meta's app, everything stays as it is.
 func (s *Server) deleteIntegration(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return nil, found(s.q.DeleteIntegration(r.Context(), r.PathValue("slug")))
 }

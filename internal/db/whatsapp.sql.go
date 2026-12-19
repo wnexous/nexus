@@ -10,17 +10,19 @@ import (
 )
 
 const createIntegration = `-- name: CreateIntegration :one
-INSERT INTO integrations (slug, kind, name, url, api_key)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING slug, kind, name, url, api_key, created_at, updated_at
+INSERT INTO integrations (slug, kind, name, url, api_key, app_id, verify_token)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING slug, kind, name, url, api_key, created_at, updated_at, app_id, verify_token
 `
 
 type CreateIntegrationParams struct {
-	Slug   string `json:"slug"`
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
-	Url    string `json:"url"`
-	ApiKey string `json:"api_key"`
+	Slug        string `json:"slug"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Url         string `json:"url"`
+	ApiKey      string `json:"api_key"`
+	AppID       string `json:"app_id"`
+	VerifyToken string `json:"verify_token"`
 }
 
 func (q *Queries) CreateIntegration(ctx context.Context, arg CreateIntegrationParams) (Integration, error) {
@@ -30,6 +32,8 @@ func (q *Queries) CreateIntegration(ctx context.Context, arg CreateIntegrationPa
 		arg.Name,
 		arg.Url,
 		arg.ApiKey,
+		arg.AppID,
+		arg.VerifyToken,
 	)
 	var i Integration
 	err := row.Scan(
@@ -40,6 +44,8 @@ func (q *Queries) CreateIntegration(ctx context.Context, arg CreateIntegrationPa
 		&i.ApiKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AppID,
+		&i.VerifyToken,
 	)
 	return i, err
 }
@@ -168,7 +174,7 @@ func (q *Queries) DueWhatsappSends(ctx context.Context) ([]DueWhatsappSendsRow, 
 }
 
 const getIntegration = `-- name: GetIntegration :one
-SELECT slug, kind, name, url, api_key, created_at, updated_at FROM integrations WHERE slug = $1
+SELECT slug, kind, name, url, api_key, created_at, updated_at, app_id, verify_token FROM integrations WHERE slug = $1
 `
 
 func (q *Queries) GetIntegration(ctx context.Context, slug string) (Integration, error) {
@@ -182,6 +188,8 @@ func (q *Queries) GetIntegration(ctx context.Context, slug string) (Integration,
 		&i.ApiKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AppID,
+		&i.VerifyToken,
 	)
 	return i, err
 }
@@ -213,7 +221,7 @@ func (q *Queries) GetWhatsapp(ctx context.Context, slug string) (Whatsapp, error
 }
 
 const listIntegrations = `-- name: ListIntegrations :many
-SELECT slug, kind, name, url, api_key, created_at, updated_at FROM integrations ORDER BY created_at, slug
+SELECT slug, kind, name, url, api_key, created_at, updated_at, app_id, verify_token FROM integrations ORDER BY created_at, slug
 `
 
 func (q *Queries) ListIntegrations(ctx context.Context) ([]Integration, error) {
@@ -233,6 +241,8 @@ func (q *Queries) ListIntegrations(ctx context.Context) ([]Integration, error) {
 			&i.ApiKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AppID,
+			&i.VerifyToken,
 		); err != nil {
 			return nil, err
 		}
@@ -353,15 +363,16 @@ func (q *Queries) RetryWhatsappSend(ctx context.Context, arg RetryWhatsappSendPa
 }
 
 const updateIntegration = `-- name: UpdateIntegration :one
-UPDATE integrations SET name = $1, url = $2, api_key = $3, updated_at = now()
-WHERE slug = $4
-RETURNING slug, kind, name, url, api_key, created_at, updated_at
+UPDATE integrations SET name = $1, url = $2, api_key = $3, app_id = $4, updated_at = now()
+WHERE slug = $5
+RETURNING slug, kind, name, url, api_key, created_at, updated_at, app_id, verify_token
 `
 
 type UpdateIntegrationParams struct {
 	Name   string `json:"name"`
 	Url    string `json:"url"`
 	ApiKey string `json:"api_key"`
+	AppID  string `json:"app_id"`
 	Slug   string `json:"slug"`
 }
 
@@ -370,6 +381,7 @@ func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationPa
 		arg.Name,
 		arg.Url,
 		arg.ApiKey,
+		arg.AppID,
 		arg.Slug,
 	)
 	var i Integration
@@ -381,6 +393,8 @@ func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationPa
 		&i.ApiKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AppID,
+		&i.VerifyToken,
 	)
 	return i, err
 }

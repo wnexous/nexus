@@ -2,7 +2,8 @@
 -- Delivers the event to the agents it is directed to (even if disabled: it
 -- waits), to every enabled agent subscribed to its type and to every enabled
 -- sentinel too, and returns its id. whatsapp.<slug>.enviar goes to that
--- WhatsApp number, to be sent. It also goes to the enabled webhooks
+-- WhatsApp number, to be sent, and instagram.<slug>.enviar to that Instagram
+-- account. It also goes to the enabled webhooks
 -- that listen to its type. An agent's or sentinel's own event only
 -- comes back to it if directed. With nobody to receive it, it is done at once.
 WITH receivers AS (
@@ -22,6 +23,9 @@ WITH receivers AS (
 ), numbers AS (
     -- whatsapp.<slug>.enviar is sent by that number.
     SELECT slug FROM whatsapps WHERE @event_type = 'whatsapp.' || slug || '.enviar'
+), accounts AS (
+    -- instagram.<slug>.enviar is sent by that account.
+    SELECT slug FROM instagrams WHERE @event_type = 'instagram.' || slug || '.enviar'
 ), event AS (
     INSERT INTO events (event_type, context, status, status_context, source, parent_ids, hops, dedupe)
     SELECT @event_type, @context,
@@ -31,7 +35,7 @@ WITH receivers AS (
            coalesce((SELECT max(p.hops) + 1 FROM events p WHERE p.id = ANY (@parent_ids::text[])), 0),
            sqlc.narg(dedupe)::text
     FROM (SELECT EXISTS (SELECT FROM receivers) OR EXISTS (SELECT FROM sentinels)
-                 OR EXISTS (SELECT FROM numbers) AS delivers) AS r
+                 OR EXISTS (SELECT FROM numbers) OR EXISTS (SELECT FROM accounts) AS delivers) AS r
     -- The same call again creates nothing: no row comes back, and EventByDedupe finds the first.
     ON CONFLICT (dedupe) WHERE dedupe IS NOT NULL DO NOTHING
     RETURNING id
@@ -45,6 +49,9 @@ WITH receivers AS (
 ), sending AS (
     INSERT INTO whatsapp_deliveries (event_id, whatsapp_slug)
     SELECT event.id, numbers.slug FROM event, numbers
+), posting AS (
+    INSERT INTO instagram_deliveries (event_id, instagram_slug)
+    SELECT event.id, accounts.slug FROM event, accounts
 ), hooked AS (
     -- Webhooks don't make an event delivered: they only send it.
     INSERT INTO webhook_deliveries (event_id, webhook_slug)

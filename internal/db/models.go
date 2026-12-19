@@ -254,14 +254,44 @@ type IndexedFile struct {
 	IndexedAt *time.Time `json:"indexed_at"`
 }
 
+type Instagram struct {
+	Slug           string     `json:"slug"`
+	Integration    string     `json:"integration"`
+	Name           string     `json:"name"`
+	AccountID      string     `json:"account_id"`
+	Username       string     `json:"username"`
+	Token          string     `json:"token"`
+	TokenAt        time.Time  `json:"token_at"`
+	TokenExpiresAt *time.Time `json:"token_expires_at"`
+	Kinds          []string   `json:"kinds"`
+	Enabled        bool       `json:"enabled"`
+	Subscribed     bool       `json:"subscribed"`
+	LastEventAt    *time.Time `json:"last_event_at"`
+	LastError      string     `json:"last_error"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+type InstagramDelivery struct {
+	EventID       string     `json:"event_id"`
+	InstagramSlug string     `json:"instagram_slug"`
+	Status        string     `json:"status"`
+	Reason        *string    `json:"reason"`
+	Attempts      int32      `json:"attempts"`
+	RetryAt       *time.Time `json:"retry_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
 type Integration struct {
-	Slug      string    `json:"slug"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Url       string    `json:"url"`
-	ApiKey    string    `json:"api_key"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Slug        string    `json:"slug"`
+	Kind        string    `json:"kind"`
+	Name        string    `json:"name"`
+	Url         string    `json:"url"`
+	ApiKey      string    `json:"api_key"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	AppID       string    `json:"app_id"`
+	VerifyToken string    `json:"verify_token"`
 }
 
 type Job struct {

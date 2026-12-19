@@ -5,12 +5,12 @@ SELECT * FROM integrations ORDER BY created_at, slug;
 SELECT * FROM integrations WHERE slug = @slug;
 
 -- name: CreateIntegration :one
-INSERT INTO integrations (slug, kind, name, url, api_key)
-VALUES (@slug, @kind, @name, @url, @api_key)
+INSERT INTO integrations (slug, kind, name, url, api_key, app_id, verify_token)
+VALUES (@slug, @kind, @name, @url, @api_key, @app_id, @verify_token)
 RETURNING *;
 
 -- name: UpdateIntegration :one
-UPDATE integrations SET name = @name, url = @url, api_key = @api_key, updated_at = now()
+UPDATE integrations SET name = @name, url = @url, api_key = @api_key, app_id = @app_id, updated_at = now()
 WHERE slug = @slug
 RETURNING *;
 

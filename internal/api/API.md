@@ -17,7 +17,7 @@ GET /api/docs
 GET /api/events
 : The newest 100 events first. Query: type (a pattern, may repeat), status (new, pending, done),
   agent (events from or to that agent), before (an event id, for the next page). Each has id,
-  event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, nexus),
+  event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, instagram:<slug>, nexus),
   status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
   "whatsapp:<slug>": {status, reason}}. While a turn of the agent has the event, its delivery is still
   new, even if the agent already answered, and has reading: true, or waiting: true if that turn waits
@@ -33,7 +33,7 @@ POST /api/events
 
 POST /api/events/{id}/retry
 : {agent}: gives the event to that agent again, or to "sentinel:<slug>", or sends it again by
-  "whatsapp:<slug>".
+  "whatsapp:<slug>" or "instagram:<slug>".
 
 POST /api/events/{id}/media
 : Fetches again the media of a WhatsApp message that arrived and has no file: one whose event has
@@ -837,19 +837,27 @@ once. An agent's emit refuses what can't go, creating nothing; and when an event
 ends pending, the agent gets an event whatsapp.<slug>.nao-enviada, directed to it, with the reason. For anything else, like polls, stickers or reactions, use the call route below.
 
 GET /api/integrations
-: The integrations: outside servers Nexus is joined to, as many of each kind as wanted. Each has
-  slug, kind, name, url, created_at and updated_at; its key is never shown. The only kind is
-  evolution, an Evolution Go server, whose instances are the numbers.
+: The integrations: outside services Nexus is joined to, as many of each kind as wanted. Each has
+  slug, kind, name, url, created_at and updated_at; its key is never shown. The kinds:
+  - evolution: an Evolution Go server, whose instances are the WhatsApp numbers.
+  - instagram: a Meta app of the Instagram API with Instagram Login, whose accounts are the
+    Instagram accounts. It also has app_id, verify_token (which Nexus makes) and callback: the
+    address its webhooks go to, NEXUS_PUBLIC_URL + /hooks/instagram/<slug>. Set both on Meta's
+    app dashboard, with the fields messages and comments.
 
 POST /api/integrations
-: {slug, kind, name, url, api_key}: api_key is the server's global key. Nexus checks it first.
+: {slug, kind, name, url, api_key, app_id}. For evolution, api_key is the server's global key, and
+  Nexus checks it first. For instagram, app_id and api_key are the Instagram app ID and secret, on
+  Meta's app dashboard; url is left out, for Meta's Graph API.
 
 PUT /api/integrations/{slug}
-: {name, url, api_key}: an empty api_key keeps the old one, unless the url changed: then give the
-  key again. Nexus checks a new url or key first.
+: {name, url, api_key, app_id}: an empty api_key keeps the old one, unless the url changed: then
+  give the key again; an empty url or app_id of a Meta app keeps the old one. Nexus checks a new url
+  or key of a server first.
 
 DELETE /api/integrations/{slug}
-: Takes it out of Nexus, with its numbers; on the server, everything stays as it is.
+: Takes it out of Nexus, with its numbers or accounts; on the server, or in Meta's app, everything
+  stays as it is.
 
 GET /api/integrations/{slug}/instances
 : The instances of its server: id, name, connected, phone, events (the categories it sends),
@@ -887,6 +895,62 @@ POST /api/whatsapps/{slug}/call
   /label/list; /user/check {number: [...]}, /user/info, GET /user/contacts, /user/block,
   /user/profileName, /user/profileStatus; /call/reject; /newsletter/list. A body has up to 1 MB:
   send media by url. The full list is in the server's /swagger/index.html.
+
+## Instagram
+
+Instagram accounts are professional accounts (business or creator) that logged in to a Meta app,
+an integration of the kind instagram. What happens to an account becomes events
+instagram.<slug>.<kind>, of the kinds it chose:
+- message: a direct message to it, {from (the person's id), text, id, attachments [{type, url}],
+  reply_to (the message it answers), story (the URL of the story it answers)};
+- comment: a comment on one of its posts, {comment_id, from, username, text, media_id,
+  media_type, parent_id (the comment it answers)}.
+
+Their source is instagram:<slug>. Meta's webhooks come to /hooks/instagram/<integration>:
+- Meta checks the address there with the verify token.
+- Every notification must be signed with the app's secret, in X-Hub-Signature-256. One that isn't
+  is refused.
+- What Meta sends again is created once.
+- What the account itself sends (its echoes, its replies) is no event.
+
+An event instagram.<slug>.enviar is sent by the account. The context is the text, to answer the
+nearest message or comment of the account that it follows from: a direct message back to who wrote
+the message, or a public reply under the comment. It can also say whom:
+- {"to": "<the person's id>", "text": "..."} for a direct message;
+- {"comment": "<comment id>", "text": "..."} for a public reply under a comment, with
+  "private": true for a direct message to who wrote it instead (one, within 7 days of the comment).
+
+A direct message has up to 1000 bytes, and Meta lets it go only within 24 hours of the person's
+last message. Its delivery to instagram:<slug> is done when sent, with the id in its reason. One
+that fails is tried again after 1 and 2 minutes, and then is pending. One that Meta refuses as it
+is, or that can't go as it is, is pending at once. An agent's emit refuses what can't go, creating
+nothing; and when an event an agent created ends pending, the agent gets an event
+instagram.<slug>.nao-enviada, directed to it, with the reason.
+
+A long-lived token lasts 60 days from its last refresh, and Nexus refreshes it every week. One that
+can't be refreshed says so in last_error: give the account a new token.
+
+GET /api/instagrams
+: {accounts, kinds}. Each account has slug, name, integration, account_id (as Meta's webhooks name
+  it), username, kinds, enabled, subscribed (Meta sends its events to the app), token_at (when its
+  token was given or refreshed), token_expires_at, last_event_at and last_error. Its token is never
+  shown.
+
+POST /api/instagrams
+: {slug, name, integration, token, kinds}: token is the account's long-lived access token, which
+  Meta's app dashboard makes; kinds are all if left out, and integration may be left out when
+  there is one Meta app. Nexus reads whose the token is, and has Meta send the account's messages
+  and comments to the app; if that fails, the account is kept, with subscribed false and why.
+
+PUT /api/instagrams/{slug}
+: {name, kinds, enabled, token}: a token, if given, replaces the one there is, and the account is
+  subscribed again.
+
+DELETE /api/instagrams/{slug}
+: Only takes it out of Nexus: Meta's app keeps it.
+
+POST /api/instagrams/{slug}/subscribe
+: Has Meta send the account's events to the app again, and answers the account.
 
 ## Map
 

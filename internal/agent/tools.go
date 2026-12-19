@@ -17,6 +17,7 @@ import (
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/index"
+	"nexus/internal/instagram"
 	"nexus/internal/llm"
 	"nexus/internal/whatsapp"
 )
@@ -165,6 +166,21 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 		}
 		var mistake whatsapp.Mistake
 		if _, _, err := whatsapp.Address(ctx, t.q, number, clean(text), t.parents); errors.As(err, &mistake) {
+			return "error: " + mistake.Error() + ". Nothing was created or sent.", nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	if account, ok := strings.CutPrefix(typ, "instagram."); ok && strings.HasSuffix(account, ".enviar") {
+		// The same for Instagram.
+		account = strings.TrimSuffix(account, ".enviar")
+		if _, err := t.q.GetInstagram(ctx, account); errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Sprintf("error: there is no Instagram account %q here, so nothing was created or sent", account), nil
+		} else if err != nil {
+			return "", err
+		}
+		var mistake instagram.Mistake
+		if _, err := instagram.Address(ctx, t.q, account, clean(text), t.parents); errors.As(err, &mistake) {
 			return "error: " + mistake.Error() + ". Nothing was created or sent.", nil
 		} else if err != nil {
 			return "", err

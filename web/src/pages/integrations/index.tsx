@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, type Integration } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { instagram } from './instagram'
 import { whatsapp } from './whatsapp'
 
 // IntegrationKind is what the pages need of a kind of integration: a kind
@@ -23,15 +24,16 @@ export type IntegrationKind = {
   by: string // what it goes through, as Evolution Go
   icon: LucideIcon
   summary: string // what it does, in a sentence
-  url: string // an example of its address
+  url?: string // an example of its address; none for one whose address is known, as Meta's
   key: string // what its key is called
   keyHint: string
+  Fields?: ComponentType<{ integration?: Integration }> // what else its form asks
   Info: ComponentType // what its page explains, and its limits
   Status: ComponentType<{ integration: Integration }> // how it is now, in a line
   Page: ComponentType<{ integration: Integration }> // what it has
 }
 
-export const kinds: IntegrationKind[] = [whatsapp]
+export const kinds: IntegrationKind[] = [whatsapp, instagram]
 
 const kindOf = (i: Integration) => kinds.find((k) => k.kind === i.kind)
 
@@ -141,7 +143,7 @@ function IntegrationPage({ integration, kind }: { integration: Integration; kind
   const remove = useMutation({
     mutationFn: () => api('DELETE', '/integrations/' + integration.slug),
     onSuccess: () => {
-      for (const key of ['integrations', 'whatsapps']) client.invalidateQueries({ queryKey: [key] })
+      for (const key of ['integrations', 'whatsapps', 'instagrams']) client.invalidateQueries({ queryKey: [key] })
       toast.success(t('Integration removed from Nexus'))
       navigate('/integrations')
     },
@@ -209,9 +211,12 @@ function IntegrationForm(props: { kind: IntegrationKind; integration?: Integrati
         nameHint={t('How it shows in Nexus, to tell it from the others.')}
         slugHint={t("Its address in Nexus, as in /integrations/<slug>, and doesn't change later.")}
       />
-      <Field label="URL">
-        <Input name="url" type="url" defaultValue={old?.url} placeholder={props.kind.url} required />
-      </Field>
+      {props.kind.url && (
+        <Field label="URL">
+          <Input name="url" type="url" defaultValue={old?.url} placeholder={props.kind.url} required />
+        </Field>
+      )}
+      {props.kind.Fields && <props.kind.Fields integration={old} />}
       <Field label={t(props.kind.key)} hint={old ? t('Empty keeps the current one, unless the URL changes: then type it again. It is never shown.') : t(props.kind.keyHint)}>
         <Input name="api_key" type="password" autoComplete="off" required={!old} />
       </Field>

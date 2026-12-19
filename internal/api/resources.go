@@ -68,7 +68,7 @@ func (s *Server) createEvent(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (s *Server) retryEvent(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Agent string `json:"agent"` // or "sentinel:<slug>", or "whatsapp:<slug>"
+		Agent string `json:"agent"` // or "sentinel:<slug>", "whatsapp:<slug>" or "instagram:<slug>"
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -78,6 +78,9 @@ func (s *Server) retryEvent(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	if slug, ok := strings.CutPrefix(in.Agent, "whatsapp:"); ok {
 		return nil, found(s.q.RetryWhatsappSend(r.Context(), db.RetryWhatsappSendParams{EventID: r.PathValue("id"), WhatsappSlug: slug}))
+	}
+	if slug, ok := strings.CutPrefix(in.Agent, "instagram:"); ok {
+		return nil, found(s.q.RetryInstagramSend(r.Context(), db.RetryInstagramSendParams{EventID: r.PathValue("id"), InstagramSlug: slug}))
 	}
 	return nil, found(s.q.RetryDelivery(r.Context(), db.RetryDeliveryParams{EventID: r.PathValue("id"), Agent: in.Agent}))
 }

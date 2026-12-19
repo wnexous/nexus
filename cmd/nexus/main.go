@@ -28,6 +28,7 @@ import (
 	"nexus/internal/embed"
 	"nexus/internal/files"
 	"nexus/internal/index"
+	"nexus/internal/instagram"
 	"nexus/internal/provider"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
@@ -188,6 +189,7 @@ func serve(ctx context.Context) error {
 	mux.Handle("/ws", handler)
 	mux.Handle("/ws/", handler)
 	mux.Handle("/p/", handler)
+	mux.Handle("/hooks/", handler) // services outside that call Nexus, like Meta's webhooks
 	mux.Handle("/", web.Handler())
 	server := &http.Server{
 		Handler:           mux,
@@ -203,6 +205,7 @@ func serve(ctx context.Context) error {
 		func() error { return sentinels.Run(ctx) },
 		func() error { return (&webhook.Runner{Pool: pool}).Run(ctx) },
 		func() error { return (&whatsapp.Runner{Pool: pool, Files: store}).Run(ctx) },
+		func() error { return (&instagram.Runner{Pool: pool}).Run(ctx) },
 		func() error {
 			if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 				return err

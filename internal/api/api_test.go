@@ -30,6 +30,7 @@ import (
 	"nexus/internal/db/dbtest"
 	"nexus/internal/engine/claude"
 	"nexus/internal/files"
+	"nexus/internal/instagram"
 	"nexus/internal/llm"
 	"nexus/internal/provider"
 	"nexus/internal/sentinel"
@@ -2903,4 +2904,72 @@ func TestAgentEscalationWaits(t *testing.T) {
 	c.do("PUT", "/api/webhooks/hook", moved, 204, nil)
 	c.do("PUT", "/api/webhooks/hook", object{"name": "Hook", "url": "https://93.184.215.15/b", "event_types": []string{"a"}, "enabled": true,
 		"headers": object{"Authorization": ""}}, 204, nil) // the same address keeps it
+}
+
+// A Meta app is an integration of the kind instagram: Nexus makes its verify
+// token and says where its webhooks go. An account is added by its token,
+// which Nexus checks, keeps unseen, and subscribes to the app.
+func TestInstagram(t *testing.T) {
+	var calls []string
+	var mu sync.Mutex
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		switch {
+		case r.Header.Get("Authorization") == "Bearer bad-token":
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error": {"message": "Invalid OAuth access token", "code": 190}}`))
+		case r.URL.Path == "/"+instagram.Version+"/me":
+			w.Write([]byte(`{"user_id": "17841400000000001", "username": "lumen.store"}`))
+		case r.URL.Path == "/"+instagram.Version+"/me/subscribed_apps":
+			w.Write([]byte(`{"success": true}`))
+		}
+	}))
+	defer graph.Close()
+	c, _ := setup(t, PublicURL("https://nexus.example.com/"))
+	c.login()
+	c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "api_key": "secret"}, 400, nil) // no app id
+	var app struct {
+		Kind, URL, Callback string
+		AppID               string `json:"app_id"`
+		VerifyToken         string `json:"verify_token"`
+	}
+	answer := c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "url": graph.URL, "app_id": "1234", "api_key": "the-app-secret"}, 200, &app)
+	if app.Kind != "instagram" || app.AppID != "1234" || len(app.VerifyToken) < 20 || app.Callback != "https://nexus.example.com/hooks/instagram/meta" ||
+		strings.Contains(answer, "the-app-secret") {
+		t.Errorf("the app: %s", answer)
+	}
+	c.do("PUT", "/api/integrations/meta", object{"name": "Meta app", "api_key": ""}, 200, nil) // keeps the secret, the url and the app id
+
+	c.do("POST", "/api/instagrams", object{"slug": "loja", "name": "Loja", "token": "bad-token"}, 502, nil)
+	c.do("POST", "/api/instagrams", object{"slug": "loja", "name": "Loja", "token": "tok", "kinds": []string{"story"}}, 400, nil)
+	var account struct {
+		AccountID             string `json:"account_id"`
+		Username, Integration string
+		Kinds                 []string
+		Subscribed            bool
+	}
+	answer = c.do("POST", "/api/instagrams", object{"slug": "loja", "name": "Loja", "token": "tok"}, 200, &account) // the one app
+	if account.AccountID != "17841400000000001" || account.Username != "lumen.store" || account.Integration != "meta" || !account.Subscribed ||
+		!slices.Equal(account.Kinds, instagram.Kinds) || strings.Contains(answer, `"tok"`) {
+		t.Errorf("the account: %s", answer)
+	}
+	if got := c.do("GET", "/api/instagrams", nil, 200, nil); strings.Contains(got, `"tok"`) || !strings.Contains(got, `"username":"lumen.store"`) {
+		t.Errorf("the list: %s", got)
+	}
+	mu.Lock()
+	if len(calls) < 3 || calls[len(calls)-1] != "POST /"+instagram.Version+"/me/subscribed_apps Bearer tok" {
+		t.Errorf("the calls: %v", calls)
+	}
+	mu.Unlock()
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"message"}, "enabled": true, "token": "tok-2"}, 200, nil)
+	c.do("POST", "/api/instagrams/loja/subscribe", nil, 200, nil)
+
+	// What it sends is retried by its "instagram:<slug>".
+	var e struct{ ID string }
+	c.do("POST", "/api/events", object{"event_type": "instagram.loja.enviar", "context": "hello"}, 200, &e)
+	c.do("POST", "/api/events/"+e.ID+"/retry", object{"agent": "instagram:loja"}, 204, nil)
+	c.do("DELETE", "/api/instagrams/loja", nil, 204, nil)
+	c.do("DELETE", "/api/instagrams/loja", nil, 404, nil)
 }

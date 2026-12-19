@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -18,17 +19,19 @@ import (
 // It is the same bytes for the same grants: no time, no state, nothing that
 // changes between two calls, so that a provider's cache serves it and a
 // model's kept reasoning stays valid. servers are the SSH servers the agent
-// may use, numbers the WhatsApp numbers that are on, and browsers the
-// browsers the agent may use, all sorted. work is the server the agent works
+// may use, numbers the WhatsApp numbers that are on, accounts the Instagram
+// accounts that are on, and browsers the browsers the agent may use, all
+// sorted. work is the server the agent works
 // on, and dir the folder its commands start in there; either may be "".
 // language is the one of its profile, which it writes in.
-func Preamble(servers []string, numbers []db.Whatsapp, browsers []string, work, dir, language string) string {
+func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers []string, work, dir, language string) string {
 	var sb strings.Builder
 	sb.WriteString(`# Nexus
 You run inside Nexus. Three kinds of text reach you:
 1. Events: lines of JSON under a heading like "New events:". They are what people, agents, crons,
-   servers and WhatsApp numbers said or did. An event's "source" says who: user (a person),
-   agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug> (a message on that WhatsApp number),
+   servers, WhatsApp numbers and Instagram accounts said or did. An event's "source" says who: user
+   (a person), agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug> (a message on that
+   WhatsApp number), instagram:<slug> (a message or comment to that Instagram account),
    ssh:<server> (a command of yours that ended) or nexus (Nexus itself).
 2. Tool results: what a tool you called answered.
 3. Notes from Nexus itself: lines that start with "[Nexus]". They tell you about time, pauses and
@@ -53,6 +56,15 @@ it again because of a pause.
 			"  message this turn is about or follows from; or {\"to\": \"<number with country code>\", \"text\": \"...\"} to write to\n"+
 			"  someone else; or {\"file\": \"<path in the files>\", \"caption\": \"...\"} to send a photo, video, audio or document.\n"+
 			"  If it doesn't go, you get an event whatsapp.%s.nao-enviada that says why.\n", oneLine(n.Name), n.Slug, n.Slug)
+	}
+	for _, a := range accounts {
+		fmt.Fprintf(&sb, "- Send on Instagram as %s: emit with event_type instagram.%s.enviar. The context is the text, to answer\n"+
+			"  the direct message or comment this turn is about or follows from (a direct message back to who wrote, or a\n"+
+			"  public reply under the comment); or {\"to\": \"<the person's id>\", \"text\": \"...\"} for a direct message; or\n"+
+			"  {\"comment\": \"<comment id>\", \"text\": \"...\"} for a public reply under a comment, with \"private\": true for a\n"+
+			"  direct message to who wrote it instead. A direct message has up to 1000 bytes, and goes only within 24 hours\n"+
+			"  of the person's last message. If it doesn't go, you get an event instagram.%s.nao-enviada that says why.\n",
+			oneLine(cmp.Or("@"+a.Username, a.Name)), a.Slug, a.Slug)
 	}
 	if len(servers) > 0 {
 		fmt.Fprintf(&sb, "- Run commands on %s: ssh. A command that takes long keeps running after your turn, and its result\n"+
@@ -120,6 +132,16 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 			numbers = append(numbers, n)
 		}
 	}
+	everyAccount, err := q.ListInstagrams(ctx)
+	if err != nil {
+		return "", err
+	}
+	var accounts []db.Instagram
+	for _, a := range everyAccount {
+		if a.Enabled {
+			accounts = append(accounts, a)
+		}
+	}
 	var browsers []string
 	if withBrowsers {
 		mine, err := q.AgentBrowsers(ctx, slug)
@@ -142,5 +164,5 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 	if err != nil {
 		return "", err
 	}
-	return Preamble(servers, numbers, browsers, work, me.Workdir, profile.Language), nil
+	return Preamble(servers, numbers, accounts, browsers, work, me.Workdir, profile.Language), nil
 }

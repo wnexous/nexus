@@ -6,7 +6,7 @@ import { locale, t, tn } from '@/lib/i18n'
 import { statusNames } from '@/lib/events'
 import { reasonText } from '@/lib/turns'
 import { cn } from '@/lib/utils'
-import { Clock, Eye, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
+import { Camera, Clock, Eye, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 
 // reading: an agent's turn has the event and has not finished; it is still new
@@ -33,6 +33,7 @@ const sourceIcons: Record<string, LucideIcon> = {
   cron: Clock,
   sentinel: Eye,
   whatsapp: MessageCircle,
+  instagram: Camera,
   ssh: SquareTerminal,
   webhook: Webhook,
 }
