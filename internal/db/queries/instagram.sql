@@ -40,13 +40,14 @@ DELETE FROM instagrams WHERE slug = @slug;
 -- name: InstagramsToRefresh :many
 -- The tokens to refresh before they expire: a week old or more, since Meta
 -- refreshes one only a day after it was made, and lasts 60 days from then.
+-- Only Instagram Login's expire: a system user's, of Unified Login, doesn't.
 SELECT i.*, g.url FROM instagrams i JOIN integrations g ON g.slug = i.integration
-WHERE i.enabled AND i.token_at < now() - interval '7 days'
+WHERE i.enabled AND g.login = 'instagram' AND i.token_at < now() - interval '7 days'
 ORDER BY i.token_at;
 
 -- name: DueInstagramSends :many
 -- Events to send, with their account and its app, oldest first.
-SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, a.slug, a.token, a.account_id, g.url
+SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, a.slug, a.token, a.account_id, g.url, g.login
 FROM instagram_deliveries d
 JOIN events e ON e.id = d.event_id
 JOIN instagrams a ON a.slug = d.instagram_slug

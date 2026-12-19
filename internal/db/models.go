@@ -292,6 +292,7 @@ type Integration struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 	AppID       string    `json:"app_id"`
 	VerifyToken string    `json:"verify_token"`
+	Login       string    `json:"login"`
 }
 
 type Job struct {

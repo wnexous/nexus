@@ -1,6 +1,7 @@
 package instagram
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -136,9 +137,10 @@ type messaging struct {
 type change struct {
 	Field string `json:"field"`
 	Value *struct {
-		ID   string `json:"id"`
-		Text string `json:"text"`
-		From struct {
+		ID        string `json:"id"`
+		CommentID string `json:"comment_id"` // as Unified Login's example has it
+		Text      string `json:"text"`
+		From      struct {
 			ID       string `json:"id"`
 			Username string `json:"username"`
 		} `json:"from"`
@@ -230,6 +232,9 @@ func Receive(ctx context.Context, q *db.Queries, app string, body []byte) error 
 		}
 		for _, c := range changes {
 			v := c.Value
+			if v != nil {
+				v.ID = cmp.Or(v.ID, v.CommentID)
+			}
 			if c.Field != "comments" || v == nil || v.ID == "" || v.From.ID == account.AccountID {
 				continue
 			}

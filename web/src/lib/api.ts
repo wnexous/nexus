@@ -444,6 +444,7 @@ export type Integration = {
   name: string
   url: string
   app_id?: string // of a Meta app
+  login?: 'unified' | 'instagram' // of a Meta app: how its accounts log in
   verify_token?: string // of a Meta app: to give Meta
   callback?: string // of a Meta app: where its webhooks go
   created_at: string

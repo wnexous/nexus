@@ -5,8 +5,8 @@ SELECT * FROM integrations ORDER BY created_at, slug;
 SELECT * FROM integrations WHERE slug = @slug;
 
 -- name: CreateIntegration :one
-INSERT INTO integrations (slug, kind, name, url, api_key, app_id, verify_token)
-VALUES (@slug, @kind, @name, @url, @api_key, @app_id, @verify_token)
+INSERT INTO integrations (slug, kind, name, url, api_key, app_id, verify_token, login)
+VALUES (@slug, @kind, @name, @url, @api_key, @app_id, @verify_token, @login)
 RETURNING *;
 
 -- name: UpdateIntegration :one

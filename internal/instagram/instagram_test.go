@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +50,16 @@ func newGraph(t *testing.T) *fakeGraph {
 			w.Write([]byte(`{"error": {"message": "(#10) This message is sent outside of allowed window.", "code": 10}}`))
 		case r.URL.Path == "/"+Version+"/me":
 			w.Write([]byte(`{"user_id": "17841400000000001", "username": "lumen.store", "id": "9876"}`))
-		case r.URL.Path == "/"+Version+"/me/subscribed_apps":
+		case r.URL.Path == "/"+Version+"/me/assigned_instagram_accounts":
+			switch strings.TrimPrefix(auth, "Bearer ") {
+			case "system-one":
+				w.Write([]byte(`{"data": [{"id": "17841400000000001", "username": "lumen.store"}]}`))
+			case "system-two":
+				w.Write([]byte(`{"data": [{"id": "17841400000000001", "username": "lumen.store"}, {"id": "17841400000000002", "username": "lumen.outlet"}]}`))
+			default:
+				w.Write([]byte(`{"data": []}`))
+			}
+		case strings.HasSuffix(r.URL.Path, "/subscribed_apps"):
 			w.Write([]byte(`{"success": true}`))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			w.Write([]byte(`{"recipient_id": "x", "message_id": "mid.out"}`))
@@ -76,12 +87,14 @@ func (g *fakeGraph) taken() []string {
 	return out
 }
 
-// setup makes a Meta app on the fake Graph API, and an account of it.
-func setup(t *testing.T, g *fakeGraph) (*pgxpool.Pool, *db.Queries) {
+// setup makes a Meta app on the fake Graph API, of Unified Login unless a
+// login is given, and an account of it.
+func setup(t *testing.T, g *fakeGraph, login ...string) (*pgxpool.Pool, *db.Queries) {
 	pool := dbtest.New(t)
 	q := db.New(pool)
 	if _, err := q.CreateIntegration(ctx, db.CreateIntegrationParams{
 		Slug: "meta", Kind: "instagram", Name: "Meta", Url: g.URL, ApiKey: secret, AppID: "1234", VerifyToken: "verify-me",
+		Login: append(login, Unified)[0],
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,12 +207,14 @@ func TestReceive(t *testing.T) {
 			"id": "c2", "text": "price?", "from": {"id": "IGSID-caio", "username": "caio"}, "media": {"id": "m1"}, "parent_id": "c1"}},
 		{"id": "17841400000000001", "time": 5, "changes": [{"field": "comments", "value": {
 			"id": "c3", "text": "thanks!", "from": {"id": "17841400000000001", "username": "lumen.store"}}}]},
-		{"id": "someone-else", "time": 6, "changes": [{"field": "comments", "value": {"id": "c4", "text": "not ours", "from": {"id": "x"}}}]}]}`)
+		{"id": "someone-else", "time": 6, "changes": [{"field": "comments", "value": {"id": "c4", "text": "not ours", "from": {"id": "x"}}}]},
+		{"id": "17841400000000001", "time": 7, "changes": [{"field": "comments", "value": {
+			"comment_id": "c5", "text": "as Unified Login names it", "from": {"id": "IGSID-dani", "username": "dani"}}}]}]}`)
 	if code := post(t, url, comments, sign(comments)); code != 200 {
 		t.Fatalf("signed comments: %d", code)
 	}
 	got := events(t, pool, "instagram.%")
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("events: %+v", got)
 	}
 	var m Message
@@ -212,6 +227,9 @@ func TestReceive(t *testing.T) {
 	if got[1].EventType != "instagram.loja.comment" || c.ID != "c2" || c.Parent != "c1" || c.Username != "caio" || c.Media != "m1" {
 		t.Errorf("the comments: %+v %+v", got[1:], c)
 	}
+	if json.Unmarshal([]byte(got[3].Context), &c); c.ID != "c5" || c.From != "IGSID-dani" {
+		t.Errorf("a comment with comment_id: %+v", c)
+	}
 	if a, _ := q.GetInstagram(ctx, "loja"); a.LastEventAt == nil {
 		t.Error("the account wasn't heard")
 	}
@@ -219,7 +237,7 @@ func TestReceive(t *testing.T) {
 	q.UpdateInstagram(ctx, db.UpdateInstagramParams{Slug: "loja", Name: "Loja", Kinds: []string{"message"}, Enabled: true})
 	again := []byte(strings.ReplaceAll(string(comments), `"c1"`, `"c9"`))
 	post(t, url, again, sign(again))
-	if got := events(t, pool, "instagram.%"); len(got) != 3 {
+	if got := events(t, pool, "instagram.%"); len(got) != 4 {
 		t.Errorf("with comments off: %d events", len(got))
 	}
 }
@@ -228,8 +246,14 @@ func TestReceive(t *testing.T) {
 // public reply under a comment, or a private one; a text alone answers what
 // it follows from. What Meta refuses for good tells the agent.
 func TestSend(t *testing.T) {
+	for _, login := range Logins {
+		t.Run(login, func(t *testing.T) { testSend(t, login) })
+	}
+}
+
+func testSend(t *testing.T, login string) {
 	g := newGraph(t)
-	pool, q := setup(t, g)
+	pool, q := setup(t, g, login)
 	if _, err := q.CreateAgent(ctx, db.CreateAgentParams{Slug: "mira", Name: "Mira", Prompt: "p", EngineSlug: ""}); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +322,7 @@ func TestSend(t *testing.T) {
 // A token a week old is refreshed, and the new one kept.
 func TestRefresh(t *testing.T) {
 	g := newGraph(t)
-	pool, q := setup(t, g)
+	pool, q := setup(t, g, Instagram)
 	r := &Runner{Pool: pool}
 	r.RefreshAll(ctx, q)
 	if calls := g.taken(); len(calls) != 0 {
@@ -319,6 +343,51 @@ func TestRefresh(t *testing.T) {
 	r.RefreshAll(ctx, q)
 	if a, _ := q.GetInstagram(ctx, "loja"); !strings.Contains(a.LastError, "couldn't be refreshed") || a.Token != "tok-2" {
 		t.Errorf("a refused refresh: %q, token %q", a.LastError, a.Token)
+	}
+	// A system user's token, of Unified Login, doesn't expire: it isn't refreshed.
+	g.taken()
+	if _, err := pool.Exec(ctx, "UPDATE integrations SET login = 'unified'; UPDATE instagrams SET token_at = now() - interval '80 days'"); err != nil {
+		t.Fatal(err)
+	}
+	r.RefreshAll(ctx, q)
+	if calls := g.taken(); len(calls) != 0 {
+		t.Errorf("a system user's token was refreshed: %v", calls)
+	}
+}
+
+// The account a token is of: with Instagram Login, /me; with Unified Login,
+// one of the system user's, by its id or username, or its only one. Each
+// subscribes by its own path.
+func TestAccount(t *testing.T) {
+	g := newGraph(t)
+	unified := Graph{URL: g.URL, Login: Unified}
+	for _, c := range []struct{ token, want, id, mistake string }{
+		{"system-one", "", "17841400000000001", ""},
+		{"system-two", "", "", "several accounts, @lumen.store (17841400000000001), @lumen.outlet (17841400000000002)"},
+		{"system-two", "@lumen.outlet", "17841400000000002", ""},
+		{"system-two", "LUMEN.OUTLET", "17841400000000002", ""},
+		{"system-two", "17841400000000001", "17841400000000001", ""},
+		{"system-two", "lumen.other", "", "isn't of the account lumen.other"},
+		{"system-none", "", "", "of no Instagram account"},
+	} {
+		a, err := unified.Account(ctx, c.token, c.want)
+		var mistake Mistake
+		if c.mistake != "" && (!errors.As(err, &mistake) || !strings.Contains(err.Error(), c.mistake)) || c.mistake == "" && (err != nil || a.ID != c.id) {
+			t.Errorf("%s %q: %+v, %v", c.token, c.want, a, err)
+		}
+	}
+	if a, err := (Graph{URL: g.URL, Login: Instagram}).Account(ctx, "tok-1", ""); err != nil || a.ID != "17841400000000001" || a.Username != "lumen.store" {
+		t.Errorf("of Instagram Login: %+v, %v", a, err)
+	}
+	g.taken()
+	unified.Subscribe(ctx, "system-one", "17841400000000001")
+	Graph{URL: g.URL, Login: Instagram}.Subscribe(ctx, "tok-1", "17841400000000001")
+	want := []string{
+		"POST /" + Version + "/17841400000000001/subscribed_apps system-one ",
+		"POST /" + Version + "/me/subscribed_apps tok-1 ",
+	}
+	if calls := g.taken(); !slices.Equal(calls, want) {
+		t.Errorf("the subscriptions: %q", calls)
 	}
 }
 

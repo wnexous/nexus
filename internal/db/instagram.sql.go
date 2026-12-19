@@ -72,7 +72,7 @@ func (q *Queries) DeleteInstagram(ctx context.Context, slug string) (int64, erro
 }
 
 const dueInstagramSends = `-- name: DueInstagramSends :many
-SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, a.slug, a.token, a.account_id, g.url
+SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, a.slug, a.token, a.account_id, g.url, g.login
 FROM instagram_deliveries d
 JOIN events e ON e.id = d.event_id
 JOIN instagrams a ON a.slug = d.instagram_slug
@@ -92,6 +92,7 @@ type DueInstagramSendsRow struct {
 	Token     string   `json:"token"`
 	AccountID string   `json:"account_id"`
 	Url       string   `json:"url"`
+	Login     string   `json:"login"`
 }
 
 // Events to send, with their account and its app, oldest first.
@@ -114,6 +115,7 @@ func (q *Queries) DueInstagramSends(ctx context.Context) ([]DueInstagramSendsRow
 			&i.Token,
 			&i.AccountID,
 			&i.Url,
+			&i.Login,
 		); err != nil {
 			return nil, err
 		}
@@ -271,7 +273,7 @@ func (q *Queries) InstagramSubscribed(ctx context.Context, arg InstagramSubscrib
 
 const instagramsToRefresh = `-- name: InstagramsToRefresh :many
 SELECT i.slug, i.integration, i.name, i.account_id, i.username, i.token, i.token_at, i.token_expires_at, i.kinds, i.enabled, i.subscribed, i.last_event_at, i.last_error, i.created_at, i.updated_at, g.url FROM instagrams i JOIN integrations g ON g.slug = i.integration
-WHERE i.enabled AND i.token_at < now() - interval '7 days'
+WHERE i.enabled AND g.login = 'instagram' AND i.token_at < now() - interval '7 days'
 ORDER BY i.token_at
 `
 
@@ -296,6 +298,7 @@ type InstagramsToRefreshRow struct {
 
 // The tokens to refresh before they expire: a week old or more, since Meta
 // refreshes one only a day after it was made, and lasts 60 days from then.
+// Only Instagram Login's expire: a system user's, of Unified Login, doesn't.
 func (q *Queries) InstagramsToRefresh(ctx context.Context) ([]InstagramsToRefreshRow, error) {
 	rows, err := q.db.Query(ctx, instagramsToRefresh)
 	if err != nil {

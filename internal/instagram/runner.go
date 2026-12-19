@@ -46,9 +46,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
-func (r *Runner) graph(url string) Graph {
+func (r *Runner) graph(url, login string) Graph {
 	g := r.Client
-	g.URL = url
+	g.URL, g.Login = url, login
 	return g
 }
 
@@ -201,7 +201,7 @@ func (r *Runner) send(ctx context.Context, q *db.Queries, d db.DueInstagramSends
 	if err != nil {
 		return "", err
 	}
-	g := r.graph(d.Url)
+	g := r.graph(d.Url, d.Login)
 	switch {
 	case out.Comment != "" && out.Private:
 		id, err := g.Message(ctx, d.Token, d.AccountID, Recipient{CommentID: out.Comment}, out.Text)
@@ -230,9 +230,9 @@ func sent(id string) string {
 	return ", as " + id
 }
 
-// RefreshAll refreshes the tokens a week old or more: a long-lived token
-// lasts 60 days from its last refresh. One that fails says why on its page,
-// and is tried again in an hour.
+// RefreshAll refreshes the tokens of Instagram Login a week old or more: a
+// long-lived token lasts 60 days from its last refresh. One that fails says
+// why on its page, and is tried again in an hour.
 func (r *Runner) RefreshAll(ctx context.Context, q *db.Queries) {
 	list, err := q.InstagramsToRefresh(ctx)
 	if err != nil {
@@ -251,7 +251,7 @@ func (r *Runner) RefreshAll(ctx context.Context, q *db.Queries) {
 
 // Refresh refreshes one account's token, and keeps the new one.
 func (r *Runner) Refresh(ctx context.Context, q *db.Queries, slug, url, token, account, username string) error {
-	fresh, lasts, err := r.graph(url).Refresh(ctx, token)
+	fresh, lasts, err := r.graph(url, Instagram).Refresh(ctx, token)
 	if err != nil {
 		return err
 	}

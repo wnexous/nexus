@@ -22,7 +22,8 @@ import (
 // are wanted, each added and removed by itself. Of the kind evolution, an
 // Evolution Go server whose instances are WhatsApp numbers; of the kind
 // instagram, a Meta app whose accounts are Instagram accounts (its secret is
-// in api_key). The key is never shown.
+// in api_key), which log in one of two ways (instagram.Logins), chosen when it
+// is added. The key is never shown.
 
 var integrationKinds = []string{"evolution", "instagram"}
 
@@ -32,6 +33,7 @@ type integrationView struct {
 	Name        string    `json:"name"`
 	URL         string    `json:"url"`
 	AppID       string    `json:"app_id,omitempty"`       // of a Meta app
+	Login       string    `json:"login,omitempty"`        // of a Meta app: unified or instagram
 	VerifyToken string    `json:"verify_token,omitempty"` // to give Meta, with the callback
 	Callback    string    `json:"callback,omitempty"`     // where Meta's webhooks go
 	CreatedAt   time.Time `json:"created_at"`
@@ -41,7 +43,7 @@ type integrationView struct {
 func (s *Server) viewIntegration(i db.Integration) integrationView {
 	v := integrationView{Slug: i.Slug, Kind: i.Kind, Name: i.Name, URL: i.Url, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 	if i.Kind == "instagram" {
-		v.AppID, v.VerifyToken = i.AppID, i.VerifyToken
+		v.AppID, v.VerifyToken, v.Login = i.AppID, i.VerifyToken, i.Login
 		v.Callback = strings.TrimRight(string(s.publicURL), "/") + "/hooks/instagram/" + i.Slug
 	}
 	return v
@@ -63,6 +65,7 @@ type integrationInput struct {
 	URL    string `json:"url"`     // of a Meta app, Meta's Graph API if empty
 	APIKey string `json:"api_key"` // on a change, empty keeps the old one
 	AppID  string `json:"app_id"`  // of a Meta app
+	Login  string `json:"login"`   // of a new Meta app: unified if empty
 }
 
 // checkServer says whether the server answers to the key, as its kind wants.
@@ -74,7 +77,7 @@ func checkServer(ctx context.Context, in integrationInput) error {
 	}
 	if in.Kind == "instagram" {
 		if in.AppID == "" {
-			return fail(http.StatusBadRequest, "app_id is required: the Instagram app ID, on Meta's app dashboard")
+			return fail(http.StatusBadRequest, "app_id is required: the app ID, on Meta's app dashboard")
 		}
 		return nil
 	}
@@ -123,16 +126,20 @@ func (s *Server) createIntegration(w http.ResponseWriter, r *http.Request) (any,
 	if _, err := s.q.GetIntegration(r.Context(), in.Slug); err == nil {
 		return nil, fail(http.StatusConflict, "there is already an integration "+in.Slug)
 	}
-	verify := ""
+	verify, login := "", ""
 	if in.Kind == "instagram" {
-		in.URL = cmp.Or(in.URL, instagram.GraphURL)
+		login = cmp.Or(in.Login, instagram.Unified) // the only one new Meta apps have
+		if !slices.Contains(instagram.Logins, login) {
+			return nil, fail(http.StatusBadRequest, "login is "+strings.Join(instagram.Logins, " or "))
+		}
+		in.URL = cmp.Or(in.URL, instagram.URLOf(login))
 		verify = rand.Text() // what Meta's webhooks are set up with, and send back
 	}
 	if err := checkServer(r.Context(), in); err != nil {
 		return nil, err
 	}
 	created, err := s.q.CreateIntegration(r.Context(), db.CreateIntegrationParams{
-		Slug: in.Slug, Kind: in.Kind, Name: in.Name, Url: in.URL, ApiKey: in.APIKey, AppID: in.AppID, VerifyToken: verify,
+		Slug: in.Slug, Kind: in.Kind, Name: in.Name, Url: in.URL, ApiKey: in.APIKey, AppID: in.AppID, VerifyToken: verify, Login: login,
 	})
 	return s.viewIntegration(created), err
 }

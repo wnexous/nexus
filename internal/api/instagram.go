@@ -71,10 +71,20 @@ func (s *Server) metaApp(ctx context.Context, slug string) (db.Integration, erro
 	return i, nil
 }
 
-// graphFailed explains a failure of Meta's Graph API.
+// graph is the Graph API of a Meta app.
+func graph(app db.Integration) instagram.Graph {
+	return instagram.Graph{URL: app.Url, Login: app.Login}
+}
+
+// graphFailed explains a failure of Meta's Graph API, or why a token can't be
+// used as asked.
 func graphFailed(err error) error {
 	var e *instagram.GraphError
-	if errors.As(err, &e) {
+	var mistake instagram.Mistake
+	switch {
+	case errors.As(err, &mistake):
+		return fail(http.StatusBadRequest, mistake.Error())
+	case errors.As(err, &e):
 		return fail(http.StatusBadGateway, e.Error())
 	}
 	return fail(http.StatusBadGateway, err.Error())
@@ -84,7 +94,7 @@ func graphFailed(err error) error {
 // it went: an account that isn't subscribed is still kept, and says why.
 func (s *Server) subscribe(ctx context.Context, app db.Integration, a db.Instagram) (db.Instagram, error) {
 	problem := ""
-	if err := (instagram.Graph{URL: app.Url}).Subscribe(ctx, a.Token); err != nil {
+	if err := graph(app).Subscribe(ctx, a.Token, a.AccountID); err != nil {
 		problem = "Meta doesn't send its events: " + err.Error()
 	}
 	if err := s.q.InstagramSubscribed(ctx, db.InstagramSubscribedParams{Slug: a.Slug, Subscribed: problem == "", LastError: problem}); err != nil {
@@ -93,15 +103,16 @@ func (s *Server) subscribe(ctx context.Context, app db.Integration, a db.Instagr
 	return s.q.GetInstagram(ctx, a.Slug)
 }
 
-// createInstagram adds an account by its long-lived token: Nexus reads whose
-// it is, and has Meta send its messages and comments to the app.
+// createInstagram adds an account by its token: Nexus reads whose it is, and
+// has Meta send its messages and comments to the app.
 func (s *Server) createInstagram(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Slug        string    `json:"slug"`
 		Name        string    `json:"name"`
 		Integration string    `json:"integration"` // the Meta app; may be left out when there is one
 		Token       string    `json:"token"`
-		Kinds       *[]string `json:"kinds"` // null for all
+		Account     string    `json:"account"` // its id or username, when the token is of several
+		Kinds       *[]string `json:"kinds"`   // null for all
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -132,7 +143,7 @@ func (s *Server) createInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 	if err != nil {
 		return nil, err
 	}
-	who, err := (instagram.Graph{URL: app.Url}).Me(r.Context(), in.Token)
+	who, err := graph(app).Account(r.Context(), in.Token, in.Account)
 	if err != nil {
 		return nil, graphFailed(err)
 	}
@@ -148,7 +159,8 @@ func (s *Server) createInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 }
 
 // updateInstagram changes its name, kinds and whether it is on; a token
-// given replaces the one there is, and subscribes the account again.
+// given, of the same account, replaces the one there is, and subscribes the
+// account again.
 func (s *Server) updateInstagram(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Name    string   `json:"name"`
@@ -176,7 +188,7 @@ func (s *Server) updateInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 		if err != nil {
 			return nil, err
 		}
-		who, err := (instagram.Graph{URL: app.Url}).Me(r.Context(), token)
+		who, err := graph(app).Account(r.Context(), token, a.AccountID)
 		if err != nil {
 			return nil, graphFailed(err)
 		}

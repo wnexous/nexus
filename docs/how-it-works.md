@@ -100,8 +100,8 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - Numbers are instances that already exist there. Nexus listens on the server's WebSocket and turns what happens into events `whatsapp.<slug>.<kind>`.
   - An event `whatsapp.<slug>.enviar` sends a message or a file.
   - Audio is transcribed by a provider that transcribes, such as Groq.
-- **Instagram** works through a Meta app (the Instagram API with Instagram Login), also on the Integrations page.
-  - The app's accounts are professional accounts (business or creator). Each is added by its long-lived token, which Nexus refreshes every week.
+- **Instagram** works through a Meta app (the Instagram API), also on the Integrations page.
+  - The app's accounts are professional accounts (business or creator). New Meta apps use Unified Login: an account is added by a system user's token, which doesn't expire. Older apps may use Instagram Login, where each account gives its own token, and Nexus refreshes it every week.
   - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns direct messages and comments into events `instagram.<slug>.message` and `.comment`.
   - An event `instagram.<slug>.enviar` sends a direct message, a public reply under a comment, or a private reply to who wrote it. Meta's limits apply: a direct message only within 24 hours of the person's last one, and up to 1000 bytes.
 

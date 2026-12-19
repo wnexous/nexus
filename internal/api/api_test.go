@@ -2908,7 +2908,8 @@ func TestAgentEscalationWaits(t *testing.T) {
 
 // A Meta app is an integration of the kind instagram: Nexus makes its verify
 // token and says where its webhooks go. An account is added by its token,
-// which Nexus checks, keeps unseen, and subscribes to the app.
+// which Nexus checks, keeps unseen, and subscribes to the app: with Instagram
+// Login, the token's own; with Unified Login, one of a system user's.
 func TestInstagram(t *testing.T) {
 	var calls []string
 	var mu sync.Mutex
@@ -2922,7 +2923,13 @@ func TestInstagram(t *testing.T) {
 			w.Write([]byte(`{"error": {"message": "Invalid OAuth access token", "code": 190}}`))
 		case r.URL.Path == "/"+instagram.Version+"/me":
 			w.Write([]byte(`{"user_id": "17841400000000001", "username": "lumen.store"}`))
-		case r.URL.Path == "/"+instagram.Version+"/me/subscribed_apps":
+		case r.URL.Path == "/"+instagram.Version+"/me/assigned_instagram_accounts":
+			if r.Header.Get("Authorization") == "Bearer system-other" {
+				w.Write([]byte(`{"data": [{"id": "17841400000000009", "username": "someone.else"}]}`))
+				return
+			}
+			w.Write([]byte(`{"data": [{"id": "17841400000000001", "username": "lumen.store"}, {"id": "17841400000000002", "username": "lumen.outlet"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/subscribed_apps"):
 			w.Write([]byte(`{"success": true}`))
 		}
 	}))
@@ -2931,13 +2938,15 @@ func TestInstagram(t *testing.T) {
 	c.login()
 	c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "api_key": "secret"}, 400, nil) // no app id
 	var app struct {
-		Kind, URL, Callback string
-		AppID               string `json:"app_id"`
-		VerifyToken         string `json:"verify_token"`
+		Kind, URL, Callback, Login string
+		AppID                      string `json:"app_id"`
+		VerifyToken                string `json:"verify_token"`
 	}
-	answer := c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "url": graph.URL, "app_id": "1234", "api_key": "the-app-secret"}, 200, &app)
+	c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "app_id": "1234", "api_key": "s", "login": "facebook"}, 400, nil)
+	answer := c.do("POST", "/api/integrations", object{"slug": "meta", "kind": "instagram", "name": "Meta", "url": graph.URL, "app_id": "1234", "api_key": "the-app-secret",
+		"login": "instagram"}, 200, &app)
 	if app.Kind != "instagram" || app.AppID != "1234" || len(app.VerifyToken) < 20 || app.Callback != "https://nexus.example.com/hooks/instagram/meta" ||
-		strings.Contains(answer, "the-app-secret") {
+		app.Login != "instagram" || strings.Contains(answer, "the-app-secret") {
 		t.Errorf("the app: %s", answer)
 	}
 	c.do("PUT", "/api/integrations/meta", object{"name": "Meta app", "api_key": ""}, 200, nil) // keeps the secret, the url and the app id
@@ -2972,4 +2981,30 @@ func TestInstagram(t *testing.T) {
 	c.do("POST", "/api/events/"+e.ID+"/retry", object{"agent": "instagram:loja"}, 204, nil)
 	c.do("DELETE", "/api/instagrams/loja", nil, 204, nil)
 	c.do("DELETE", "/api/instagrams/loja", nil, 404, nil)
+
+	// A new Meta app is of Unified Login, on graph.facebook.com.
+	c.do("POST", "/api/integrations", object{"slug": "meta3", "kind": "instagram", "name": "Meta 3", "app_id": "9", "api_key": "s3"}, 200, &app)
+	if app.Login != "unified" || app.URL != "https://graph.facebook.com" {
+		t.Errorf("a new app: %+v", app)
+	}
+	c.do("DELETE", "/api/integrations/meta3", nil, 204, nil)
+	c.do("POST", "/api/integrations", object{"slug": "meta2", "kind": "instagram", "name": "Meta 2", "url": graph.URL, "app_id": "5678", "api_key": "s2"}, 200, &app)
+	// Its token is a system user's: of several accounts, it says which.
+	outlet := object{"slug": "outlet", "name": "Outlet", "integration": "meta2", "token": "system"}
+	if got := c.do("POST", "/api/instagrams", outlet, 400, nil); !strings.Contains(got, "@lumen.outlet (17841400000000002)") {
+		t.Errorf("of several accounts: %s", got)
+	}
+	outlet["account"] = "@lumen.outlet"
+	c.do("POST", "/api/instagrams", outlet, 200, &account)
+	if account.AccountID != "17841400000000002" || account.Username != "lumen.outlet" || !account.Subscribed {
+		t.Errorf("the account of a system user: %+v", account)
+	}
+	mu.Lock()
+	if calls[len(calls)-1] != "POST /"+instagram.Version+"/17841400000000002/subscribed_apps Bearer system" {
+		t.Errorf("its subscription: %v", calls[len(calls)-1])
+	}
+	mu.Unlock()
+	// A new token must be of the same account.
+	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"message"}, "enabled": true, "token": "system-2"}, 200, nil)
+	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"message"}, "enabled": true, "token": "system-other"}, 400, nil)
 }

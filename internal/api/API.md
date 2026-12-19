@@ -840,15 +840,22 @@ GET /api/integrations
 : The integrations: outside services Nexus is joined to, as many of each kind as wanted. Each has
   slug, kind, name, url, created_at and updated_at; its key is never shown. The kinds:
   - evolution: an Evolution Go server, whose instances are the WhatsApp numbers.
-  - instagram: a Meta app of the Instagram API with Instagram Login, whose accounts are the
-    Instagram accounts. It also has app_id, verify_token (which Nexus makes) and callback: the
-    address its webhooks go to, NEXUS_PUBLIC_URL + /hooks/instagram/<slug>. Set both on Meta's
-    app dashboard, with the fields messages and comments.
+  - instagram: a Meta app of the Instagram API, whose accounts are the Instagram accounts. It also
+    has app_id, login, verify_token (which Nexus makes) and callback: the address its webhooks go
+    to, NEXUS_PUBLIC_URL + /hooks/instagram/<slug>. Set both on Meta's app dashboard, with the
+    fields messages and comments. Its login is how its accounts log in, as the dashboard calls it:
+    - unified: the API setup with Unified Login, the only one new Meta apps have, on
+      graph.facebook.com. The token is a system user's (Facebook Login for Business), of the
+      accounts assigned to it, and doesn't expire.
+    - instagram: the API setup with Instagram Login, on graph.instagram.com. Each account's token
+      is its own, and lasts 60 days, so Nexus refreshes it.
 
 POST /api/integrations
-: {slug, kind, name, url, api_key, app_id}. For evolution, api_key is the server's global key, and
-  Nexus checks it first. For instagram, app_id and api_key are the Instagram app ID and secret, on
-  Meta's app dashboard; url is left out, for Meta's Graph API.
+: {slug, kind, name, url, api_key, app_id, login}. For evolution, api_key is the server's global
+  key, and Nexus checks it first. For instagram, login is unified if left out, and url is left
+  out, for its Graph API. app_id and api_key are the app's ID and secret, on Meta's app dashboard:
+  with unified, the Meta app's (App settings > Basic), which signs its webhooks; with instagram,
+  the Instagram app's (API setup with Instagram Login). The login doesn't change later.
 
 PUT /api/integrations/{slug}
 : {name, url, api_key, app_id}: an empty api_key keeps the old one, unless the url changed: then
@@ -899,7 +906,7 @@ POST /api/whatsapps/{slug}/call
 ## Instagram
 
 Instagram accounts are professional accounts (business or creator) that logged in to a Meta app,
-an integration of the kind instagram. What happens to an account becomes events
+an integration of the kind instagram, in the way its login says. What happens to an account becomes events
 instagram.<slug>.<kind>, of the kinds it chose:
 - message: a direct message to it, {from (the person's id), text, id, attachments [{type, url}],
   reply_to (the message it answers), story (the URL of the story it answers)};
@@ -927,8 +934,10 @@ is, or that can't go as it is, is pending at once. An agent's emit refuses what 
 nothing; and when an event an agent created ends pending, the agent gets an event
 instagram.<slug>.nao-enviada, directed to it, with the reason.
 
-A long-lived token lasts 60 days from its last refresh, and Nexus refreshes it every week. One that
-can't be refreshed says so in last_error: give the account a new token.
+A token of Instagram Login lasts 60 days from its last refresh, and Nexus refreshes it every week.
+One that can't be refreshed says so in last_error: give the account a new token. A system user's
+token, of Unified Login, doesn't expire; it stops working if the account leaves the app or the
+business, and then needs a new one.
 
 GET /api/instagrams
 : {accounts, kinds}. Each account has slug, name, integration, account_id (as Meta's webhooks name
@@ -937,14 +946,17 @@ GET /api/instagrams
   shown.
 
 POST /api/instagrams
-: {slug, name, integration, token, kinds}: token is the account's long-lived access token, which
-  Meta's app dashboard makes; kinds are all if left out, and integration may be left out when
-  there is one Meta app. Nexus reads whose the token is, and has Meta send the account's messages
-  and comments to the app; if that fails, the account is kept, with subscribed false and why.
+: {slug, name, integration, token, account, kinds}: kinds are all if left out, and integration may
+  be left out when there is one Meta app. The token is, with Unified Login, the system user's
+  access token, which the app's Facebook Login for Business configuration makes; with Instagram
+  Login, the account's long-lived token. Nexus reads whose the token is: a system user's may be of
+  several accounts, and then account says which, by its id or username. Then it has Meta send the
+  account's messages and comments to the app; if that fails, the account is kept, with subscribed
+  false and why.
 
 PUT /api/instagrams/{slug}
-: {name, kinds, enabled, token}: a token, if given, replaces the one there is, and the account is
-  subscribed again.
+: {name, kinds, enabled, token}: a token, if given, of the same account, replaces the one there is,
+  and the account is subscribed again.
 
 DELETE /api/instagrams/{slug}
 : Only takes it out of Nexus: Meta's app keeps it.

@@ -9,6 +9,7 @@ import { IconButton } from '@/components/icon-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, type Instagram, type Instagrams, type Integration } from '@/lib/api'
@@ -35,19 +36,43 @@ export const instagram: IntegrationKind = {
   icon: Camera,
   summary: 'Instagram professional accounts, through a Meta app: direct messages and comments become events, and agents answer with events.',
   key: 'App secret',
-  keyHint: "The Instagram app secret, on Meta's app dashboard (Instagram > API setup with Instagram login). Nexus never shows it.",
-  Fields: AppID,
+  keyHint:
+    "On Meta's app dashboard: with Unified Login, the Meta app's secret (App settings > Basic); with Instagram Login, the Instagram app's. It checks the webhooks, and Nexus never shows it.",
+  Fields: MetaApp,
   Info,
   Status,
   Page: InstagramSection,
 }
 
-// AppID is what else the form of a Meta app asks.
-function AppID({ integration }: { integration?: Integration }) {
+// The ways a Meta app's accounts log in, as its app dashboard calls them.
+const logins: Record<string, string> = {
+  unified: 'Unified Login',
+  instagram: 'Instagram Login',
+}
+
+// MetaApp is what else the form of a Meta app asks: how its accounts log in,
+// which doesn't change later, and its ID.
+function MetaApp({ integration }: { integration?: Integration }) {
   return (
-    <Field label={t('App ID')} hint={t("The Instagram app ID, on Meta's app dashboard, beside the secret.")}>
-      <Input name="app_id" defaultValue={integration?.app_id} inputMode="numeric" autoComplete="off" required={!integration} />
-    </Field>
+    <>
+      {!integration && (
+        <Field
+          label={t('Login')}
+          hint={t("As the API setup is called on Meta's app dashboard. New Meta apps only have Unified Login. It doesn't change later.")}
+        >
+          <NativeSelect name="login" className="w-full" defaultValue="unified">
+            {Object.entries(logins).map(([login, name]) => (
+              <NativeSelectOption key={login} value={login}>
+                {t(name)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+      )}
+      <Field label={t('App ID')} hint={t("On Meta's app dashboard, beside the secret: the Meta app's, or with Instagram Login, the Instagram app's.")}>
+        <Input name="app_id" defaultValue={integration?.app_id} inputMode="numeric" autoComplete="off" required={!integration} />
+      </Field>
+    </>
   )
 }
 
@@ -74,7 +99,7 @@ function Info() {
     <>
       <p>
         <T
-          text="The integration is a Meta app (Instagram API with Instagram Login), and each account is a professional account (business or creator) that logged in to it. Nexus turns its direct messages and comments into {kindType} events, of the kinds ticked on each account. To answer, create a {send} event with the text: it answers what it follows from, a direct message back to who wrote, or a public reply under the comment. Or say whom: {to} for a direct message, {comment} for a public reply, with {private} for a direct message to who wrote the comment. If it fails, it tries again after 1 and 2 minutes, and then the event is left pending; what Meta refuses as it is is left pending at once, and the agent that asked is told with a {notSent} event. Details in {docs}."
+          text="The integration is a Meta app, and each account is a professional account (business or creator) that logged in to it: with Unified Login, by a token of a system user it is assigned to, which doesn't expire; with Instagram Login, by its own token. Nexus turns its direct messages and comments into {kindType} events, of the kinds ticked on each account. To answer, create a {send} event with the text: it answers what it follows from, a direct message back to who wrote, or a public reply under the comment. Or say whom: {to} for a direct message, {comment} for a public reply, with {private} for a direct message to who wrote the comment. If it fails, it tries again after 1 and 2 minutes, and then the event is left pending; what Meta refuses as it is is left pending at once, and the agent that asked is told with a {notSent} event. Details in {docs}."
           nodes={{
             kindType: <span className="font-mono">{t('instagram.<slug>.<kind>')}</span>,
             send: <span className="font-mono">instagram.&lt;slug&gt;.enviar</span>,
@@ -92,7 +117,7 @@ function Info() {
       </p>
       <p>
         {t(
-          "Limits, Meta's: a direct message has up to 1000 bytes, and goes only within 24 hours of the person's last message; a private reply to a comment is one, within 7 days of it. Comments only arrive for a public account, and once the app has Advanced Access to comments. Meta sends again what Nexus didn't get, for 36 hours; what it sends twice becomes one event. The account's token lasts 60 days, and Nexus refreshes it every week: if that fails, the account says so, and needs a new token.",
+          "Limits, Meta's: a direct message has up to 1000 bytes, and goes only within 24 hours of the person's last message; a private reply to a comment is one, within 7 days of it. Comments only arrive for a public account, and once the app has Advanced Access to comments. Meta sends again what Nexus didn't get, for 36 hours; what it sends twice becomes one event. A token of Instagram Login lasts 60 days, and Nexus refreshes it every week: if that fails, the account says so, and needs a new token.",
         )}
       </p>
     </>
@@ -154,13 +179,21 @@ function InstagramSection({ integration }: { integration: Integration }) {
     <section className="space-y-5">
       <div className="glass grid gap-3 p-4">
         <p className="text-sm">
-          {t("On Meta's app dashboard, in the webhooks of Instagram, set these two, and subscribe to the fields messages and comments.")}
+          {integration.login === 'unified'
+            ? t(
+                "On Meta's app dashboard, in Use cases > Manage messaging & content on Instagram > API setup with Unified login > Configure webhooks, set these two, and subscribe to the fields messages and comments.",
+              )
+            : t(
+                "On Meta's app dashboard, in Use cases > Manage messaging & content on Instagram > API setup with Instagram login > Configure webhooks, set these two, and subscribe to the fields messages and comments.",
+              )}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Copyable label={t('Callback URL')} value={integration.callback ?? ''} />
           <Copyable label={t('Verify token')} value={integration.verify_token ?? ''} />
         </div>
-        <p className="text-xs text-muted-foreground">{t('App ID: {id}', { id: integration.app_id ?? '-' })}</p>
+        <p className="text-xs text-muted-foreground">
+          {t('App ID: {id}', { id: integration.app_id ?? '-' })} · {t(logins[integration.login ?? ''] ?? integration.login ?? '')}
+        </p>
       </div>
 
       <div className="flex items-center justify-between gap-3">
@@ -194,9 +227,11 @@ function InstagramSection({ integration }: { integration: Integration }) {
                   {a.subscribed ? <Badge variant="secondary">{t('receiving')}</Badge> : <Badge variant="destructive">{t('not receiving')}</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {a.token_expires_at
-                    ? t('token until {date}', { date: formatTime(a.token_expires_at) })
-                    : t('token from {date}', { date: formatTime(a.token_at) })}
+                  {integration.login === 'unified'
+                    ? t("token doesn't expire")
+                    : a.token_expires_at
+                      ? t('token until {date}', { date: formatTime(a.token_expires_at) })
+                      : t('token from {date}', { date: formatTime(a.token_at) })}
                 </p>
                 {a.last_error && <p className="line-clamp-2 text-xs break-words text-destructive">{a.last_error}</p>}
               </TableCell>
@@ -240,7 +275,7 @@ function InstagramSection({ integration }: { integration: Integration }) {
       {mine?.length === 0 && <p className="text-sm text-muted-foreground">{t('No Instagram account yet.')}</p>}
       {editing && accounts.data && (
         <InstagramForm
-          integration={integration.slug}
+          integration={integration}
           account={editing === 'new' ? undefined : editing}
           kinds={accounts.data.kinds}
           onSaved={() => {
@@ -254,14 +289,15 @@ function InstagramSection({ integration }: { integration: Integration }) {
   )
 }
 
-function InstagramForm(props: { integration: string; account?: Instagram; kinds: string[]; onSaved: () => void; onClose: () => void }) {
+function InstagramForm(props: { integration: Integration; account?: Instagram; kinds: string[]; onSaved: () => void; onClose: () => void }) {
   const [kinds, setKinds] = useState(props.account?.kinds ?? props.kinds)
+  const unified = props.integration.login === 'unified'
   const save = useMutation({
-    mutationFn: async ({ slug, name, token }: Record<string, string>) => {
+    mutationFn: async ({ slug, name, token, account }: Record<string, string>) => {
       if (props.account) {
         return api('PUT', '/instagrams/' + props.account.slug, { name, kinds, enabled: props.account.enabled, token })
       }
-      return api('POST', '/instagrams', { slug, name, integration: props.integration, token, kinds })
+      return api('POST', '/instagrams', { slug, name, integration: props.integration.slug, token, account, kinds })
     },
     onSuccess: () => {
       toast.success(t('Instagram account saved'))
@@ -281,12 +317,25 @@ function InstagramForm(props: { integration: string; account?: Instagram; kinds:
         label={t('Access token')}
         hint={
           props.account
-            ? t('Empty keeps the current one. Nexus refreshes it every week, and never shows it.')
-            : t("The account's long-lived token, which Meta's app dashboard makes when the account is added there. Nexus checks whose it is, has Meta send its events, and never shows it.")
+            ? unified
+              ? t('Empty keeps the current one. A new one must be of the same account. Nexus never shows it.')
+              : t('Empty keeps the current one. Nexus refreshes it every week, and never shows it.')
+            : unified
+              ? t(
+                  "The system user's token, which the app's Facebook Login for Business configuration makes (API setup with Unified login > Generate token), with the account assigned. It doesn't expire. Nexus checks whose it is, has Meta send the account's events, and never shows it.",
+                )
+              : t(
+                  "The account's long-lived token, which Meta's app dashboard makes when the account is added there. Nexus checks whose it is, has Meta send its events, and never shows it.",
+                )
         }
       >
         <Input name="token" type="password" autoComplete="off" required={!props.account} />
       </Field>
+      {unified && !props.account && (
+        <Field label={t('Instagram account')} hint={t('Its username, when the token is of several accounts. Empty takes the only one.')}>
+          <Input name="account" placeholder="@username" autoComplete="off" />
+        </Field>
+      )}
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">{t('Become events')}</p>
         <div className="flex flex-wrap gap-1">

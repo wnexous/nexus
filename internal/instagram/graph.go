@@ -1,14 +1,15 @@
 // Package instagram links Instagram professional accounts to Nexus, through
-// Meta's Instagram API with Instagram Login: what happens to an account
-// (a direct message, a comment) becomes an event instagram.<slug>.<kind>,
-// and an event instagram.<slug>.enviar is sent by the account (a direct
-// message, a private reply to a comment, or a public reply under it).
+// Meta's Instagram API: what happens to an account (a direct message, a
+// comment) becomes an event instagram.<slug>.<kind>, and an event
+// instagram.<slug>.enviar is sent by the account (a direct message, a
+// private reply to a comment, or a public reply under it).
 //
 // It is WhatsApp's sibling (package whatsapp): an integration of the kind
-// instagram is a Meta app, and its accounts are those that logged in to it.
-// Meta's webhooks come to /hooks/instagram/<integration>, signed with the
-// app's secret (Webhook); the Runner sends and keeps the tokens fresh.
-// Meta's documentation was read on 2026-12-19:
+// instagram is a Meta app, and its accounts are those that logged in to it,
+// in one of two ways (Logins). Meta's webhooks come to
+// /hooks/instagram/<integration>, signed with the app's secret (Webhook);
+// the Runner sends, and keeps the tokens that expire fresh. Meta's
+// documentation was read on 2026-12-19:
 // developers.facebook.com/documentation/instagram-platform.
 package instagram
 
@@ -25,16 +26,42 @@ import (
 	"time"
 )
 
-// GraphURL is Meta's Graph API for Instagram Login, what an integration has
-// as its URL unless a test gives another; Version is the version of it used.
+// The ways a Meta app's accounts log in, as its app dashboard calls them:
+//   - Instagram: the API setup with Instagram Login. Each account gives its
+//     own token, on graph.instagram.com, which lasts 60 days unless refreshed.
+//   - Unified: the API setup with Unified Login, the only one new Meta apps
+//     have. The token is a system user's (Facebook Login for Business), on
+//     graph.facebook.com: it is of the accounts assigned to the system user,
+//     and doesn't expire.
+//
+// Both send, reply and get webhooks alike, by the account's id.
 const (
-	GraphURL = "https://graph.instagram.com"
-	Version  = "v27.0"
+	Instagram = "instagram"
+	Unified   = "unified"
 )
+
+var Logins = []string{Unified, Instagram}
+
+// The Graph API of each login, what an integration has as its URL unless a
+// test gives another; Version is the version of it used.
+const (
+	GraphURL    = "https://graph.instagram.com"
+	FacebookURL = "https://graph.facebook.com"
+	Version     = "v27.0"
+)
+
+// URLOf is the Graph API of a login.
+func URLOf(login string) string {
+	if login == Unified {
+		return FacebookURL
+	}
+	return GraphURL
+}
 
 // Graph calls the Graph API with an account's token.
 type Graph struct {
-	URL    string // GraphURL, or a fake's
+	URL    string // URLOf(Login), or a fake's
+	Login  string // Instagram or Unified
 	Client *http.Client
 }
 
@@ -73,7 +100,7 @@ func (e *GraphError) Final() bool {
 func (g Graph) do(ctx context.Context, method, path, token string, query url.Values, body any, out any) error {
 	base := strings.TrimRight(g.URL, "/")
 	if base == "" {
-		base = GraphURL
+		base = URLOf(g.Login)
 	}
 	u := base + path
 	if len(query) > 0 {
@@ -137,7 +164,70 @@ type Account struct {
 	Username string
 }
 
-// Me is the account a token is of.
+// Account is the account a token is of: with Instagram Login, the one that
+// logged in; with Unified Login, the one of the system user's accounts that
+// want names (its id or username), or its only one.
+func (g Graph) Account(ctx context.Context, token, want string) (Account, error) {
+	var accounts []Account
+	if g.Login == Unified {
+		var err error
+		if accounts, err = g.Assigned(ctx, token); err != nil {
+			return Account{}, err
+		}
+	} else {
+		me, err := g.Me(ctx, token)
+		if err != nil {
+			return Account{}, err
+		}
+		accounts = []Account{me}
+	}
+	return pick(accounts, want)
+}
+
+// pick is the account want names, by its id or its username, or the only one.
+func pick(accounts []Account, want string) (Account, error) {
+	want = strings.TrimPrefix(strings.TrimSpace(want), "@")
+	var names []string
+	for _, a := range accounts {
+		if want != "" && (a.ID == want || strings.EqualFold(a.Username, want)) {
+			return a, nil
+		}
+		names = append(names, "@"+a.Username+" ("+a.ID+")")
+	}
+	switch {
+	case len(accounts) == 0:
+		return Account{}, Mistake("the token is of no Instagram account: on Meta's app dashboard, give the system user the account, and make the token again")
+	case want != "":
+		return Account{}, Mistake(fmt.Sprintf("the token isn't of the account %s, but of %s", want, strings.Join(names, ", ")))
+	case len(accounts) > 1:
+		return Account{}, Mistake("the token is of several accounts, " + strings.Join(names, ", ") + ": say which")
+	}
+	return accounts[0], nil
+}
+
+// Assigned are the accounts a system user's token is of, with Unified Login:
+// those assigned to it. /me there is the system user.
+func (g Graph) Assigned(ctx context.Context, token string) ([]Account, error) {
+	var r struct {
+		Data []struct {
+			ID       string `json:"id"`
+			Username string `json:"username"`
+		} `json:"data"`
+	}
+	q := url.Values{"fields": {"id,username"}, "limit": {"100"}}
+	if err := g.do(ctx, http.MethodGet, "/"+Version+"/me/assigned_instagram_accounts", token, q, nil, &r); err != nil {
+		return nil, err
+	}
+	var out []Account
+	for _, a := range r.Data {
+		if a.ID != "" {
+			out = append(out, Account{ID: a.ID, Username: a.Username})
+		}
+	}
+	return out, nil
+}
+
+// Me is the account a token of Instagram Login is of.
 func (g Graph) Me(ctx context.Context, token string) (Account, error) {
 	var me struct {
 		ID       string `json:"id"`
@@ -164,13 +254,18 @@ func (g Graph) Me(ctx context.Context, token string) (Account, error) {
 var Fields = []string{"messages", "comments"}
 
 // Subscribe makes Meta send the account's messages and comments to the app's
-// webhook.
-func (g Graph) Subscribe(ctx context.Context, token string) error {
+// webhook: with Instagram Login, the token's account is /me; with Unified
+// Login, /me is the system user, and the account is named.
+func (g Graph) Subscribe(ctx context.Context, token, account string) error {
 	var r struct {
 		Success bool `json:"success"`
 	}
+	who := "me"
+	if g.Login == Unified {
+		who = url.PathEscape(account)
+	}
 	q := url.Values{"subscribed_fields": {strings.Join(Fields, ",")}}
-	if err := g.do(ctx, http.MethodPost, "/"+Version+"/me/subscribed_apps", token, q, nil, &r); err != nil {
+	if err := g.do(ctx, http.MethodPost, "/"+Version+"/"+who+"/subscribed_apps", token, q, nil, &r); err != nil {
 		return err
 	}
 	if !r.Success {
@@ -205,9 +300,9 @@ func (g Graph) Reply(ctx context.Context, token, comment, text string) (string, 
 	return r.ID, err
 }
 
-// Refresh makes a long-lived token last 60 days more, from now: it answers
-// the new token and how long it lasts. Meta refreshes a token at least a
-// day old and not yet expired.
+// Refresh makes a long-lived token of Instagram Login last 60 days more, from
+// now: it answers the new token and how long it lasts. Meta refreshes a token
+// at least a day old and not yet expired. A system user's doesn't expire.
 func (g Graph) Refresh(ctx context.Context, token string) (string, time.Duration, error) {
 	var r struct {
 		AccessToken string `json:"access_token"`
