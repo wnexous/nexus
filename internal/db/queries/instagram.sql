@@ -25,8 +25,9 @@ UPDATE instagrams SET token = @token, token_at = now(), token_expires_at = @toke
 WHERE slug = @slug;
 
 -- name: InstagramSubscribed :exec
--- Whether Meta sends the account's events to the app, and why not.
-UPDATE instagrams SET subscribed = @subscribed, last_error = @last_error WHERE slug = @slug;
+-- Whether Meta sends the account's events to the app, the kinds it wouldn't,
+-- and why.
+UPDATE instagrams SET subscribed = @subscribed, refused = @refused::text[], last_error = @last_error WHERE slug = @slug;
 
 -- name: InstagramProblem :exec
 UPDATE instagrams SET last_error = @last_error WHERE slug = @slug;

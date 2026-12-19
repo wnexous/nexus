@@ -13,7 +13,7 @@ import (
 const createInstagram = `-- name: CreateInstagram :one
 INSERT INTO instagrams (slug, integration, name, account_id, username, token, token_expires_at, kinds)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at
+RETURNING slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at, refused
 `
 
 type CreateInstagramParams struct {
@@ -55,6 +55,7 @@ func (q *Queries) CreateInstagram(ctx context.Context, arg CreateInstagramParams
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Refused,
 	)
 	return i, err
 }
@@ -128,7 +129,7 @@ func (q *Queries) DueInstagramSends(ctx context.Context) ([]DueInstagramSendsRow
 }
 
 const getInstagram = `-- name: GetInstagram :one
-SELECT slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at FROM instagrams WHERE slug = $1
+SELECT slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at, refused FROM instagrams WHERE slug = $1
 `
 
 func (q *Queries) GetInstagram(ctx context.Context, slug string) (Instagram, error) {
@@ -150,12 +151,13 @@ func (q *Queries) GetInstagram(ctx context.Context, slug string) (Instagram, err
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Refused,
 	)
 	return i, err
 }
 
 const instagramByAccount = `-- name: InstagramByAccount :one
-SELECT slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at FROM instagrams WHERE integration = $1 AND account_id = $2
+SELECT slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at, refused FROM instagrams WHERE integration = $1 AND account_id = $2
 `
 
 type InstagramByAccountParams struct {
@@ -183,6 +185,7 @@ func (q *Queries) InstagramByAccount(ctx context.Context, arg InstagramByAccount
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Refused,
 	)
 	return i, err
 }
@@ -256,23 +259,30 @@ func (q *Queries) InstagramSent(ctx context.Context, arg InstagramSentParams) er
 }
 
 const instagramSubscribed = `-- name: InstagramSubscribed :exec
-UPDATE instagrams SET subscribed = $1, last_error = $2 WHERE slug = $3
+UPDATE instagrams SET subscribed = $1, refused = $2::text[], last_error = $3 WHERE slug = $4
 `
 
 type InstagramSubscribedParams struct {
-	Subscribed bool   `json:"subscribed"`
-	LastError  string `json:"last_error"`
-	Slug       string `json:"slug"`
+	Subscribed bool     `json:"subscribed"`
+	Refused    []string `json:"refused"`
+	LastError  string   `json:"last_error"`
+	Slug       string   `json:"slug"`
 }
 
-// Whether Meta sends the account's events to the app, and why not.
+// Whether Meta sends the account's events to the app, the kinds it wouldn't,
+// and why.
 func (q *Queries) InstagramSubscribed(ctx context.Context, arg InstagramSubscribedParams) error {
-	_, err := q.db.Exec(ctx, instagramSubscribed, arg.Subscribed, arg.LastError, arg.Slug)
+	_, err := q.db.Exec(ctx, instagramSubscribed,
+		arg.Subscribed,
+		arg.Refused,
+		arg.LastError,
+		arg.Slug,
+	)
 	return err
 }
 
 const instagramsToRefresh = `-- name: InstagramsToRefresh :many
-SELECT i.slug, i.integration, i.name, i.account_id, i.username, i.token, i.token_at, i.token_expires_at, i.kinds, i.enabled, i.subscribed, i.last_event_at, i.last_error, i.created_at, i.updated_at, g.url FROM instagrams i JOIN integrations g ON g.slug = i.integration
+SELECT i.slug, i.integration, i.name, i.account_id, i.username, i.token, i.token_at, i.token_expires_at, i.kinds, i.enabled, i.subscribed, i.last_event_at, i.last_error, i.created_at, i.updated_at, i.refused, g.url FROM instagrams i JOIN integrations g ON g.slug = i.integration
 WHERE i.enabled AND g.login = 'instagram' AND i.token_at < now() - interval '7 days'
 ORDER BY i.token_at
 `
@@ -293,6 +303,7 @@ type InstagramsToRefreshRow struct {
 	LastError      string     `json:"last_error"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	Refused        []string   `json:"refused"`
 	Url            string     `json:"url"`
 }
 
@@ -324,6 +335,7 @@ func (q *Queries) InstagramsToRefresh(ctx context.Context) ([]InstagramsToRefres
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Refused,
 			&i.Url,
 		); err != nil {
 			return nil, err
@@ -337,7 +349,7 @@ func (q *Queries) InstagramsToRefresh(ctx context.Context) ([]InstagramsToRefres
 }
 
 const listInstagrams = `-- name: ListInstagrams :many
-SELECT slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at FROM instagrams ORDER BY slug
+SELECT slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at, refused FROM instagrams ORDER BY slug
 `
 
 func (q *Queries) ListInstagrams(ctx context.Context) ([]Instagram, error) {
@@ -365,6 +377,7 @@ func (q *Queries) ListInstagrams(ctx context.Context) ([]Instagram, error) {
 			&i.LastError,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Refused,
 		); err != nil {
 			return nil, err
 		}
@@ -423,7 +436,7 @@ func (q *Queries) SetInstagramToken(ctx context.Context, arg SetInstagramTokenPa
 const updateInstagram = `-- name: UpdateInstagram :one
 UPDATE instagrams SET name = $1, kinds = $2, enabled = $3, updated_at = now()
 WHERE slug = $4
-RETURNING slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at
+RETURNING slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at, refused
 `
 
 type UpdateInstagramParams struct {
@@ -457,6 +470,7 @@ func (q *Queries) UpdateInstagram(ctx context.Context, arg UpdateInstagramParams
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Refused,
 	)
 	return i, err
 }

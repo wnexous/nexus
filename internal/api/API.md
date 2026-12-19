@@ -910,21 +910,25 @@ POST /api/whatsapps/{slug}/call
 Instagram accounts are professional accounts (business or creator) that logged in to a Meta app,
 an integration of the kind instagram, in the way its login says. What Meta's webhooks send of an
 account becomes events instagram.<slug>.<kind>, of the kinds it chose. The kinds are the webhook
-fields, as Meta names them:
+fields, as Meta names them (GET /api/instagrams lists them):
 - messages: a direct message to it, {from (the person's id), text, id, attachments [{type, url}],
   reply_to (the message it answers), story (the URL of the story it answers)};
 - comments and live_comments: a comment on one of its posts or live videos, {comment_id, from,
   username, text, media_id, media_type, parent_id (the comment it answers)};
-- message_edit, message_reactions, messaging_handover, messaging_postbacks, messaging_referral,
-  messaging_seen and standby (what comes while another app has the conversation): {from (the
-  person's id), <the key Meta sends it under>: <what Meta sent>}, as {"from": "...", "reaction":
-  {"mid": "...", "action": "react", "emoji": "..."}};
-- mentions and story_insights: the value Meta sent, as it is, as {"comment_id", "media_id"} for a
-  mention in a comment.
+- message_edit, message_reactions, messaging_handover, messaging_optins, messaging_postbacks,
+  messaging_referral, messaging_seen and standby (what comes while another app has the
+  conversation): {from (the person's id), <the key Meta sends it under>: <what Meta sent>}, as
+  {"from": "...", "reaction": {"mid": "...", "action": "react", "emoji": "..."}};
+- the rest, as mentions and story_insights: the value Meta sent, as it is, as {"comment_id",
+  "media_id"} for a mention in a comment.
 
-A field needs the app to subscribe to it on Meta's app dashboard, and the token a permission for it
-(story_insights needs instagram_manage_insights): Meta refuses a subscription with one it doesn't
-allow.
+Six kinds are in none of Meta's documentation nor on its app dashboard, but an account's
+subscription takes them: comment_poll_response, follow, messaging_optins,
+onboarding_welcome_message_series, share_to_story and story_poll_response. Meta may never send them.
+An account gets the fields the app subscribed to on Meta's app dashboard; messaging_handover is
+only there, and the account isn't subscribed to it. A field the token has no permission for
+(story_insights needs instagram_manage_insights) is refused: it is in the account's refused, and
+last_error says why, while the other kinds still come.
 
 Their source is instagram:<slug>. Meta's webhooks come to /hooks/instagram/<integration>:
 - Meta checks the address there with the verify token.
@@ -954,7 +958,8 @@ business, and then needs a new one.
 
 GET /api/instagrams
 : {accounts, kinds, default_kinds}. Each account has slug, name, integration, account_id (as Meta's webhooks name
-  it), username, kinds, enabled, subscribed (Meta sends its events to the app), token_at (when its
+  it), username, kinds, enabled, subscribed (Meta sends its events to the app), refused (the kinds
+  Meta wouldn't subscribe it to), token_at (when its
   token was given or refreshed), token_expires_at, last_event_at and last_error. Its token is never
   shown.
 

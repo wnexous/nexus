@@ -64,6 +64,9 @@ func newGraph(t *testing.T) *fakeGraph {
 			default:
 				w.Write([]byte(`{"data": []}`))
 			}
+		case strings.HasSuffix(r.URL.Path, "/subscribed_apps") && strings.Contains(r.URL.Query().Get("subscribed_fields"), "story_insights"):
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error": {"message": "(#200) Requires instagram_manage_insights permission", "code": 200}}`))
 		case strings.HasSuffix(r.URL.Path, "/subscribed_apps"):
 			w.Write([]byte(`{"success": true}`))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
@@ -255,13 +258,17 @@ func TestReceive(t *testing.T) {
 		{"sender": {"id": "IGSID-ana"}, "recipient": {"id": "17841400000000001"}, "timestamp": 13,
 		 "message_edit": {"mid": "mid.1", "text": "Do you ship to Lisbon?", "num_edit": 1}},
 		{"sender": {"id": "IGSID-caio"}, "recipient": {"id": "17841400000000001"}, "timestamp": 14,
-		 "pass_thread_control": {"previous_owner_app_id": "1", "new_owner_app_id": "1234", "metadata": "to the bot"}}],
+		 "pass_thread_control": {"previous_owner_app_id": "1", "new_owner_app_id": "1234", "metadata": "to the bot"}},
+		{"sender": {"id": "IGSID-ema"}, "recipient": {"id": "17841400000000001"}, "timestamp": 16,
+		 "optin": {"type": "notification_messages", "payload": "launch", "notification_messages_token": "nt-1"}},
+		{"sender": {"id": "IGSID-ema"}, "recipient": {"id": "17841400000000001"}, "timestamp": 17, "made_up_key": {"x": 1}}],
 		"standby": [{"sender": {"id": "IGSID-dani"}, "recipient": {"id": "17841400000000001"}, "timestamp": 15,
 		 "message": {"mid": "mid.4", "text": "anyone there?"}}],
 		"changes": [
 		 {"field": "live_comments", "value": {"id": "lc1", "text": "hi from the live", "from": {"id": "IGSID-ema", "username": "ema"}, "media": {"id": "live1"}}},
 		 {"field": "mentions", "value": {"comment_id": "c7", "media_id": "m9"}},
 		 {"field": "story_insights", "value": {"media_id": "s1", "impressions": 44, "reach": 40, "taps_forward": 3, "taps_back": -1, "exits": 2, "replies": 0}},
+		 {"field": "follow", "value": {"from": {"id": "IGSID-fabi", "username": "fabi"}}},
 		 {"field": "made_up", "value": {"id": "x"}}]}]}`)
 	for range 2 {
 		if code := post(t, url, others, sign(others)); code != 200 {
@@ -276,10 +283,12 @@ func TestReceive(t *testing.T) {
 		{"messaging_referral", `{"from": "IGSID-bia", "referral": {"ref": "ad-7", "source": "IGME", "type": "OPEN_THREAD"}}`},
 		{"message_edit", `{"from": "IGSID-ana", "message_edit": {"mid": "mid.1", "text": "Do you ship to Lisbon?", "num_edit": 1}}`},
 		{"messaging_handover", `{"from": "IGSID-caio", "pass_thread_control": {"previous_owner_app_id": "1", "new_owner_app_id": "1234", "metadata": "to the bot"}}`},
+		{"messaging_optins", `{"from": "IGSID-ema", "optin": {"type": "notification_messages", "payload": "launch", "notification_messages_token": "nt-1"}}`},
 		{"standby", `{"from": "IGSID-dani", "message": {"mid": "mid.4", "text": "anyone there?"}}`},
 		{"live_comments", `{"comment_id": "lc1", "from": "IGSID-ema", "username": "ema", "text": "hi from the live", "media_id": "live1"}`},
 		{"mentions", `{"comment_id": "c7", "media_id": "m9"}`},
 		{"story_insights", `{"media_id": "s1", "impressions": 44, "reach": 40, "taps_forward": 3, "taps_back": -1, "exits": 2, "replies": 0}`},
+		{"follow", `{"from": {"id": "IGSID-fabi", "username": "fabi"}}`},
 	}
 	if len(got) != len(wanted) {
 		t.Fatalf("the other fields made %d events: %+v", len(got), got)
@@ -299,7 +308,7 @@ func TestReceive(t *testing.T) {
 	post(t, url, again, sign(again))
 	again = []byte(strings.ReplaceAll(string(others), `"timestamp": 1`, `"timestamp": 2`))
 	post(t, url, again, sign(again))
-	if got := events(t, pool, "instagram.%"); len(got) != 14 {
+	if got := events(t, pool, "instagram.%"); len(got) != 16 {
 		t.Errorf("with only messages: %d events", len(got))
 	}
 }
@@ -450,14 +459,42 @@ func TestAccount(t *testing.T) {
 		t.Errorf("of Instagram Login: %+v, %v", a, err)
 	}
 	g.taken()
-	unified.Subscribe(ctx, "system-one", "17841400000000001", Kinds)
+	unified.Subscribe(ctx, "system-one", "17841400000000001", []string{"comments", "messages"})
 	Graph{URL: g.URL, Login: Instagram}.Subscribe(ctx, "tok-1", "17841400000000001", []string{"comments", "messages"})
 	want := []string{
-		"POST /" + Version + "/17841400000000001/subscribed_apps?subscribed_fields=" + strings.Join(Kinds, ",") + " system-one ",
+		"POST /" + Version + "/17841400000000001/subscribed_apps?subscribed_fields=comments,messages system-one ",
 		"POST /" + Version + "/me/subscribed_apps?subscribed_fields=comments,messages tok-1 ",
 	}
 	if calls := g.taken(); !slices.Equal(calls, want) {
 		t.Errorf("the subscriptions: %q", calls)
+	}
+}
+
+// A field Meta refuses (no permission for it) doesn't take the others with
+// it: they are asked for one by one, and then the rest together. A field
+// only the app's dashboard takes isn't asked for.
+func TestSubscribeEach(t *testing.T) {
+	g := newGraph(t)
+	unified := Graph{URL: g.URL, Login: Unified}
+	if got := Subscribable(Kinds); slices.Contains(got, "messaging_handover") || len(got) != len(Kinds)-1 || !slices.Contains(Kinds, "messaging_handover") {
+		t.Errorf("subscribable: %v", got)
+	}
+	refused, err := unified.SubscribeEach(ctx, "system-one", "17841400000000001", []string{"comments", "messages", "story_insights"})
+	if err != nil || len(refused) != 1 || !strings.Contains(refused["story_insights"], "instagram_manage_insights") {
+		t.Errorf("refused %v, %v", refused, err)
+	}
+	path := "POST /" + Version + "/17841400000000001/subscribed_apps?subscribed_fields="
+	want := []string{path + "comments,messages,story_insights system-one ", path + "comments system-one ", path + "messages system-one ",
+		path + "story_insights system-one ", path + "comments,messages system-one "}
+	if calls := g.taken(); !slices.Equal(calls, want) {
+		t.Errorf("the calls: %q", calls)
+	}
+	// All taken: one call. All refused: the error.
+	if refused, err := unified.SubscribeEach(ctx, "system-one", "17841400000000001", []string{"comments"}); err != nil || refused != nil || len(g.taken()) != 1 {
+		t.Errorf("one field: %v, %v", refused, err)
+	}
+	if _, err := unified.SubscribeEach(ctx, "system-one", "17841400000000001", []string{"story_insights"}); err == nil || len(g.taken()) != 1 {
+		t.Errorf("a refused field: %v", err)
 	}
 }
 

@@ -19,18 +19,24 @@ import type { IntegrationKind } from './index'
 
 // What each kind of event, a field of Meta's webhooks, is.
 const kindNames: Record<string, string> = {
+  comment_poll_response: "an answer to a poll in a comment (not in Meta's docs)",
   comments: "comments on the account's posts",
+  follow: "someone followed the account (not in Meta's docs)",
   live_comments: "comments on the account's live videos, while they are live",
   mentions: 'the account @mentioned in a comment or caption',
   message_edit: 'a direct message edited',
   message_reactions: 'reactions to direct messages',
   messages: 'direct messages to the account',
-  messaging_handover: 'a conversation passed between apps',
+  messaging_handover: "a conversation passed between apps (only the app's dashboard subscribes to it)",
+  messaging_optins: "someone agreed to get the account's notification messages (not in Meta's docs)",
   messaging_postbacks: 'a button or ice breaker tapped',
   messaging_referral: 'someone came to a conversation by a link or an ad',
   messaging_seen: 'the account\'s direct messages seen',
+  onboarding_welcome_message_series: "a welcome message series (not in Meta's docs)",
+  share_to_story: "a post of the account shared to a story (not in Meta's docs)",
   standby: 'direct messages while another app has the conversation',
   story_insights: "a story's numbers, when it expires (needs instagram_manage_insights)",
+  story_poll_response: "an answer to a poll in a story (not in Meta's docs)",
 }
 
 function formatTime(time: string | null) {
@@ -273,15 +279,20 @@ function InstagramSection({ integration }: { integration: Integration }) {
               </TableCell>
               <TableCell className="whitespace-normal">
                 <div className="flex flex-wrap gap-1">
-                  {accounts.data && a.kinds.length === accounts.data.kinds.length ? (
-                    <Badge variant="outline">{t('all fields')}</Badge>
-                  ) : (
-                    a.kinds.map((k) => (
-                      <Badge key={k} variant="outline">
-                        {k}
-                      </Badge>
-                    ))
-                  )}
+                  {accounts.data && a.kinds.length === accounts.data.kinds.length && <Badge variant="outline">{t('all fields')}</Badge>}
+                  {a.kinds
+                    .filter((k) => a.refused.includes(k) || a.kinds.length !== accounts.data?.kinds.length)
+                    .map((k) =>
+                      a.refused.includes(k) ? (
+                        <Badge key={k} variant="destructive" title={t("Meta didn't subscribe the account to it")}>
+                          {k}
+                        </Badge>
+                      ) : (
+                        <Badge key={k} variant="outline">
+                          {k}
+                        </Badge>
+                      ),
+                    )}
                 </div>
               </TableCell>
               <TableCell>{formatTime(a.last_event_at)}</TableCell>

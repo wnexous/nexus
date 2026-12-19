@@ -463,6 +463,7 @@ export type Instagram = {
   kinds: string[]
   enabled: boolean
   subscribed: boolean
+  refused: string[] // kinds Meta wouldn't subscribe it to
   token_at: string
   token_expires_at: string | null
   last_event_at: string | null

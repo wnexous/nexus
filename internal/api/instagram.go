@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ type instagramView struct {
 	Kinds          []string   `json:"kinds"`
 	Enabled        bool       `json:"enabled"`
 	Subscribed     bool       `json:"subscribed"` // Meta sends its events to the app
+	Refused        []string   `json:"refused"`    // kinds Meta wouldn't subscribe it to
 	TokenAt        time.Time  `json:"token_at"`   // when the token was given or last refreshed
 	TokenExpiresAt *time.Time `json:"token_expires_at"`
 	LastEventAt    *time.Time `json:"last_event_at"`
@@ -35,7 +37,7 @@ type instagramView struct {
 }
 
 func viewInstagram(a db.Instagram) instagramView {
-	return instagramView{a.Slug, a.Name, a.Integration, a.AccountID, a.Username, a.Kinds, a.Enabled, a.Subscribed,
+	return instagramView{a.Slug, a.Name, a.Integration, a.AccountID, a.Username, a.Kinds, a.Enabled, a.Subscribed, a.Refused,
 		a.TokenAt, a.TokenExpiresAt, a.LastEventAt, a.LastError}
 }
 
@@ -91,17 +93,29 @@ func graphFailed(err error) error {
 }
 
 // subscribe makes Meta send the account's events of its kinds to the app,
-// and keeps how it went: an account that isn't subscribed is still kept, and
-// says why. Without kinds, Meta isn't asked: what it sends is let go.
+// and keeps how it went: the kinds Meta wouldn't, as one the token has no
+// permission for, are refused, and the others still come. An account that
+// isn't subscribed at all is still kept, and says why. Without kinds to
+// subscribe to, Meta isn't asked: what it sends is let go.
 func (s *Server) subscribe(ctx context.Context, app db.Integration, a db.Instagram) (db.Instagram, error) {
-	if len(a.Kinds) == 0 {
+	fields := instagram.Subscribable(a.Kinds)
+	if len(fields) == 0 {
 		return a, nil
 	}
+	refused, err := graph(app).SubscribeEach(ctx, a.Token, a.AccountID, fields)
 	problem := ""
-	if err := graph(app).Subscribe(ctx, a.Token, a.AccountID, a.Kinds); err != nil {
+	if err != nil {
 		problem = "Meta doesn't send its events: " + err.Error()
+	} else if len(refused) > 0 {
+		var why []string
+		for _, f := range slices.Sorted(maps.Keys(refused)) {
+			why = append(why, f+" ("+refused[f]+")")
+		}
+		problem = "Meta doesn't send the kinds " + strings.Join(why, "; ") + ". The rest come; untick these, or give the token what they need."
 	}
-	if err := s.q.InstagramSubscribed(ctx, db.InstagramSubscribedParams{Slug: a.Slug, Subscribed: problem == "", LastError: problem}); err != nil {
+	if err := s.q.InstagramSubscribed(ctx, db.InstagramSubscribedParams{
+		Slug: a.Slug, Subscribed: err == nil, Refused: append([]string{}, slices.Sorted(maps.Keys(refused))...), LastError: problem,
+	}); err != nil {
 		return a, err
 	}
 	return s.q.GetInstagram(ctx, a.Slug)

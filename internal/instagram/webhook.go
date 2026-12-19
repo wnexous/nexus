@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,12 +22,28 @@ import (
 	"nexus/internal/db"
 )
 
-// Kinds are the fields of Meta's webhooks for an account, as its app
-// dashboard lists them: what each sends becomes events
-// instagram.<slug>.<field>, of the fields the account takes, which Nexus
-// asks Meta to send (Graph.Subscribe).
-var Kinds = []string{"comments", "live_comments", "mentions", "message_edit", "message_reactions", "messages",
-	"messaging_handover", "messaging_postbacks", "messaging_referral", "messaging_seen", "standby", "story_insights"}
+// Kinds are the fields of Meta's webhooks for an account: what each sends
+// becomes events instagram.<slug>.<field>, of the fields the account takes,
+// which Nexus subscribes it to (Subscribable). They are those an account's
+// subscription takes, as Meta's own refusal of another listed them on
+// 2026-12-19, and messaging_handover. Six of them are in none of Meta's
+// documentation, nor on its app dashboard: comment_poll_response, follow,
+// messaging_optins, onboarding_welcome_message_series, share_to_story and
+// story_poll_response; whatever comes of them becomes events too.
+var Kinds = []string{"comment_poll_response", "comments", "follow", "live_comments", "mentions", "message_edit",
+	"message_reactions", "messages", "messaging_handover", "messaging_optins", "messaging_postbacks",
+	"messaging_referral", "messaging_seen", "onboarding_welcome_message_series", "share_to_story", "standby",
+	"story_insights", "story_poll_response"}
+
+// appOnly are the kinds an account's subscription doesn't take, as Meta
+// answers (#100): only the app's dashboard subscribes to them, and an
+// account gets every field the app has.
+var appOnly = []string{"messaging_handover"}
+
+// Subscribable are the kinds of these that an account is subscribed to.
+func Subscribable(kinds []string) []string {
+	return slices.DeleteFunc(slices.Clone(kinds), func(k string) bool { return slices.Contains(appOnly, k) })
+}
 
 // DefaultKinds are those of a new account: what people write to it.
 var DefaultKinds = []string{"comments", "messages"}
@@ -207,6 +224,7 @@ var keys = []struct{ key, field string }{
 	{"read", "messaging_seen"},
 	{"postback", "messaging_postbacks"},
 	{"referral", "messaging_referral"},
+	{"optin", "messaging_optins"},
 	{"pass_thread_control", "messaging_handover"},
 	{"take_thread_control", "messaging_handover"},
 	{"request_thread_control", "messaging_handover"},
@@ -313,6 +331,9 @@ func fromMessaging(account string, raw json.RawMessage, field string) []found {
 		}
 		return []found{{field, digest(raw), map[string]any{"from": who.Sender.ID, k.key: said}}}
 	}
+	// What no field is known to send under: to learn it.
+	names := slices.Sorted(maps.Keys(item))
+	log.Printf("instagram: an item of %s that no kind takes, with %s", cmp.Or(field, "messaging"), strings.Join(names, ", "))
 	return nil
 }
 

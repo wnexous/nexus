@@ -270,6 +270,7 @@ type Instagram struct {
 	LastError      string     `json:"last_error"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	Refused        []string   `json:"refused"`
 }
 
 type InstagramDelivery struct {

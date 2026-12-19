@@ -251,11 +251,37 @@ func (g Graph) Me(ctx context.Context, token string) (Account, error) {
 	return Account{ID: id, Username: me.Username}, nil
 }
 
-// Subscribe has Meta send the account's webhooks of these fields (Kinds) to
-// the app's, those the app also subscribed to on its dashboard: with
-// Instagram Login, the token's account is /me; with Unified Login, /me is the
-// system user, and the account is named. A field the token has no
-// permission for makes Meta refuse them all.
+// SubscribeEach subscribes the account to the fields it can be of these: it
+// asks for them all, and if Meta refuses (a field the token has no
+// permission for makes it refuse them all), for each alone, to tell which it
+// refuses, and then for the rest. refused says why, by field; err is when
+// Meta takes none.
+func (g Graph) SubscribeEach(ctx context.Context, token, account string, fields []string) (refused map[string]string, err error) {
+	err = g.Subscribe(ctx, token, account, fields)
+	var e *GraphError
+	if err == nil || len(fields) < 2 || !errors.As(err, &e) || !e.Final() || e.Code == 190 {
+		return nil, err // all of them, or what one field can't explain: the token, Meta's limits
+	}
+	refused = map[string]string{}
+	var taken []string
+	for _, f := range fields {
+		if err := g.Subscribe(ctx, token, account, []string{f}); err != nil {
+			refused[f] = err.Error()
+		} else {
+			taken = append(taken, f)
+		}
+	}
+	if len(taken) == 0 {
+		return nil, err
+	}
+	return refused, g.Subscribe(ctx, token, account, taken)
+}
+
+// Subscribe has Meta send the account's webhooks of these fields to the
+// app's, those the app also subscribed to on its dashboard: with Instagram
+// Login, the token's account is /me; with Unified Login, /me is the system
+// user, and the account is named. A field the token has no permission for
+// makes Meta refuse them all.
 func (g Graph) Subscribe(ctx context.Context, token, account string, fields []string) error {
 	var r struct {
 		Success bool `json:"success"`

@@ -2934,6 +2934,9 @@ func TestInstagram(t *testing.T) {
 				return
 			}
 			w.Write([]byte(`{"data": [{"id": "17841400000000001", "username": "lumen.store"}, {"id": "17841400000000002", "username": "lumen.outlet"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/subscribed_apps") && strings.Contains(r.URL.Query().Get("subscribed_fields"), "story_insights"):
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error": {"message": "(#200) Requires instagram_manage_insights permission", "code": 200}}`))
 		case strings.HasSuffix(r.URL.Path, "/subscribed_apps"):
 			w.Write([]byte(`{"success": true}`))
 		}
@@ -2981,21 +2984,36 @@ func TestInstagram(t *testing.T) {
 	}
 	calls = nil
 	mu.Unlock()
-	// Other kinds subscribe it again to those fields, and only then.
+	// Other kinds subscribe it again to those fields, and only then. A field
+	// Meta refuses is left out, and said; the rest still come.
 	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"messages"}, "enabled": true, "token": "tok-2"}, 200, nil)
 	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja 2", "kinds": []string{"messages"}, "enabled": false}, 200, nil)
-	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": instagram.Kinds, "enabled": true}, 200, nil)
+	var all struct {
+		Subscribed bool
+		Refused    []string
+		LastError  string `json:"last_error"`
+	}
+	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": instagram.Kinds, "enabled": true}, 200, &all)
+	if !all.Subscribed || !slices.Equal(all.Refused, []string{"story_insights"}) || !strings.Contains(all.LastError, "story_insights ((#200)") &&
+		!strings.Contains(all.LastError, "instagram_manage_insights") {
+		t.Errorf("all the kinds: %+v", all)
+	}
+	mu.Lock()
+	fields := instagram.Subscribable(instagram.Kinds)
+	taken := slices.DeleteFunc(slices.Clone(fields), func(f string) bool { return f == "story_insights" })
+	path := "POST /" + instagram.Version + "/me/subscribed_apps?subscribed_fields="
+	if len(calls) != 4+len(fields) || calls[0] != "GET /"+instagram.Version+"/me Bearer tok-2" || calls[1] != path+"messages Bearer tok-2" ||
+		calls[2] != path+strings.Join(fields, ",")+" Bearer tok-2" || calls[len(calls)-1] != path+strings.Join(taken, ",")+" Bearer tok-2" {
+		t.Errorf("the calls of other kinds: %q", calls)
+	}
+	calls = nil
+	mu.Unlock()
 	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{}, "enabled": true}, 200, nil)
 	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"messages", "dms"}, "enabled": true}, 400, nil)
 	c.do("POST", "/api/instagrams/loja/subscribe", nil, 200, nil)
 	mu.Lock()
-	want := []string{
-		"GET /" + instagram.Version + "/me Bearer tok-2",
-		"POST /" + instagram.Version + "/me/subscribed_apps?subscribed_fields=messages Bearer tok-2",
-		"POST /" + instagram.Version + "/me/subscribed_apps?subscribed_fields=" + strings.Join(instagram.Kinds, ",") + " Bearer tok-2",
-	}
-	if !slices.Equal(calls, want) {
-		t.Errorf("the calls of other kinds: %q", calls)
+	if len(calls) != 0 {
+		t.Errorf("with no kinds: %q", calls)
 	}
 	mu.Unlock()
 	c.do("PUT", "/api/instagrams/loja", object{"name": "Loja", "kinds": []string{"comments", "messages"}, "enabled": true}, 200, nil)

@@ -102,7 +102,7 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - Audio is transcribed by a provider that transcribes, such as Groq.
 - **Instagram** works through a Meta app (the Instagram API), also on the Integrations page.
   - The app's accounts are professional accounts (business or creator). New Meta apps use Unified Login: an account is added by a system user's token, which doesn't expire. Older apps may use Instagram Login, where each account gives its own token, and Nexus refreshes it every week.
-  - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns each webhook field an account takes into events `instagram.<slug>.<field>`, named as Meta names the fields: `messages`, `comments`, `message_reactions`, `mentions`, `story_insights` and the rest. A new account takes `messages` and `comments`.
+  - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns each webhook field an account takes into events `instagram.<slug>.<field>`, named as Meta names the fields: `messages`, `comments`, `message_reactions`, `mentions`, `follow`, `story_insights` and the rest. A new account takes `messages` and `comments`. A field Meta refuses for an account, such as one its token has no permission for, is left out and shown on the account, and the others still come.
   - An event `instagram.<slug>.enviar` sends a direct message, a public reply under a comment, or a private reply to who wrote it. Meta's limits apply: a direct message only within 24 hours of the person's last one, and up to 1000 bytes.
 
 ## Users
