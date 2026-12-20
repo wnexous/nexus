@@ -272,6 +272,9 @@ func (r *renderer) element(n *axNode, role, name string) {
 		}
 	}
 	r.line(sb.String())
+	if role == "Date" || role == "DateTime" || role == "InputTime" {
+		return // its day, month and year are typed through it, at once
+	}
 	r.children(n, true)
 }
 

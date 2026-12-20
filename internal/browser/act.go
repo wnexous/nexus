@@ -407,14 +407,79 @@ const (
 	return '';
 }`
 	// setValue is for fields that take no typing: a date, a colour, a slider.
+	// A date or a time may come as the page shows it, like 10/06/2003 or
+	// 2:30 PM, in the order of the browser's language, or as the field keeps
+	// it, like 2003-06-10. It answers "refused" when the field didn't take it.
 	setValue = `function(value) {
-	const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
-	if (d && d.set) d.set.call(this, value); else this.value = value;
+	const put = v => {
+		const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
+		if (d && d.set) d.set.call(this, v); else this.value = v;
+	};
+	const pad = (n, w) => String(n).padStart(w, '0');
+	const date = text => {
+		const parts = text.match(/\d+/g) || [];
+		if (parts.length === 1 && parts[0].length === 8) {
+			const s = parts[0];
+			parts.splice(0, 1, s.slice(0, 2), s.slice(2, 4), s.slice(4));
+			if (/^(19|20)/.test(s) && +s.slice(4, 6) <= 12) parts.splice(0, 3, s.slice(0, 4), s.slice(4, 6), s.slice(6));
+		}
+		if (parts.length !== 3) return '';
+		let y, m, d;
+		if (parts[0].length === 4) [y, m, d] = parts;
+		else {
+			const order = new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2003, 5, 10))
+				.map(p => p.type).filter(t => t === 'day' || t === 'month' || t === 'year');
+			const got = {};
+			order.forEach((t, i) => got[t] = parts[i]);
+			[y, m, d] = [got.year, got.month, got.day];
+		}
+		if (!y || !m || !d) return '';
+		if (y.length === 2) y = (+y > 50 ? '19' : '20') + y;
+		return pad(y, 4) + '-' + pad(+m, 2) + '-' + pad(+d, 2);
+	};
+	const time = text => {
+		const t = text.match(/(\d{1,2})[:h.](\d{2})(?::(\d{2}))?\s*([ap])?/i);
+		if (!t) return '';
+		let h = +t[1];
+		if (t[4] && t[4].toLowerCase() === 'p' && h < 12) h += 12;
+		if (t[4] && t[4].toLowerCase() === 'a' && h === 12) h = 0;
+		return pad(h, 2) + ':' + t[2] + (t[3] ? ':' + t[3] : '');
+	};
+	put(value);
+	if (this.value === '' && value !== '') {
+		const text = String(value).trim();
+		if (this.type === 'date') put(date(text));
+		else if (this.type === 'time') put(time(text));
+		else if (this.type === 'month') { const d = date('01/' + text) || date(text + '-01'); put(d.slice(0, 7)); }
+		else if (this.type === 'datetime-local') {
+			const at = text.search(/[T\s,]+\d{1,2}[:h]\d{2}/);
+			const d = date(at > 0 ? text.slice(0, at) : text), t = at > 0 ? time(text.slice(at)) : '';
+			if (d && t) put(d + 'T' + t);
+		}
+	}
 	this.dispatchEvent(new Event('input', {bubbles: true}));
 	this.dispatchEvent(new Event('change', {bubbles: true}));
-	return '';
+	return this.value === '' && value !== '' && 'value' in this ? 'refused' : '';
+}`
+	// checkedState tells whether a box is checked: "true", "false", or "" when
+	// it can't be told.
+	checkedState = `function() {
+	if (this.type === 'checkbox' || this.type === 'radio') return String(this.checked);
+	return this.getAttribute('aria-checked') || this.getAttribute('aria-pressed') || '';
 }`
 )
+
+// boxes are the roles a click checks or unchecks.
+var boxes = map[string]bool{"checkbox": true, "radio": true, "switch": true, "menuitemcheckbox": true, "menuitemradio": true}
+
+// textless are the roles that take no text, only a click.
+var textless = map[string]bool{"button": true, "link": true, "checkbox": true, "radio": true, "switch": true, "tab": true,
+	"menuitem": true, "menuitemcheckbox": true, "menuitemradio": true, "option": true, "treeitem": true, "DisclosureTriangle": true}
+
+// typedMost is the longest text typed key by key, as a person does, so that
+// the page's masks and checks see each key; a longer one, or one of more
+// lines, goes in at once.
+const typedMost = 300
 
 // soft are the roles that a click made by the page itself works on, when
 // something covers them: the box of a styled checkbox is often hidden under
@@ -437,6 +502,37 @@ func (b *Browser) click(ctx context.Context, who string, t *Tab, ref int, double
 		return Mistake(what + " is disabled: the form is probably missing something.")
 	}
 	b.m.record(b.slug, who, "click", t.url, what)
+	if boxes[e.role] {
+		return b.unless(ctx, t, func() error { return b.check(ctx, t, e, ref, what, double) })
+	}
+	return b.clickAt(ctx, t, e, ref, what, double)
+}
+
+// check clicks a box, and makes sure it changed: a styled box often lies
+// apart from its field, or under a picture, where the mouse misses it.
+func (b *Browser) check(ctx context.Context, t *Tab, e element, ref int, what string, double bool) error {
+	before, err := b.with(ctx, t, e, checkedState)
+	if err != nil || before == "" || before == "true" && (e.role == "radio" || e.role == "menuitemradio") || double {
+		return b.clickAt(ctx, t, e, ref, what, double)
+	}
+	if err := b.clickAt(ctx, t, e, ref, what, false); err != nil {
+		var m Mistake
+		if !errors.As(err, &m) {
+			return err
+		}
+	}
+	if now, _ := b.with(ctx, t, e, checkedState); now != before {
+		return nil
+	}
+	b.with(ctx, t, e, `function() { this.click(); return ''; }`)
+	if now, _ := b.with(ctx, t, e, checkedState); now != before {
+		return nil
+	}
+	return Mistake(what + " didn't change when clicked. Look with browser_see and click its box with browser_mouse.")
+}
+
+// clickAt clicks the middle of an element, unless something covers it.
+func (b *Browser) clickAt(ctx context.Context, t *Tab, e element, ref int, what string, double bool) error {
 	x, y, err := b.point(ctx, t, e)
 	var gone staleRef
 	if errors.As(err, &gone) {
@@ -736,8 +832,13 @@ func (b *Browser) fill(ctx context.Context, t *Tab, e element, what string, a Ac
 		}
 		return err
 	case e.role == "slider" || e.role == "ColorWell" || e.role == "Date" || e.role == "DateTime" || e.role == "InputTime":
-		_, err := b.with(ctx, t, e, setValue, a.Text)
+		refused, err := b.with(ctx, t, e, setValue, a.Text)
+		if err == nil && refused != "" {
+			err = Mistake(fmt.Sprintf("%s didn't take %q: write a date like 2003-06-10 or as the page shows it, like 10/06/2003, and a time like 14:30.", what, a.Text))
+		}
 		return err
+	case textless[e.role]:
+		return Mistake(what + " takes no text: click it.")
 	}
 	if err := b.call(ctx, t.session, "DOM.focus", map[string]any{"backendNodeId": e.backend}, nil); err != nil {
 		x, y, err := b.point(ctx, t, e)
@@ -752,10 +853,17 @@ func (b *Browser) fill(ctx context.Context, t *Tab, e element, what string, a Ac
 		return err
 	}
 	var err error
-	if a.Text == "" {
+	switch {
+	case a.Text == "":
 		err = b.stroke(ctx, t, keys["Backspace"], 0)
-	} else {
+	case utf8.RuneCountInString(a.Text) > typedMost || strings.ContainsAny(a.Text, "\r\n"):
 		err = b.call(ctx, t.session, "Input.insertText", map[string]string{"text": a.Text}, nil)
+	default:
+		for _, r := range a.Text {
+			if err = b.stroke(ctx, t, typed(r), 0); err != nil {
+				break
+			}
+		}
 	}
 	if err == nil && a.Enter {
 		err = b.stroke(ctx, t, keys["Enter"], 0)
@@ -813,6 +921,21 @@ func parseKey(s string) (keyDef, int, bool) {
 		return keyDef{name, "Digit" + name, int(c), name}, mods, true
 	}
 	return keyDef{}, 0, false
+}
+
+// typed is the key that types a character.
+func typed(r rune) keyDef {
+	s := string(r)
+	switch {
+	case r == ' ':
+		return keys["Space"]
+	case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+		upper := strings.ToUpper(s)
+		return keyDef{s, "Key" + upper, int(upper[0]), s}
+	case r >= '0' && r <= '9':
+		return keyDef{s, "Digit" + s, int(r), s}
+	}
+	return keyDef{key: s, text: s}
 }
 
 // stroke presses a key and lets it go.
