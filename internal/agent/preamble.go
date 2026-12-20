@@ -56,7 +56,8 @@ it again because of a pause.
 	for _, n := range numbers {
 		fmt.Fprintf(&sb, "- Send WhatsApp from %s: emit with event_type whatsapp.%s.send. The context is the text, to answer the\n"+
 			"  message this turn is about or follows from; or {\"to\": \"<number with country code>\", \"text\": \"...\"} to write to\n"+
-			"  someone else; or {\"file\": \"<path in the files>\", \"caption\": \"...\"} to send a photo, video, audio or document.\n"+
+			"  someone else; or {\"file\": \"<path in the files>\", \"caption\": \"...\"} to send a photo, video, audio or document,\n"+
+			"  with \"type\": \"document\" and a \"filename\" to send any of them as a file, uncompressed.\n"+
 			"  If it doesn't go, you get an event whatsapp.%s.send_failed that says why.\n", oneLine(n.Name), n.Slug, n.Slug)
 	}
 	for _, a := range accounts {
