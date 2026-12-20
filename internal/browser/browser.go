@@ -329,6 +329,57 @@ func (m *Manager) Close(ctx context.Context, slug, who string) error {
 	return err
 }
 
+// Copy gives the browser to, already created and never opened, what the
+// browser from saved: its logins above all, and the tabs it had. If from is
+// open, it closes for the copy, so that Chrome writes everything, and opens
+// again. Nothing opens either of them meanwhile.
+func (m *Manager) Copy(ctx context.Context, from, to, who string) error {
+	m.starting.Lock()
+	open := m.Get(from) != nil
+	err := m.copy(ctx, from, to, who, open)
+	m.starting.Unlock()
+	if open {
+		if _, again := m.Open(ctx, from, who); again != nil {
+			log.Printf("browser %s: opening it again after the copy: %v", from, again)
+		}
+	}
+	if err == nil {
+		m.record(to, who, "copy", "", "of "+from)
+		m.changed(to)
+	}
+	return err
+}
+
+// copy copies a browser in the host. The caller holds m.starting.
+func (m *Manager) copy(ctx context.Context, from, to, who string, open bool) error {
+	if m.Get(to) != nil {
+		return Mistake("the browser " + to + " is open: a copy goes only into a new one")
+	}
+	if open {
+		if err := m.Close(ctx, from, who); err != nil {
+			return err
+		}
+	}
+	for range 100 { // Chrome and Nexus take a moment to let it go
+		stored, err := m.Stored(ctx)
+		if err != nil {
+			return err
+		}
+		if !stored[from].Running && m.Get(from) == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := m.host(ctx, http.MethodPost, "/v1/browsers/"+from+"/copy?to="+to, nil); err != nil {
+		return err
+	}
+	row, err := m.q.GetBrowser(ctx, from)
+	if err != nil {
+		return err
+	}
+	return m.q.SetBrowserTabs(ctx, db.SetBrowserTabsParams{Slug: to, Tabs: row.Tabs})
+}
+
 // Forget deletes what a browser saved, its logins above all.
 func (m *Manager) Forget(ctx context.Context, slug, who string) error {
 	if b := m.Get(slug); b != nil {

@@ -543,7 +543,10 @@ GET /api/browsers
 
 POST /api/browsers
 : {slug, name, description, agents, all_agents, idle_minutes (15 if not given), keep_open,
-  notifications}.
+  notifications, from}. With from, the slug of another browser, the new one is a copy of what that
+  one saved: its logins and the tabs it had, not its watchers. If from is open, it closes for the
+  copy and opens again. Some sites don't take the same login in two places and ask for it again in
+  one of them. A slug never changes: to give a browser another one, copy it and delete the old.
 
 PUT /api/browsers/{slug}
 : {name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled}. Turned
@@ -740,7 +743,8 @@ What an agent does here it does as a person would, but for some calls, which wai
 - POST /api/environments and PUT /api/environments/{slug};
 - PUT /api/agents/{slug}/cards on another agent, or that takes out of the agent calling, or makes
   writable, a memory plugged into it to read only;
-- PUT /api/browsers/{slug} that changes which agents use the browser (it keeps people's logins);
+- PUT /api/browsers/{slug} that changes which agents use the browser (it keeps people's logins),
+  and POST /api/browsers with from (a copy of a browser's logins);
 - POST and PUT of webhooks and integrations whose URL isn't on the internet (this machine, its
   network, a cloud's metadata), which agents' own tools don't reach;
 - POST /api/sentinels, PUT /api/sentinels/{slug} that changes the script or the secrets, and POST

@@ -168,6 +168,9 @@ func TestRelay(t *testing.T) {
 		t.Fatalf("call: %+v %v", did, err)
 	}
 
+	if status := call(t, "POST", base+"/v1/browsers/compras/copy?to=loja", nil); status != http.StatusConflict {
+		t.Fatalf("copy while running: %d", status)
+	}
 	if status := call(t, "POST", base+"/v1/browsers/compras/stop", nil); status != http.StatusOK {
 		t.Fatalf("stop: %d", status)
 	}
@@ -179,6 +182,26 @@ func TestRelay(t *testing.T) {
 	if call(t, "GET", base+"/v1/browsers", &list); len(list) != 1 || list[0].Running {
 		t.Fatalf("list after the stop: %+v", list)
 	}
+	// Stopped, what it saved makes another browser; not over one that has
+	// something saved, nor to a slug that isn't one.
+	if status := call(t, "POST", base+"/v1/browsers/compras/copy?to=loja", nil); status != http.StatusOK {
+		t.Fatalf("copy: %d", status)
+	}
+	for _, bad := range []string{"..", "A", "compras"} {
+		if status := call(t, "POST", base+"/v1/browsers/compras/copy?to="+bad, nil); status != http.StatusBadRequest {
+			t.Errorf("copy to %q: %d", bad, status)
+		}
+	}
+	if status := call(t, "POST", base+"/v1/browsers/compras/copy?to=loja", nil); status != http.StatusConflict {
+		t.Fatalf("copy over a saved one: %d", status)
+	}
+	if call(t, "GET", base+"/v1/browsers", &list); len(list) != 2 || list[0].Slug != "compras" || list[1].Slug != "loja" {
+		t.Fatalf("list after the copy: %+v", list)
+	}
+	if status := call(t, "POST", base+"/v1/browsers/nada/copy?to=outra", nil); status != http.StatusOK {
+		t.Fatalf("copy of nothing saved: %d", status)
+	}
+	call(t, "DELETE", base+"/v1/browsers/loja", nil)
 	if status := call(t, "DELETE", base+"/v1/browsers/compras", nil); status != http.StatusOK {
 		t.Fatalf("delete: %d", status)
 	}

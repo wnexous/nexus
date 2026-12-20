@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Eraser, Monitor, MonitorPlay, Pencil, Play, Plus, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Eraser, Monitor, MonitorPlay, Pencil, Play, Plus, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -51,6 +51,7 @@ export default function BrowsersPage() {
   const navigate = useNavigate()
   const { slug } = useParams()
   const [editing, setEditing] = useState<Browser | 'new'>()
+  const [copying, setCopying] = useState<Browser>()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const browsers = useQuery({
     queryKey: ['browsers'],
@@ -173,6 +174,7 @@ export default function BrowsersPage() {
                       <IconButton label={t('Open')} icon={Play} disabled={start.isPending || !b.enabled || !data.host} onClick={() => start.mutate(b.slug)} />
                     )}
                     <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(b)} />
+                    <IconButton label={t('Duplicate, with the logins')} icon={Copy} disabled={!agents.data || !data.host} onClick={() => setCopying(b)} />
                     <IconButton
                       label={t('Delete the data (the logins are lost)')}
                       icon={Eraser}
@@ -222,6 +224,18 @@ export default function BrowsersPage() {
           onClose={() => setEditing(undefined)}
         />
       )}
+      {copying && agents.data && (
+        <BrowserForm
+          copyOf={copying}
+          agents={agents.data}
+          onSaved={() => {
+            refresh()
+            toast.success(t('Browser saved'))
+            setCopying(undefined)
+          }}
+          onClose={() => setCopying(undefined)}
+        />
+      )}
     </>
   )
 }
@@ -254,12 +268,15 @@ function limitOf(data?: Browsers) {
   return limit > 0 && limit < 2 ** 40 ? limit : 0
 }
 
-export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved: () => void; onClose: () => void }) {
-  const { browser } = props
-  const [agents, setAgents] = useState(browser?.agents ?? [])
-  const [all, setAll] = useState(browser?.all_agents ?? false)
-  const [keep, setKeep] = useState(browser?.keep_open ?? false)
-  const [notifications, setNotifications] = useState(browser?.notifications ?? false)
+// BrowserForm edits a browser, makes a new one, or, with copyOf, a new one
+// that starts with what that one saved.
+export function BrowserForm(props: { browser?: Browser; copyOf?: Browser; agents: Agent[]; onSaved: () => void; onClose: () => void }) {
+  const { browser, copyOf } = props
+  const base = browser ?? copyOf
+  const [agents, setAgents] = useState(base?.agents ?? [])
+  const [all, setAll] = useState(base?.all_agents ?? false)
+  const [keep, setKeep] = useState(base?.keep_open ?? false)
+  const [notifications, setNotifications] = useState(base?.notifications ?? false)
   const save = useMutation({
     mutationFn: (fields: Record<string, string>) => {
       const common = {
@@ -267,21 +284,40 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
         description: fields.description,
         agents,
         all_agents: all,
-        idle_minutes: Number(fields.idle_minutes) || browser?.idle_minutes || 15,
+        idle_minutes: Number(fields.idle_minutes) || base?.idle_minutes || 15,
         keep_open: keep,
         notifications,
       }
       return browser
         ? api('PUT', '/browsers/' + browser.slug, { ...common, enabled: browser.enabled })
-        : api('POST', '/browsers', { ...common, slug: fields.slug })
+        : api('POST', '/browsers', { ...common, slug: fields.slug, from: copyOf?.slug })
     },
     onSuccess: props.onSaved,
   })
   return (
-    <FormDialog title={browser ? browser.name : t('New browser')} submit={t('Save')} pending={save.isPending} onSubmit={save.mutate} onClose={props.onClose}>
-      <NameSlug isNew={!browser} name={browser?.name} slugMax={63} slugHint={t("It doesn't change later. It is what agents call the browser.")} />
+    <FormDialog
+      title={browser ? browser.name : copyOf ? t('Copy of {name}', { name: copyOf.name }) : t('New browser')}
+      submit={t('Save')}
+      pending={save.isPending}
+      onSubmit={save.mutate}
+      onClose={props.onClose}
+    >
+      {copyOf && (
+        <p className="max-w-[68ch] text-sm text-muted-foreground">
+          {t(
+            'The new browser starts with the logins and the tabs of {name}, not its watchers. If {name} is open, it closes for a moment and opens again. Some sites ask to sign in again in one of the two.',
+            { name: copyOf.name },
+          )}
+        </p>
+      )}
+      <NameSlug
+        isNew={!browser}
+        name={browser?.name ?? (copyOf && t('{name} (copy)', { name: copyOf.name }))}
+        slugMax={63}
+        slugHint={t("It doesn't change later. It is what agents call the browser.")}
+      />
       <Field label={t('What it is for')} hint={t('Agents read this: say which accounts it is signed in to and what can be done in it.')}>
-        <Textarea name="description" defaultValue={browser?.description} rows={3} />
+        <Textarea name="description" defaultValue={base?.description} rows={3} />
       </Field>
       <div className="grid gap-1.5">
         <span className="text-sm leading-none font-medium">{t('When it closes')}</span>
@@ -322,7 +358,7 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
       </div>
       {!keep && (
         <Field label={t('Closes by itself after (minutes idle)')} hint={t('From 1 to 1440. The logins stay saved.')}>
-          <Input name="idle_minutes" type="number" min={1} max={1440} defaultValue={browser?.idle_minutes ?? 15} required />
+          <Input name="idle_minutes" type="number" min={1} max={1440} defaultValue={base?.idle_minutes ?? 15} required />
         </Field>
       )}
       <div className="grid gap-1.5">

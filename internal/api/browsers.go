@@ -138,9 +138,10 @@ type browserInput struct {
 	Notifications bool `json:"notifications"`
 }
 
-func (s *Server) createBrowser(_ http.ResponseWriter, r *http.Request) (any, error) {
+func (s *Server) createBrowser(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Slug string `json:"slug"`
+		From string `json:"from"` // a browser to copy: the new one starts with what it saved, its logins too
 		browserInput
 	}
 	if err := read(r, &in); err != nil {
@@ -149,13 +150,44 @@ func (s *Server) createBrowser(_ http.ResponseWriter, r *http.Request) (any, err
 	if in.IdleMinutes == 0 {
 		in.IdleMinutes = 15
 	}
-	return nil, s.inTx(r.Context(), func(q *db.Queries) error {
-		err := q.CreateBrowser(r.Context(), db.CreateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen, Notifications: in.Notifications})
-		if err != nil {
+	if in.From != "" {
+		if _, err := s.q.GetBrowser(r.Context(), in.From); err != nil {
+			return nil, err
+		}
+		if _, err := s.managed(); err != nil {
+			return nil, err
+		}
+		// The copy takes people's logins to a browser whose agents the
+		// caller chooses: a person's to allow.
+		if caller.Agent(r.Context()) != "" {
+			if err := s.asks(w, r, agent.Words{
+				EN: "copy the browser " + named(in.From) + ", with its logins, to a new one",
+				PT: "copiar o navegador " + named(in.From) + ", com os logins, para um novo",
+			}, in); err != nil {
+				return nil, err
+			}
+		}
+	}
+	params := db.CreateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, AllAgents: in.All, IdleMinutes: in.IdleMinutes,
+		KeepOpen: in.KeepOpen && in.From == "", Notifications: in.Notifications} // a copy stays shut until it is whole
+	err := s.inTx(r.Context(), func(q *db.Queries) error {
+		if err := q.CreateBrowser(r.Context(), params); err != nil {
 			return err
 		}
 		return q.AddBrowserAgents(r.Context(), db.AddBrowserAgentsParams{Slug: in.Slug, Agents: in.Agents})
 	})
+	if err != nil || in.From == "" {
+		return nil, err
+	}
+	if err := s.browsers.Copy(r.Context(), in.From, in.Slug, who(r)); err != nil {
+		s.q.DeleteBrowser(context.WithoutCancel(r.Context()), in.Slug)
+		return nil, err
+	}
+	if in.KeepOpen {
+		_, err = s.q.UpdateBrowser(r.Context(), db.UpdateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, Enabled: true,
+			AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: true, Notifications: in.Notifications})
+	}
+	return nil, err
 }
 
 func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, error) {

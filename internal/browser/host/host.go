@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -169,6 +170,7 @@ func (h *Host) routes() http.Handler {
 	mux.HandleFunc("POST /v1/browsers/{slug}/stop", h.stop)
 	mux.HandleFunc("GET /v1/browsers/{slug}/cdp", h.relay)
 	mux.HandleFunc("DELETE /v1/browsers/{slug}", h.remove)
+	mux.HandleFunc("POST /v1/browsers/{slug}/copy", h.copy)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(given), []byte(h.cfg.Token)) != 1 {
@@ -588,6 +590,83 @@ func (c *chrome) stop() {
 		syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
 		<-c.exited
 	}
+}
+
+// copy makes another browser out of what one saved, its logins above all.
+// The one copied may not be running, so that Chrome has written everything,
+// and the new one must have nothing saved yet.
+func (h *Host) copy(w http.ResponseWriter, r *http.Request) {
+	from, to := r.PathValue("slug"), r.URL.Query().Get("to")
+	if !slugs.MatchString(to) || to == from {
+		answer(w, http.StatusBadRequest, map[string]string{"error": "invalid slug to copy to"})
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.running[from] != nil || h.running[to] != nil {
+		answer(w, http.StatusConflict, map[string]string{"error": "the browser is running: stop it first"})
+		return
+	}
+	source, target := filepath.Join(h.cfg.Data, "profiles", from), filepath.Join(h.cfg.Data, "profiles", to)
+	if _, err := os.Stat(target); err == nil {
+		answer(w, http.StatusConflict, map[string]string{"error": "there is already a browser saved as " + to})
+		return
+	}
+	if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
+		answer(w, http.StatusOK, map[string]bool{"copied": false}) // nothing saved yet
+		return
+	}
+	// Into a folder of its own first, so that a copy cut halfway is never
+	// taken for a browser.
+	partial := filepath.Join(h.cfg.Data, "tmp", "copy-"+to)
+	os.RemoveAll(partial)
+	if err := copyTree(source, partial); err != nil {
+		os.RemoveAll(partial)
+		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := os.Rename(partial, target); err != nil {
+		os.RemoveAll(partial)
+		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	answer(w, http.StatusOK, map[string]bool{"copied": true})
+}
+
+// copyTree copies a Chrome profile: its folders and files, without the
+// links Chrome makes to say it is running.
+func copyTree(from, to string) error {
+	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, path)
+		dest := filepath.Join(to, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(dest, info.Mode().Perm()|0o700)
+		case !info.Mode().IsRegular(): // SingletonLock and the like
+			return nil
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
 }
 
 // remove stops a browser and deletes what it saved: its logins are lost.

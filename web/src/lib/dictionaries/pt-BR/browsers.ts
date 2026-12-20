@@ -164,4 +164,9 @@ export default {
   'Container: Chrome {version}': 'Container: Chrome {version}',
   "Memory: Nexus notes every 2 minutes how much each open browser and the whole container use, and keeps it for 7 days. A browser shows brighter from 30% of the container's limit and in red from 50%; the container from 75% and 90%. When the container reaches its limit, Chrome loses pages or the container restarts. To bring a browser down, close it and open it again: the tabs and logins come back, what was typed and not saved is lost. A page can grow with nobody using it.":
     'Memória: o Nexus anota a cada 2 minutos quanto cada navegador aberto e o container inteiro usam, e guarda por 7 dias. Um navegador fica mais claro a partir de 30% do limite do container e vermelho a partir de 50%; o container, a partir de 75% e 90%. Quando o container chega no limite, o Chrome perde páginas ou o container reinicia. Para baixar um navegador, feche e abra de novo: as abas e os logins voltam, o que foi digitado e não salvo se perde. Uma página pode crescer sem ninguém usar.',
+  'Duplicate, with the logins': 'Duplicar, com os logins',
+  'Copy of {name}': 'Cópia de {name}',
+  '{name} (copy)': '{name} (cópia)',
+  'The new browser starts with the logins and the tabs of {name}, not its watchers. If {name} is open, it closes for a moment and opens again. Some sites ask to sign in again in one of the two.':
+    'O navegador novo começa com os logins e as abas de {name}, sem os vigias. Se {name} estiver aberto, ele fecha um instante e abre de novo. Alguns sites pedem login de novo em um dos dois.',
 }

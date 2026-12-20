@@ -44,6 +44,9 @@ func TestBrowsersNotSetUp(t *testing.T) {
 	c.do("POST", "/api/browsers", object{"slug": "compras", "name": "Compras", "description": "a loja", "agents": []string{"ana"}}, 204, nil)
 	c.do("POST", "/api/browsers", object{"slug": "compras", "name": "Outra"}, 409, nil)
 	c.do("POST", "/api/browsers", object{"slug": "banco", "name": "Banco", "agents": []string{"ninguem"}}, 400, nil)
+	// A copy needs the host, which has what a browser saved.
+	c.do("POST", "/api/browsers", object{"slug": "copia", "name": "Cópia", "from": "compras"}, 503, nil)
+	c.do("POST", "/api/browsers", object{"slug": "copia", "name": "Cópia", "from": "nada"}, 404, nil)
 	var list browserList
 	c.do("GET", "/api/browsers", nil, 200, &list)
 	if len(list.Browsers) != 1 || list.Setup || list.Host != nil || list.Browsers[0].State != nil || !list.Browsers[0].Enabled ||
