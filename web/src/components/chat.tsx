@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ListFilter, MessageSquare, Minus, PanelRight, Paperclip, PictureInPicture2, SendHorizontal, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ListFilter, MessageSquare, Minus, PanelRight, Paperclip, PictureInPicture2, SendHorizontal, Users } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, Navigate } from 'react-router'
 import { toast } from 'sonner'
@@ -533,49 +533,101 @@ function Face({ source, person, size }: { source: string; person?: string; size:
 }
 
 // Rail is who the chat is with: everyone, or one agent, by its round
-// picture, with a dot while it works or needs a person.
+// picture, with a dot while it works or needs a person. More than fit go
+// sideways: the mouse wheel turns them, and an arrow shows at each end
+// that has more, as a finger drags them on a phone.
 function Rail({ agents, focus, onChoose }: { agents: Agent[]; focus: string; onChoose: (slug: string) => void }) {
   const now = useNow(30_000)
+  const strip = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState({ left: false, right: false })
+  useEffect(() => {
+    const el = strip.current
+    if (!el) return
+    const look = () => setMore({ left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 })
+    // A wheel that turns up and down moves the strip sideways, while it has where to go.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+      const room = e.deltaY > 0 ? el.scrollWidth - el.clientWidth - el.scrollLeft : el.scrollLeft
+      if (room < 1) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1)
+    }
+    const sized = new ResizeObserver(look)
+    sized.observe(el)
+    el.addEventListener('scroll', look, { passive: true })
+    el.addEventListener('wheel', wheel, { passive: false })
+    look()
+    return () => {
+      sized.disconnect()
+      el.removeEventListener('scroll', look)
+      el.removeEventListener('wheel', wheel)
+    }
+  }, [agents.length])
+  // The one chosen is always in sight.
+  useEffect(() => {
+    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [focus])
+  const turn = (side: -1 | 1) => strip.current?.scrollBy({ left: side * strip.current.clientWidth * 0.8, behavior: 'smooth' })
+  const arrow = (side: -1 | 1) => (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={side < 0 ? t('Earlier agents') : t('More agents')}
+      onClick={() => turn(side)}
+      className={cn(
+        'absolute inset-y-0 z-10 hidden w-9 place-items-center text-paper-dim hover:text-paper pointer-fine:grid',
+        side < 0
+          ? 'left-0 bg-gradient-to-r from-[var(--glass-float)] from-40% to-transparent'
+          : 'right-0 bg-gradient-to-l from-[var(--glass-float)] from-40% to-transparent',
+      )}
+    >
+      {side < 0 ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
+    </button>
+  )
   const item = 'grid w-14 shrink-0 justify-items-center gap-1 rounded-2xl py-1 text-[11px] leading-tight outline-none focus-visible:ring-2 focus-visible:ring-ring'
   const ring = (on: boolean) => cn('rounded-full p-0.5 transition-colors', on ? 'ring-2 ring-paper' : 'ring-1 ring-transparent')
   return (
-    <div role="group" aria-label={t('Who the chat is with')} className="flex gap-1 overflow-x-auto border-b px-2 py-2 [scrollbar-width:none]">
-      <button type="button" className={item} aria-pressed={!focus} onClick={() => onChoose('')}>
-        <span className={ring(!focus)}>
-          <span className="grid size-10 place-items-center rounded-full bg-ink-3 text-paper-dim">
-            <Users className="size-4.5" />
-          </span>
-        </span>
-        <span className={cn('max-w-full truncate', !focus ? 'text-paper' : 'text-muted-foreground')}>{t('Everyone')}</span>
-      </button>
-      {agents.map((a) => {
-        const on = focus === a.slug
-        const state = turnState(a, now)
-        const busy = a.enabled && a.turn?.status === 'running'
-        return (
-          <button
-            key={a.slug}
-            type="button"
-            className={item}
-            aria-pressed={on}
-            title={`${a.name}: ${state.word}${state.detail ? ' · ' + state.detail : ''}`}
-            onClick={() => onChoose(on ? '' : a.slug)}
-          >
-            <span className={cn('relative', ring(on))}>
-              <Face source={'agent:' + a.slug} size={40} />
-              {(busy || state.needsYou) && (
-                <span
-                  className={cn(
-                    'absolute right-0 bottom-0 size-3 rounded-full border-2 border-[var(--glass-float)]',
-                    busy ? 'animate-pulse bg-ocre' : 'bg-tijolo',
-                  )}
-                />
-              )}
+    <div className="relative border-b">
+      {more.left && arrow(-1)}
+      {more.right && arrow(1)}
+      <div ref={strip} role="group" aria-label={t('Who the chat is with')} className="flex gap-1 overflow-x-auto px-2 py-2 [scrollbar-width:none]">
+        <button type="button" className={item} aria-pressed={!focus} onClick={() => onChoose('')}>
+          <span className={ring(!focus)}>
+            <span className="grid size-10 place-items-center rounded-full bg-ink-3 text-paper-dim">
+              <Users className="size-4.5" />
             </span>
-            <span className={cn('max-w-full truncate', on ? 'text-paper' : 'text-muted-foreground')}>{a.name}</span>
-          </button>
-        )
-      })}
+          </span>
+          <span className={cn('max-w-full truncate', !focus ? 'text-paper' : 'text-muted-foreground')}>{t('Everyone')}</span>
+        </button>
+        {agents.map((a) => {
+          const on = focus === a.slug
+          const state = turnState(a, now)
+          const busy = a.enabled && a.turn?.status === 'running'
+          return (
+            <button
+              key={a.slug}
+              type="button"
+              className={item}
+              aria-pressed={on}
+              title={`${a.name}: ${state.word}${state.detail ? ' · ' + state.detail : ''}`}
+              onClick={() => onChoose(on ? '' : a.slug)}
+            >
+              <span className={cn('relative', ring(on))}>
+                <Face source={'agent:' + a.slug} size={40} />
+                {(busy || state.needsYou) && (
+                  <span
+                    className={cn(
+                      'absolute right-0 bottom-0 size-3 rounded-full border-2 border-[var(--glass-float)]',
+                      busy ? 'animate-pulse bg-ocre' : 'bg-tijolo',
+                    )}
+                  />
+                )}
+              </span>
+              <span className={cn('max-w-full truncate', on ? 'text-paper' : 'text-muted-foreground')}>{a.name}</span>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

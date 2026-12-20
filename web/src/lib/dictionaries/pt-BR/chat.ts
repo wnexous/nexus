@@ -41,4 +41,6 @@ export default {
   'To whoever listens to': 'Para quem ouve',
   'Event type': 'Tipo do evento',
   'The type of the event: change it to reach who listens to another': 'O tipo do evento: muda pra chegar em quem ouve outro tipo',
+  'Earlier agents': 'Agentes anteriores',
+  'More agents': 'Mais agentes',
 }
