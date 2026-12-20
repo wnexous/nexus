@@ -294,6 +294,17 @@ func (b *Browser) attach(info targetInfo) {
 	// The same size always: the picture, the screenshots and where a click
 	// lands don't depend on a window nobody sees.
 	b.call(ctx, s, "Emulation.setDeviceMetricsOverride", map[string]any{"width": Width, "height": Height, "deviceScaleFactor": 1, "mobile": false}, nil)
+	// A browser here has no fingerprint, phone or key to sign in with. Asked
+	// for a passkey, Chrome alone waits for one until the site gives up, and
+	// a login hangs on it. A virtual authenticator whose user check always
+	// fails answers every passkey request at once with NotAllowedError, as
+	// if the person had said no: sites go on to the password, and no passkey
+	// is ever made in it. Without an authenticator at all, Chrome waits.
+	b.call(ctx, s, "WebAuthn.enable", map[string]any{"enableUI": false}, nil)
+	b.call(ctx, s, "WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
+		"protocol": "ctap2", "ctap2Version": "ctap2_1", "transport": "internal", "hasResidentKey": true,
+		"hasUserVerification": true, "isUserVerified": false, "automaticPresenceSimulation": true,
+	}}, nil)
 	b.mu.Lock()
 	b.last++
 	t := &Tab{n: b.last, target: info.TargetID, session: s, url: info.URL, title: info.Title, quiet: true, numbers: map[int64]int{},

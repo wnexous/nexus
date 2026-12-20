@@ -168,6 +168,9 @@ func TestRelay(t *testing.T) {
 		t.Fatalf("call: %+v %v", did, err)
 	}
 
+	if status := call(t, "POST", base+"/v1/browsers/compras/rename?to=loja", nil); status != http.StatusConflict {
+		t.Fatalf("rename while running: %d", status)
+	}
 	if status := call(t, "POST", base+"/v1/browsers/compras/stop", nil); status != http.StatusOK {
 		t.Fatalf("stop: %d", status)
 	}
@@ -178,6 +181,30 @@ func TestRelay(t *testing.T) {
 	}
 	if call(t, "GET", base+"/v1/browsers", &list); len(list) != 1 || list[0].Running {
 		t.Fatalf("list after the stop: %+v", list)
+	}
+	// Stopped, what it saved moves to another slug, but not over one that has
+	// something saved, nor to a slug that isn't one.
+	for _, bad := range []string{"..", "A", "a/b"} {
+		if status := call(t, "POST", base+"/v1/browsers/compras/rename?to="+bad, nil); status != http.StatusBadRequest {
+			t.Errorf("rename to %q: %d", bad, status)
+		}
+	}
+	if status := call(t, "POST", base+"/v1/browsers/compras/rename?to=loja", nil); status != http.StatusOK {
+		t.Fatalf("rename: %d", status)
+	}
+	if call(t, "GET", base+"/v1/browsers", &list); len(list) != 1 || list[0].Slug != "loja" {
+		t.Fatalf("list after the rename: %+v", list)
+	}
+	if status := call(t, "POST", base+"/v1/browsers/compras/start", nil); status != http.StatusOK {
+		t.Fatalf("start another: %d", status)
+	}
+	call(t, "POST", base+"/v1/browsers/compras/stop", nil)
+	if status := call(t, "POST", base+"/v1/browsers/compras/rename?to=loja", nil); status != http.StatusConflict {
+		t.Fatalf("rename over a saved one: %d", status)
+	}
+	call(t, "DELETE", base+"/v1/browsers/compras", nil)
+	if status := call(t, "POST", base+"/v1/browsers/loja/rename?to=compras", nil); status != http.StatusOK {
+		t.Fatalf("rename back: %d", status)
 	}
 	if status := call(t, "DELETE", base+"/v1/browsers/compras", nil); status != http.StatusOK {
 		t.Fatalf("delete: %d", status)

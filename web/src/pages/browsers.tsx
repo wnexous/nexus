@@ -214,9 +214,10 @@ export default function BrowsersPage() {
         <BrowserForm
           browser={editing === 'new' ? undefined : editing}
           agents={agents.data}
-          onSaved={() => {
+          onSaved={(saved) => {
             refresh()
             toast.success(t('Browser saved'))
+            if (editing !== 'new' && editing.slug === slug && saved !== slug) navigate('/browsers/' + saved, { replace: true })
             setEditing(undefined)
           }}
           onClose={() => setEditing(undefined)}
@@ -254,7 +255,7 @@ function limitOf(data?: Browsers) {
   return limit > 0 && limit < 2 ** 40 ? limit : 0
 }
 
-export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved: () => void; onClose: () => void }) {
+export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved: (slug: string) => void; onClose: () => void }) {
   const { browser } = props
   const [agents, setAgents] = useState(browser?.agents ?? [])
   const [all, setAll] = useState(browser?.all_agents ?? false)
@@ -272,14 +273,24 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
         notifications,
       }
       return browser
-        ? api('PUT', '/browsers/' + browser.slug, { ...common, enabled: browser.enabled })
+        ? api('PUT', '/browsers/' + browser.slug, { ...common, enabled: browser.enabled, slug: fields.slug })
         : api('POST', '/browsers', { ...common, slug: fields.slug })
     },
-    onSuccess: props.onSaved,
+    onSuccess: (_, fields) => props.onSaved(fields.slug || browser?.slug || ''),
   })
   return (
     <FormDialog title={browser ? browser.name : t('New browser')} submit={t('Save')} pending={save.isPending} onSubmit={save.mutate} onClose={props.onClose}>
-      <NameSlug isNew={!browser} name={browser?.name} slugMax={63} slugHint={t("It doesn't change later. It is what agents call the browser.")} />
+      <NameSlug
+        isNew={!browser}
+        name={browser?.name}
+        slug={browser?.slug}
+        slugMax={63}
+        slugHint={
+          browser
+            ? t("It is what agents call the browser, and it goes in its events' types. Changing it keeps the logins: an open browser closes and opens again. Events already created keep the old one, and prompts that name it don't change.")
+            : t('It is what agents call the browser, and it goes in its events\' types.')
+        }
+      />
       <Field label={t('What it is for')} hint={t('Agents read this: say which accounts it is signed in to and what can be done in it.')}>
         <Textarea name="description" defaultValue={browser?.description} rows={3} />
       </Field>

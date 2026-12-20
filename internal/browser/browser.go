@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -49,6 +50,9 @@ const (
 type Mistake string
 
 func (m Mistake) Error() string { return string(m) }
+
+// slugPattern is what a browser's slug may be, as the database checks.
+var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 // ErrDown is the browsers' host not answering.
 var ErrDown = Mistake("the browsers aren't running now. Tell the owner; don't try again in this turn")
@@ -327,6 +331,88 @@ func (m *Manager) Close(ctx context.Context, slug, who string) error {
 	b.conn.Close()
 	m.record(slug, who, "stop", "", "")
 	return err
+}
+
+// Rename gives a browser another slug. What it saved, its logins above all,
+// moves with it in the host, and what pointed at the old slug points at the
+// new one: its agents, watchers, requests, memory, place on the map and the subscriptions to
+// browser.<old>.<something>. Events that already happened keep the old
+// slug. An open browser closes for the move and opens again.
+func (m *Manager) Rename(ctx context.Context, from, to, who string) error {
+	if from == to {
+		return nil
+	}
+	if !slugPattern.MatchString(to) {
+		return Mistake("invalid slug: lowercase letters, digits, - and _, starting with a letter or digit")
+	}
+	if _, err := m.q.GetBrowser(ctx, to); err == nil {
+		return Mistake("there is already a browser " + to)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	// Nothing opens a browser while it moves: neither one kept open, nor an
+	// agent.
+	m.starting.Lock()
+	open := m.Get(from) != nil
+	if open {
+		if err := m.Close(ctx, from, who); err != nil {
+			m.starting.Unlock()
+			return err
+		}
+	}
+	err := m.move(ctx, from, to)
+	m.starting.Unlock()
+	if err != nil {
+		return err
+	}
+	m.record(to, who, "rename", "", from+" -> "+to)
+	m.changed(from)
+	m.changed(to)
+	if open {
+		_, err = m.Open(ctx, to, who)
+	}
+	return err
+}
+
+// move renames a closed browser in the host and in the database. The caller
+// holds m.starting.
+func (m *Manager) move(ctx context.Context, from, to string) error {
+	for range 100 { // Chrome and Nexus take a moment to let it go
+		stored, err := m.Stored(ctx)
+		if err != nil {
+			return err
+		}
+		if !stored[from].Running && m.Get(from) == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := m.host(ctx, http.MethodPost, "/v1/browsers/"+from+"/rename?to="+to, nil); err != nil {
+		return err
+	}
+	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error { return RenameRows(ctx, m.q.WithTx(tx), from, to) })
+	if err != nil { // what the host moved goes back
+		if back := m.host(context.WithoutCancel(ctx), http.MethodPost, "/v1/browsers/"+to+"/rename?to="+from, nil); back != nil {
+			log.Printf("browser %s: moving it back to %s in the host: %v", to, from, back)
+		}
+	}
+	return err
+}
+
+// RenameRows renames a browser in the database, and what points at it.
+func RenameRows(ctx context.Context, q *db.Queries, from, to string) error {
+	if n, err := q.RenameBrowser(ctx, db.RenameBrowserParams{Old: from, New: to}); err != nil {
+		return err
+	} else if n == 0 {
+		return pgx.ErrNoRows
+	}
+	return errors.Join(
+		q.RenameBrowserMemory(ctx, db.RenameBrowserMemoryParams{Old: from, New: to}),
+		q.RenameBrowserPlace(ctx, db.RenameBrowserPlaceParams{Old: from, New: to}),
+		q.RenameBrowserSubscriptions(ctx, db.RenameBrowserSubscriptionsParams{Old: from, New: to}),
+		q.RenameBrowserSentinelSubscriptions(ctx, db.RenameBrowserSentinelSubscriptionsParams{Old: from, New: to}),
+		q.RenameBrowserWebhookSubscriptions(ctx, db.RenameBrowserWebhookSubscriptionsParams{Old: from, New: to}),
+	)
 }
 
 // Forget deletes what a browser saved, its logins above all.

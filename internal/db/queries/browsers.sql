@@ -129,3 +129,34 @@ SELECT at, slug, memory FROM browser_memory WHERE at >= @since ORDER BY at;
 
 -- name: DeleteOldBrowserMemory :exec
 DELETE FROM browser_memory WHERE at < now() - interval '7 days';
+
+-- name: RenameBrowser :execrows
+-- Its agents, watchers, requests and actions follow by the foreign keys.
+UPDATE browsers SET slug = @new::text, updated_at = now() WHERE slug = @old::text;
+
+-- name: RenameBrowserMemory :exec
+UPDATE browser_memory SET slug = @new::text WHERE slug = @old::text;
+
+-- name: RenameBrowserSubscriptions :exec
+-- What listens to browser.<old>.<something> listens to browser.<new>.<something>.
+UPDATE subscriptions s SET event_type = 'browser.' || @new::text || substr(s.event_type, 9 + length(@old::text))
+WHERE starts_with(s.event_type, 'browser.' || @old::text || '.') AND NOT EXISTS (
+    SELECT 1 FROM subscriptions o WHERE o.agent_slug = s.agent_slug
+    AND o.event_type = 'browser.' || @new::text || substr(s.event_type, 9 + length(@old::text)));
+
+-- name: RenameBrowserSentinelSubscriptions :exec
+UPDATE sentinel_subscriptions s SET event_type = 'browser.' || @new::text || substr(s.event_type, 9 + length(@old::text))
+WHERE starts_with(s.event_type, 'browser.' || @old::text || '.') AND NOT EXISTS (
+    SELECT 1 FROM sentinel_subscriptions o WHERE o.sentinel_slug = s.sentinel_slug
+    AND o.event_type = 'browser.' || @new::text || substr(s.event_type, 9 + length(@old::text)));
+
+-- name: RenameBrowserWebhookSubscriptions :exec
+UPDATE webhook_subscriptions s SET event_type = 'browser.' || @new::text || substr(s.event_type, 9 + length(@old::text))
+WHERE starts_with(s.event_type, 'browser.' || @old::text || '.') AND NOT EXISTS (
+    SELECT 1 FROM webhook_subscriptions o WHERE o.webhook_slug = s.webhook_slug
+    AND o.event_type = 'browser.' || @new::text || substr(s.event_type, 9 + length(@old::text)));
+
+-- name: RenameBrowserPlace :exec
+-- Where the map put it.
+UPDATE map_places SET item = 'browser:' || @new::text WHERE item = 'browser:' || @old::text
+    AND NOT EXISTS (SELECT 1 FROM map_places WHERE item = 'browser:' || @new::text);

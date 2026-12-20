@@ -546,8 +546,11 @@ POST /api/browsers
   notifications}.
 
 PUT /api/browsers/{slug}
-: {name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled}. Turned
-  off, it closes.
+: {name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled, slug}. Turned
+  off, it closes. Another slug renames the browser: what it saved (its logins) moves with it, and
+  its agents, watchers, requests and the subscriptions to browser.<old>.<something> follow; events
+  that already happened keep the old slug, and prompts that name it don't change. An open browser
+  closes for the move and opens again.
 
 POST /api/browsers/{slug}/watchers
 : {slug, name, url, script, agents, only_changes (true if not given), max_per_hour (20 if not

@@ -52,7 +52,10 @@ export default {
   'Chrome sandbox on': 'sandbox do Chrome ligado',
   'Chrome sandbox off': 'sandbox do Chrome desligado',
   Save: 'Salvar',
-  "It doesn't change later. It is what agents call the browser.": 'Não muda depois. É como os agentes chamam o navegador.',
+  "It is what agents call the browser, and it goes in its events' types.":
+    'É como os agentes chamam o navegador, e vai nos tipos dos eventos dele.',
+  "It is what agents call the browser, and it goes in its events' types. Changing it keeps the logins: an open browser closes and opens again. Events already created keep the old one, and prompts that name it don't change.":
+    'É como os agentes chamam o navegador, e vai nos tipos dos eventos dele. Trocar mantém os logins: se estiver aberto, ele fecha e abre de novo. Os eventos já criados ficam com o antigo, e prompts que citam o nome não mudam.',
   'What it is for': 'Pra que serve',
   'Agents read this: say which accounts it is signed in to and what can be done in it.':
     'Os agentes leem isto: diga em quais contas ele está logado e o que pode ser feito nele.',

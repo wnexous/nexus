@@ -160,7 +160,8 @@ func (s *Server) createBrowser(_ http.ResponseWriter, r *http.Request) (any, err
 
 func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled bool   `json:"enabled"`
+		Slug    string `json:"slug"` // another slug: the browser moves to it, with its logins
 		browserInput
 	}
 	if err := read(r, &in); err != nil {
@@ -187,6 +188,18 @@ func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, err
 				}
 			}
 		}
+	}
+	if in.Slug != "" && in.Slug != slug {
+		var err error
+		if s.browsers != nil {
+			err = s.browsers.Rename(r.Context(), slug, in.Slug, who(r))
+		} else {
+			err = s.inTx(r.Context(), func(q *db.Queries) error { return browser.RenameRows(r.Context(), q, slug, in.Slug) })
+		}
+		if err != nil {
+			return nil, err
+		}
+		slug = in.Slug
 	}
 	err := s.inTx(r.Context(), func(q *db.Queries) error {
 		err := found(q.UpdateBrowser(r.Context(), db.UpdateBrowserParams{Slug: slug, Name: in.Name, Description: in.Description, Enabled: in.Enabled, AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen, Notifications: in.Notifications}))
