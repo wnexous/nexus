@@ -2693,6 +2693,25 @@ func TestBigFiles(t *testing.T) {
 	}
 }
 
+// An event a person makes names them; one an agent makes through the API
+// doesn't.
+func TestEventPerson(t *testing.T) {
+	c, pool := setup(t)
+	c.login()
+	var me struct{ Handle string }
+	c.do("GET", "/api/me", nil, 200, &me)
+	var e struct{ Source, Person string }
+	c.do("POST", "/api/events", object{"event_type": "chat", "context": "oi"}, 200, &e)
+	if me.Handle == "" || e.Source != "user" || e.Person != me.Handle {
+		t.Errorf("event = %+v, me = %+v", e, me)
+	}
+	q := db.New(pool)
+	feed, err := q.ListEvents(ctx, db.ListEventsParams{MaxEvents: 1})
+	if err != nil || len(feed) != 1 || feed[0].Person != me.Handle {
+		t.Errorf("feed = %+v, %v", feed, err)
+	}
+}
+
 func TestFolderRoutes(t *testing.T) {
 	c, _ := setup(t)
 	c.login()

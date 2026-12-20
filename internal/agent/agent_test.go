@@ -183,6 +183,33 @@ func texts(messages []json.RawMessage) (out []string) {
 	return out
 }
 
+// An event a person wrote tells the agent who they are, by their profile.
+func TestPersonInEvent(t *testing.T) {
+	fake := &llm.Fake{Replies: []llm.Reply{llm.Text(""), llm.Text(""), llm.Text("")}}
+	r, q, _ := setup(t, fake)
+	addAgent(t, q, "ana")
+	handle, err := q.CreateUser(ctx, db.CreateUserParams{Email: "ramon@example.com", Name: "Ramon", PasswordHash: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SaveProfileLook(ctx, db.SaveProfileLookParams{Handle: handle, Bio: "Amigo do André, edita vídeos.", Language: "pt-BR"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "chat", Context: "oi", Agents: []string{"ana"}, Source: "user", Person: handle}); err != nil {
+		t.Fatal(err)
+	}
+	send(t, q, "ana", "sem pessoa")
+	turn1(t, r, "ana")
+	var user struct{ Content string }
+	if err := json.Unmarshal(fake.Requests()[0].Messages[1], &user); err != nil {
+		t.Fatal(err)
+	}
+	want := `"source":"user","person":{"handle":"` + handle + `","name":"Ramon","bio":"Amigo do André, edita vídeos."},"at"`
+	if !strings.Contains(user.Content, want) || strings.Count(user.Content, `"person"`) != 1 {
+		t.Errorf("events:\n%s\nwant %s", user.Content, want)
+	}
+}
+
 func TestTurn(t *testing.T) {
 	fake := &llm.Fake{Replies: []llm.Reply{say("greeting", "hello\x00 there"), llm.Text("discarded")}}
 	r, q, pool := setup(t, fake)

@@ -169,7 +169,7 @@ func (q *Queries) ListSentinels(ctx context.Context) ([]ListSentinelsRow, error)
 }
 
 const nextSentinelEvent = `-- name: NextSentinelEvent :one
-SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe FROM sentinel_deliveries d
+SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe, e.person FROM sentinel_deliveries d
 JOIN events e ON e.id = d.event_id
 WHERE d.sentinel_slug = $1 AND d.status = 'new' AND (d.retry_at IS NULL OR d.retry_at <= now())
 ORDER BY e.seq
@@ -193,6 +193,7 @@ func (q *Queries) NextSentinelEvent(ctx context.Context, slug string) (Event, er
 		&i.ID,
 		&i.ParentIds,
 		&i.Dedupe,
+		&i.Person,
 	)
 	return i, err
 }

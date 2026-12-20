@@ -27,11 +27,11 @@ WITH receivers AS (
     -- instagram.<slug>.send is sent by that account.
     SELECT slug FROM instagrams WHERE @event_type = 'instagram.' || slug || '.send'
 ), event AS (
-    INSERT INTO events (event_type, context, status, status_context, source, parent_ids, hops, dedupe)
+    INSERT INTO events (event_type, context, status, status_context, source, person, parent_ids, hops, dedupe)
     SELECT @event_type, @context,
            CASE WHEN delivers THEN 'new' ELSE 'done' END,
            CASE WHEN NOT delivers THEN 'no agent to receive it' END,
-           @source::text, coalesce(@parent_ids::text[], '{}'), -- a nil slice is null
+           @source::text, @person::text, coalesce(@parent_ids::text[], '{}'), -- a nil slice is null
            coalesce((SELECT max(p.hops) + 1 FROM events p WHERE p.id = ANY (@parent_ids::text[])), 0),
            sqlc.narg(dedupe)::text
     FROM (SELECT EXISTS (SELECT FROM receivers) OR EXISTS (SELECT FROM sentinels)

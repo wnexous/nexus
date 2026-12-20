@@ -203,6 +203,7 @@ type Event struct {
 	ID            string    `json:"id"`
 	ParentIds     []string  `json:"parent_ids"`
 	Dedupe        *string   `json:"dedupe"`
+	Person        string    `json:"person"`
 }
 
 type EventDelivery struct {
@@ -230,6 +231,7 @@ type EventFeed struct {
 	ID            string          `json:"id"`
 	ParentIds     []string        `json:"parent_ids"`
 	Dedupe        *string         `json:"dedupe"`
+	Person        string          `json:"person"`
 	Deliveries    json.RawMessage `json:"deliveries"`
 }
 

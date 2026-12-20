@@ -101,6 +101,7 @@ export type Event = {
   status: DeliveryStatus
   status_context: string | null
   source: string
+  person: string // the handle of the person who made it, or ''
   parent_ids: string[]
   hops: number
   created_at: string

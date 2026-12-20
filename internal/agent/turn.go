@@ -483,7 +483,7 @@ func (run *run) opening(ctx context.Context, events []db.Event) (string, error) 
 		return "", err
 	}
 	sb.WriteString(tasksNote(tasks))
-	sb.WriteString(describe(events))
+	sb.WriteString(run.describe(ctx, events))
 	sb.WriteString(run.recall(ctx, events))
 	return sb.String(), nil
 }
@@ -762,7 +762,7 @@ func (run *run) loop(ctx context.Context) error {
 				for _, e := range arrived {
 					ids = append(ids, e.ID)
 				}
-				note.WriteString("While you worked, more arrived. " + describe(arrived))
+				note.WriteString("While you worked, more arrived. " + run.describe(ctx, arrived))
 			}
 		}
 		if note.Len() > 0 {
@@ -1018,7 +1018,7 @@ func (run *run) compact(ctx context.Context, must bool) error {
 		if err != nil {
 			return err
 		}
-		text += recap + midTurn + " about the events below, which you already read: your summary says what you did about them. Go on from where you were. " + describe(run.t.events)
+		text += recap + midTurn + " about the events below, which you already read: your summary says what you did about them. Go on from where you were. " + run.describe(ctx, run.t.events)
 	}
 	var next db.AgentSession
 	err = pgx.BeginFunc(ctx, run.r.Pool, func(tx pgx.Tx) error {
@@ -1171,19 +1171,46 @@ func wire(messages []json.RawMessage) []json.RawMessage {
 	return out
 }
 
+// person is who made an event, as an agent is told: what their profile says.
+type person struct {
+	Handle string `json:"handle"`
+	Name   string `json:"name,omitempty"`
+	Bio    string `json:"bio,omitempty"`
+}
+
+// maxBio is the most of a profile's bio an event carries.
+const maxBio = 500
+
+// describe turns events into a message, with the profile of each person who
+// made one, so that the agent knows who wrote.
+func (run *run) describe(ctx context.Context, events []db.Event) string {
+	people := map[string]*person{}
+	for _, e := range events {
+		if e.Person == "" || people[e.Person] != nil {
+			continue
+		}
+		people[e.Person] = &person{Handle: e.Person}
+		if p, err := run.q.GetProfile(ctx, e.Person); err == nil {
+			people[e.Person] = &person{Handle: p.Handle, Name: p.Name, Bio: short(strings.TrimSpace(p.Bio), maxBio)}
+		}
+	}
+	return describe(events, people)
+}
+
 // describe turns events into a message. JSON keeps an event's text from
 // passing for another event.
-func describe(events []db.Event) string {
+func describe(events []db.Event, people map[string]*person) string {
 	var sb strings.Builder
 	sb.WriteString("New events:\n")
 	for _, e := range events {
 		sb.Write(llm.JSON(struct {
-			ID      string `json:"id"`
-			Type    string `json:"type"`
-			Source  string `json:"source"`
-			At      string `json:"at"`
-			Context string `json:"context"`
-		}{e.ID, e.EventType, e.Source, e.CreatedAt.In(time.Local).Format(time.RFC3339), e.Context})) // the zone of the clock line
+			ID      string  `json:"id"`
+			Type    string  `json:"type"`
+			Source  string  `json:"source"`
+			Person  *person `json:"person,omitempty"`
+			At      string  `json:"at"`
+			Context string  `json:"context"`
+		}{e.ID, e.EventType, e.Source, people[e.Person], e.CreatedAt.In(time.Local).Format(time.RFC3339), e.Context})) // the zone of the clock line
 		sb.WriteByte('\n')
 	}
 	return sb.String()

@@ -18,7 +18,7 @@ GET /api/events
 : The newest 100 events first. Query: type (a pattern, may repeat), status (new, pending, done),
   agent (events from or to that agent), before (an event id, for the next page). Each has id,
   event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, instagram:<slug>, nexus),
-  status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
+  person (the handle of the person who made it, logged in; "" otherwise), status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
   "whatsapp:<slug>": {status, reason}}. While a turn of the agent has the event, its delivery is still
   new, even if the agent already answered, and has reading: true, or waiting: true if that turn waits
   for its provider. Events nexus.agent.<slug>.waiting and .failed are Nexus telling that an
@@ -29,7 +29,8 @@ POST /api/events
 : {event_type, context, agents: [slugs, optional]}. Creates an event, for the agents subscribed to its
   type and those given, but not of a type that starts with nexus., which is Nexus's own. Its source is
   user, even when an agent creates it: for an agent's own event,
-  use the emit tool.
+  use the emit tool. Made by a person logged in, it names them in person, and the agents that get it
+  are told who they are by their profile.
 
 POST /api/events/{id}/retry
 : {agent}: gives the event to that agent again, or to "sentinel:<slug>", or sends it again by

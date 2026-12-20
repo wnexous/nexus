@@ -56,9 +56,16 @@ func (s *Server) createEvent(_ http.ResponseWriter, r *http.Request) (any, error
 	if strings.HasPrefix(in.EventType, "nexus.") {
 		return nil, fail(http.StatusBadRequest, "types that start with nexus. are for what Nexus itself tells")
 	}
-	// An agent creates it as a person would.
+	// An agent creates it as a person would. A person logged in is named in
+	// it, so that the agent that gets it knows who wrote.
+	var person string
+	if caller.Agent(r.Context()) == "" {
+		if user, err := s.q.UserBySession(r.Context(), sessionHash(r)); err == nil {
+			person = user.Handle
+		}
+	}
 	id, err := s.q.CreateEvent(r.Context(), db.CreateEventParams{
-		EventType: in.EventType, Context: in.Context, Agents: in.Agents, Source: "user", ParentIds: caller.Parents(r.Context()),
+		EventType: in.EventType, Context: in.Context, Agents: in.Agents, Source: "user", Person: person, ParentIds: caller.Parents(r.Context()),
 	})
 	if err != nil {
 		return nil, err

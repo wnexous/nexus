@@ -779,7 +779,7 @@ func (d *driven) arrived(ctx context.Context) error {
 	for i, e := range arrived {
 		ids[i] = e.ID
 	}
-	note := "While you worked, more arrived. " + describe(arrived)
+	note := "While you worked, more arrived. " + run.describe(ctx, arrived)
 	err = run.append(ctx, llm.User(note), func(q *db.Queries) error {
 		return q.TakeEvents(ctx, db.TakeEventsParams{TurnID: &run.turn.ID, Agent: run.agent.Slug, Ids: ids})
 	})

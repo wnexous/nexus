@@ -32,13 +32,13 @@ WITH receivers AS (
     -- instagram.<slug>.send is sent by that account.
     SELECT slug FROM instagrams WHERE $2 = 'instagram.' || slug || '.send'
 ), event AS (
-    INSERT INTO events (event_type, context, status, status_context, source, parent_ids, hops, dedupe)
+    INSERT INTO events (event_type, context, status, status_context, source, person, parent_ids, hops, dedupe)
     SELECT $2, $4,
            CASE WHEN delivers THEN 'new' ELSE 'done' END,
            CASE WHEN NOT delivers THEN 'no agent to receive it' END,
-           $3::text, coalesce($5::text[], '{}'), -- a nil slice is null
-           coalesce((SELECT max(p.hops) + 1 FROM events p WHERE p.id = ANY ($5::text[])), 0),
-           $6::text
+           $3::text, $5::text, coalesce($6::text[], '{}'), -- a nil slice is null
+           coalesce((SELECT max(p.hops) + 1 FROM events p WHERE p.id = ANY ($6::text[])), 0),
+           $7::text
     FROM (SELECT EXISTS (SELECT FROM receivers) OR EXISTS (SELECT FROM sentinels)
                  OR EXISTS (SELECT FROM numbers) OR EXISTS (SELECT FROM accounts) AS delivers) AS r
     -- The same call again creates nothing: no row comes back, and EventByDedupe finds the first.
@@ -72,6 +72,7 @@ type CreateEventParams struct {
 	EventType string   `json:"event_type"`
 	Source    string   `json:"source"`
 	Context   string   `json:"context"`
+	Person    string   `json:"person"`
 	ParentIds []string `json:"parent_ids"`
 	Dedupe    *string  `json:"dedupe"`
 }
@@ -89,6 +90,7 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (strin
 		arg.EventType,
 		arg.Source,
 		arg.Context,
+		arg.Person,
 		arg.ParentIds,
 		arg.Dedupe,
 	)
@@ -189,7 +191,7 @@ func (q *Queries) FinishEvents(ctx context.Context, turnID *string) error {
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT seq, event_type, context, status, status_context, source, hops, created_at, updated_at, id, parent_ids, dedupe, deliveries FROM event_feed WHERE id = $1
+SELECT seq, event_type, context, status, status_context, source, hops, created_at, updated_at, id, parent_ids, dedupe, person, deliveries FROM event_feed WHERE id = $1
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id string) (EventFeed, error) {
@@ -208,6 +210,7 @@ func (q *Queries) GetEvent(ctx context.Context, id string) (EventFeed, error) {
 		&i.ID,
 		&i.ParentIds,
 		&i.Dedupe,
+		&i.Person,
 		&i.Deliveries,
 	)
 	return i, err
@@ -230,7 +233,7 @@ func (q *Queries) HasDelivery(ctx context.Context, arg HasDeliveryParams) (bool,
 }
 
 const inbox = `-- name: Inbox :many
-SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe FROM event_deliveries d
+SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe, e.person FROM event_deliveries d
 JOIN events e ON e.id = d.event_id
 WHERE d.agent_slug = $1 AND d.status = 'new' AND (d.retry_at IS NULL OR d.retry_at <= now())
   AND NOT EXISTS (SELECT FROM turns t WHERE t.id = d.turn_id AND t.status IN ('running', 'waiting'))
@@ -267,6 +270,7 @@ func (q *Queries) Inbox(ctx context.Context, arg InboxParams) ([]Event, error) {
 			&i.ID,
 			&i.ParentIds,
 			&i.Dedupe,
+			&i.Person,
 		); err != nil {
 			return nil, err
 		}
@@ -307,7 +311,7 @@ func (q *Queries) ListEventTypes(ctx context.Context) ([]string, error) {
 }
 
 const listEvents = `-- name: ListEvents :many
-SELECT seq, event_type, context, status, status_context, source, hops, created_at, updated_at, id, parent_ids, dedupe, deliveries FROM event_feed e
+SELECT seq, event_type, context, status, status_context, source, hops, created_at, updated_at, id, parent_ids, dedupe, person, deliveries FROM event_feed e
 WHERE (coalesce(cardinality($1::text[]), 0) = 0 OR EXISTS (SELECT FROM unnest($1::text[]) AS pattern WHERE type_matches(e.event_type, pattern)))
   AND ($2::text IS NULL OR e.status = $2)
   AND ($3::text IS NULL OR e.source = 'agent:' || $3::text
@@ -356,6 +360,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]Event
 			&i.ID,
 			&i.ParentIds,
 			&i.Dedupe,
+			&i.Person,
 			&i.Deliveries,
 		); err != nil {
 			return nil, err
@@ -540,7 +545,7 @@ func (q *Queries) TriedBefore(ctx context.Context, arg TriedBeforeParams) ([]Tri
 }
 
 const turnEvents = `-- name: TurnEvents :many
-SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe FROM event_deliveries d
+SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe, e.person FROM event_deliveries d
 JOIN events e ON e.id = d.event_id
 WHERE d.turn_id = $1 AND d.status = 'new'
 ORDER BY e.seq
@@ -569,6 +574,7 @@ func (q *Queries) TurnEvents(ctx context.Context, turnID *string) ([]Event, erro
 			&i.ID,
 			&i.ParentIds,
 			&i.Dedupe,
+			&i.Person,
 		); err != nil {
 			return nil, err
 		}

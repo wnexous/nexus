@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { ListFilter, MessageSquare, Minus, PanelRight, Paperclip, PictureInPicture2, SendHorizontal, Users } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, Navigate } from 'react-router'
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { type Agent, api, type Event, type User } from '@/lib/api'
+import { type Agent, api, type Event } from '@/lib/api'
 import { message, type Pending, pending, send as keep } from '@/lib/attachments'
 import { useEvents, useEventTypes } from '@/lib/events'
 import { locale, t, tn } from '@/lib/i18n'
@@ -373,7 +373,7 @@ function Chat(props: {
     const older = events[i + 1]
     const day = dayOf(e.created_at)
     const sameDay = !!older && dayOf(older.created_at) === day
-    const first = !sameDay || older.source !== e.source || Date.parse(e.created_at) - Date.parse(older.created_at) > groupGap
+    const first = !sameDay || older.source !== e.source || older.person !== e.person || Date.parse(e.created_at) - Date.parse(older.created_at) > groupGap
     rows.push(<Message key={e.id} event={e} first={first} />)
     if (!sameDay) rows.push(<Day key={'day-' + e.id} at={e.created_at} />)
   })
@@ -521,11 +521,10 @@ function Day({ at }: { at: string }) {
 
 // Face is who wrote, as a round picture: an agent's or a person's photo or
 // mark, or the icon of what else it was (a cron, a sentinel, WhatsApp...).
-function Face({ source, size }: { source: string; size: number }) {
-  const me = useQueryClient().getQueryData<User | null>(['me'])
+function Face({ source, person, size }: { source: string; person?: string; size: number }) {
   const at = source.indexOf(':')
   const kind = at < 0 ? source : source.slice(0, at)
-  const handle = kind === 'agent' ? source.slice(at + 1) : kind === 'user' ? (me?.handle ?? '') : ''
+  const handle = kind === 'agent' ? source.slice(at + 1) : kind === 'user' ? (person ?? '') : ''
   return (
     <span className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-ink-3 text-muted-foreground" style={{ width: size, height: size }}>
       {handle ? <Mark name={handle} size={size} className="rounded-none" /> : <Source source={source} size={size} bare />}
@@ -733,6 +732,8 @@ function Message({ event, first }: { event: Event; first: boolean }) {
   const at = event.source.indexOf(':')
   const handle = at < 0 ? '' : event.source.slice(at + 1)
   const name = event.source.startsWith('agent:') ? (profiles?.find((p) => p.handle === handle)?.name ?? handle) : handle || event.source
+  // Who wrote it, when a person did: several people may use Nexus.
+  const person = event.person ? (profiles?.find((p) => p.handle === event.person)?.name ?? event.person) : ''
   const time = new Date(event.created_at).toLocaleTimeString(locale(), { timeStyle: 'short' })
   const typed = event.event_type !== 'chat'
   return (
@@ -742,6 +743,7 @@ function Message({ event, first }: { event: Event; first: boolean }) {
         {first && (
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
             {!mine && <span className="truncate font-medium text-paper-dim">{name}</span>}
+            {mine && person && <span className="truncate font-medium text-paper-dim">{person}</span>}
             {typed && <span className="mono text-[11px]">{event.event_type}</span>}
             <time dateTime={event.created_at} title={new Date(event.created_at).toLocaleString(locale())}>
               {time}
@@ -764,6 +766,7 @@ function Message({ event, first }: { event: Event; first: boolean }) {
         ))}
         <Receipts event={event} />
       </div>
+      {mine && event.person && <span className="w-7 shrink-0">{first && <Face source="user" person={event.person} size={28} />}</span>}
     </div>
   )
 }
