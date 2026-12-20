@@ -2,7 +2,7 @@
 // Meta's Instagram API: what Meta's webhooks send of an account (a direct
 // message, a comment, a reaction, ...) becomes an event
 // instagram.<slug>.<field>, and an event
-// instagram.<slug>.enviar is sent by the account (a direct message, a
+// instagram.<slug>.send is sent by the account (a direct message, a
 // private reply to a comment, or a public reply under it).
 //
 // It is WhatsApp's sibling (package whatsapp): an integration of the kind

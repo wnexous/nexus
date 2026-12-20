@@ -315,7 +315,7 @@ func TestReceive(t *testing.T) {
 	}
 }
 
-// An event instagram.<slug>.enviar goes as it asks: a direct message, a
+// An event instagram.<slug>.send goes as it asks: a direct message, a
 // public reply under a comment, or a private one; a text alone answers what
 // it follows from. What Meta refuses for good tells the agent.
 func TestSend(t *testing.T) {
@@ -341,14 +341,14 @@ func testSend(t *testing.T, login string) {
 	comment := ev("instagram.loja.comments", `{"comment_id": "c1", "from": "IGSID-bia", "text": "price?"}`, "instagram:loja")
 	tapped := ev("instagram.loja.messaging_postbacks", `{"from": "IGSID-dani", "postback": {"mid": "mid.3", "payload": "PRICES"}}`, "instagram:loja")
 	mention := ev("instagram.loja.mentions", `{"comment_id": "c7", "media_id": "m9"}`, "instagram:loja")
-	ev("instagram.loja.enviar", "Yes, we ship to Portugal.", "agent:mira", dm)
-	ev("instagram.loja.enviar", "It's R$ 289.", "agent:mira", comment)
-	ev("instagram.loja.enviar", `{"comment": "c1", "private": true, "text": "Sent you the details!"}`, "agent:mira")
-	ev("instagram.loja.enviar", `{"to": "IGSID-caio", "text": "Hello"}`, "agent:mira")
-	ev("instagram.loja.enviar", "From R$ 189.", "agent:mira", tapped)
-	lost := ev("instagram.loja.enviar", "to nobody", "agent:mira")
+	ev("instagram.loja.send", "Yes, we ship to Portugal.", "agent:mira", dm)
+	ev("instagram.loja.send", "It's R$ 289.", "agent:mira", comment)
+	ev("instagram.loja.send", `{"comment": "c1", "private": true, "text": "Sent you the details!"}`, "agent:mira")
+	ev("instagram.loja.send", `{"to": "IGSID-caio", "text": "Hello"}`, "agent:mira")
+	ev("instagram.loja.send", "From R$ 189.", "agent:mira", tapped)
+	lost := ev("instagram.loja.send", "to nobody", "agent:mira")
 	// A mention is under a post of someone else's: it isn't answered under it.
-	unanswerable := ev("instagram.loja.enviar", "thanks!", "agent:mira", mention)
+	unanswerable := ev("instagram.loja.send", "thanks!", "agent:mira", mention)
 
 	r := &Runner{Pool: pool}
 	r.SendAll(ctx, q)
@@ -363,7 +363,7 @@ func testSend(t *testing.T, login string) {
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
-	sent := events(t, pool, "instagram.loja.enviar")
+	sent := events(t, pool, "instagram.loja.send")
 	for _, e := range sent[:5] {
 		if got, _ := q.GetEvent(ctx, e.ID); got.Status != "done" {
 			t.Errorf("event %s is %s", e.ID, got.Status)
@@ -375,7 +375,7 @@ func testSend(t *testing.T, login string) {
 			t.Errorf("the lost one is %s", got.Status)
 		}
 	}
-	unsent := events(t, pool, "instagram.loja.nao-enviada")
+	unsent := events(t, pool, "instagram.loja.send_failed")
 	if len(unsent) != 2 || !strings.Contains(unsent[0].Context, "answers no message nor comment") {
 		t.Errorf("unsent: %+v", unsent)
 	}
@@ -384,16 +384,16 @@ func testSend(t *testing.T, login string) {
 	g.mu.Lock()
 	g.fail = "/" + Version + "/17841400000000001/messages"
 	g.mu.Unlock()
-	late := ev("instagram.loja.enviar", `{"to": "IGSID-ana", "text": "late"}`, "agent:mira")
+	late := ev("instagram.loja.send", `{"to": "IGSID-ana", "text": "late"}`, "agent:mira")
 	r.SendAll(ctx, q)
 	if got, _ := q.GetEvent(ctx, late); got.Status != "pending" {
 		t.Errorf("a refused one is %s", got.Status)
 	}
-	if got := events(t, pool, "instagram.loja.nao-enviada"); len(got) != 3 || !strings.Contains(got[2].Context, "outside of allowed window") {
+	if got := events(t, pool, "instagram.loja.send_failed"); len(got) != 3 || !strings.Contains(got[2].Context, "outside of allowed window") {
 		t.Errorf("unsent after a refusal: %+v", got)
 	}
 	// A direct message over 1000 bytes isn't sent at all.
-	long := ev("instagram.loja.enviar", `{"to": "IGSID-ana", "text": "`+strings.Repeat("a", 1001)+`"}`, "agent:mira")
+	long := ev("instagram.loja.send", `{"to": "IGSID-ana", "text": "`+strings.Repeat("a", 1001)+`"}`, "agent:mira")
 	r.SendAll(ctx, q)
 	if got, _ := q.GetEvent(ctx, long); got.Status != "pending" {
 		t.Errorf("a long one is %s", got.Status)

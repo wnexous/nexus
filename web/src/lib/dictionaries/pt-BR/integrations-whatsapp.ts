@@ -60,7 +60,7 @@ export default {
   "The server's instances that aren't in Nexus yet.": 'As instâncias do servidor que ainda não estão no Nexus.',
   Choose: 'Escolha',
   '{instance}, disconnected': '{instance}, desconectada',
-  "Goes in the event types, as in whatsapp.<slug>.mensagem, and doesn't change later.":
-    'Vai nos tipos de evento, como whatsapp.<slug>.mensagem, e não muda depois.',
+  "Goes in the event types, as in whatsapp.<slug>.message, and doesn't change later.":
+    'Vai nos tipos de evento, como whatsapp.<slug>.message, e não muda depois.',
   'Become events': 'Viram eventos',
 }

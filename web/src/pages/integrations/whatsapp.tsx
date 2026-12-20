@@ -18,19 +18,19 @@ import type { IntegrationKind } from './index'
 
 // What each kind of event is, in the words of the page.
 const kindNames: Record<string, string> = {
-  mensagem: 'received messages',
-  enviada: 'messages sent by the number',
-  leitura: 'delivery and read receipts',
-  presenca: 'online and typing',
-  conversa: 'archived chats',
-  historico: 'synced history',
-  chamada: 'calls',
-  conexao: "the number's connection",
-  etiqueta: 'labels',
-  contato: 'contacts and names',
-  perfil: 'photos and status messages',
-  grupo: 'groups',
-  canal: 'channels',
+  message: 'received messages',
+  sent: 'messages sent by the number',
+  read: 'delivery and read receipts',
+  presence: 'online and typing',
+  archive: 'archived chats',
+  history: 'synced history',
+  call: 'calls',
+  connection: "the number's connection",
+  label: 'labels',
+  contact: 'contacts and names',
+  profile: 'photos and status messages',
+  group: 'groups',
+  channel: 'channels',
 }
 
 function formatTime(time: string | null) {
@@ -78,12 +78,12 @@ function Info() {
           text="Each number is an instance that already exists on the Evolution Go server, already linked: Nexus doesn't create, link or delete instances. It turns what happens into {kindType} events, only of the kinds ticked on each number. The event keeps what matters in the message and leaves out what only the WhatsApp app uses (keys, hashes, thumbnails). HD video and album photos come from WhatsApp as separate messages: each becomes an event with its own file, saying which message it is part of. To answer, create a {send} event with the text: it goes to the chat of the message it answers (each incoming message already tells agents this), even when the answer goes out later, because of the result of a command or of an alarm that came from that message; or with {to}. To send a file, use {file} or {url}: it goes as a photo (JPEG, PNG, WebP), video (MP4), audio (any kind, it becomes a voice message) or document, by the file's type, or by the {type} given. A file from the files can be up to 20 MB. If it fails, it tries again after 1 and 2 minutes, and the event is left pending; what has no way to go (no chat to answer, a file that doesn't exist) is left pending at once. The agent that asked is told with a {notSent} event, and what is wrong from the start is refused before it becomes an event. For everything else, such as polls, stickers, reactions, groups and labels, use {call}, which calls any Evolution route as that number. Details in {docs}."
           nodes={{
             kindType: <span className="font-mono">{t('whatsapp.<slug>.<kind>')}</span>,
-            send: <span className="font-mono">whatsapp.&lt;slug&gt;.enviar</span>,
+            send: <span className="font-mono">whatsapp.&lt;slug&gt;.send</span>,
             to: <span className="font-mono">{'{"to": ..., "text": ...}'}</span>,
             file: <span className="font-mono">{t('{"file": "<path in the files>", "caption": ...}')}</span>,
             url: <span className="font-mono">{'{"url": ..., "caption": ...}'}</span>,
             type: <span className="font-mono">type</span>,
-            notSent: <span className="font-mono">whatsapp.&lt;slug&gt;.nao-enviada</span>,
+            notSent: <span className="font-mono">whatsapp.&lt;slug&gt;.send_failed</span>,
             call: <span className="font-mono">POST /api/whatsapps/&lt;slug&gt;/call</span>,
             docs: (
               <a className="underline" href="/api/docs" target="_blank" rel="noreferrer">
@@ -104,7 +104,7 @@ function Info() {
           nodes={{
             media: <span className="font-mono">POST /api/events/&lt;id&gt;/media</span>,
             all: <span className="font-mono">whatsapp.&lt;slug&gt;.*</span>,
-            sent: <span className="font-mono">enviada</span>,
+            sent: <span className="font-mono">sent</span>,
           }}
         />
       </p>
@@ -292,7 +292,7 @@ function WhatsappForm(props: {
           </Field>
         </>
       )}
-      <NameSlug isNew={!props.number} name={props.number?.name} slugHint={t("Goes in the event types, as in whatsapp.<slug>.mensagem, and doesn't change later.")} />
+      <NameSlug isNew={!props.number} name={props.number?.name} slugHint={t("Goes in the event types, as in whatsapp.<slug>.message, and doesn't change later.")} />
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">{t('Become events')}</p>
         <div className="flex flex-wrap gap-1">

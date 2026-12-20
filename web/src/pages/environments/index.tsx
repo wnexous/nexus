@@ -235,7 +235,7 @@ function About() {
     ],
     [
       'Commands',
-      "Every command runs detached on the server, in a folder ~/.nexus/jobs/: the agent waits up to 2 minutes; past that it moves on, and the result arrives as an ssh.<environment>.resultado event. A deploy or an outage of Nexus doesn't kill the command. A command has up to 24 hours: after that Nexus kills it and the event says so; if the server restarts and the command is gone, the event says it is gone. Of each output the agent gets up to 20 KB (of a larger one, the start and the end), and the whole output stays in the command's folder for 7 days. The server needs sh, nohup and a home it can write to.",
+      "Every command runs detached on the server, in a folder ~/.nexus/jobs/: the agent waits up to 2 minutes; past that it moves on, and the result arrives as an ssh.<environment>.result event. A deploy or an outage of Nexus doesn't kill the command. A command has up to 24 hours: after that Nexus kills it and the event says so; if the server restarts and the command is gone, the event says it is gone. Of each output the agent gets up to 20 KB (of a larger one, the start and the end), and the whole output stays in the command's folder for 7 days. The server needs sh, nohup and a home it can write to.",
     ],
     [
       'Files',

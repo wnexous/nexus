@@ -108,7 +108,7 @@ func (r *Runner) lookAtJob(ctx context.Context, q *db.Queries, job db.Job) error
 	// tries again, and the event, which has the job as its key, is not doubled.
 	dedupe := "job:" + job.ID
 	_, err = q.CreateEvent(ctx, db.CreateEventParams{
-		EventType: "ssh." + job.Connection + ".resultado", Source: "ssh:" + job.Connection, Context: clean(string(llm.JSON(result))),
+		EventType: "ssh." + job.Connection + ".result", Source: "ssh:" + job.Connection, Context: clean(string(llm.JSON(result))),
 		Agents: []string{job.AgentSlug}, ParentIds: job.ParentIds, Dedupe: &dedupe,
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

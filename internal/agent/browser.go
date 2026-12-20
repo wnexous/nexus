@@ -134,7 +134,7 @@ func init() {
 		},
 		tool{
 			name: "browser_ask", effect: repeats, needs: "browser", args: browserAskArgs{},
-			def: `{"type":"function","function":{"name":"browser_ask","description":"Ask the owner to do in the browser what you can't or mustn't: log in, type a password or a code that arrives on their phone, solve a captcha, confirm a payment. The owner is told, sees the browser live and takes the mouse and keyboard. Don't wait and don't try again: end your turn. When they finish you get an event browser.<slug>.devolvido directed to you, with the page as it is then; if they refuse, browser.<slug>.recusado.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"reason":{"type":"string","description":"what the owner must do, in their language, like: Entrar na conta do banco e digitar o código do SMS"},"event_id":{"type":"string","description":"one of your events that depends on this: it is set aside as pending for you (optional)"}},"required":["browser","reason"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_ask","description":"Ask the owner to do in the browser what you can't or mustn't: log in, type a password or a code that arrives on their phone, solve a captcha, confirm a payment. The owner is told, sees the browser live and takes the mouse and keyboard. Don't wait and don't try again: end your turn. When they finish you get an event browser.<slug>.returned directed to you, with the page as it is then; if they refuse, browser.<slug>.declined.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"reason":{"type":"string","description":"what the owner must do, in their language, like: Entrar na conta do banco e digitar o código do SMS"},"event_id":{"type":"string","description":"one of your events that depends on this: it is set aside as pending for you (optional)"}},"required":["browser","reason"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserAskArgs) (string, error) {
 				return t.browserAsk(ctx, a)
 			}),
@@ -211,7 +211,7 @@ func (t *turn) browserList(ctx context.Context) (string, error) {
 		}
 		for _, w := range watchers {
 			if w.BrowserSlug == row.Slug && w.Enabled {
-				fmt.Fprintf(&sb, "\n  watcher %s: a script in the pages of %s that creates events browser.%s.vigia.%s", w.Slug, short(w.Url, 80), row.Slug, w.Slug)
+				fmt.Fprintf(&sb, "\n  watcher %s: a script in the pages of %s that creates events browser.%s.watch.%s", w.Slug, short(w.Url, 80), row.Slug, w.Slug)
 			}
 		}
 		b := t.browsers.Get(row.Slug)

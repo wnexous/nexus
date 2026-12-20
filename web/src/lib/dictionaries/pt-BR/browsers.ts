@@ -145,8 +145,8 @@ export default {
   'subscribers only': 'só inscritos',
   'Delete the watcher {name}?': 'Apagar o vigia {name}?',
   'Watcher saved': 'Vigia salvo',
-  "It doesn't change later. It goes into the event type: browser.{browser}.vigia.<slug>.":
-    'Não muda depois. Entra no tipo do evento: browser.{browser}.vigia.<slug>.',
+  "It doesn't change later. It goes into the event type: browser.{browser}.watch.<slug>.":
+    'Não muda depois. Entra no tipo do evento: browser.{browser}.watch.<slug>.',
   Page: 'Página',
   'Nexus keeps a tab at this address, and the script runs on every page of that site open in this browser.':
     'O Nexus mantém uma aba neste endereço, e o script roda em toda página desse site aberta neste navegador.',

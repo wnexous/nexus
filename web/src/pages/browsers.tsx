@@ -315,7 +315,7 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
           <p className="max-w-[68ch] text-xs text-muted-foreground">
             <T
               text="Sites may show notifications without asking, and each becomes an event {type}, with the site, the title and the text, for whoever subscribes to it. A push that comes with no tab of the site open only comes while the browser is open: keep it always open. Changing this opens the browser again, if it is open."
-              nodes={{ type: <code className="mono">{'browser.' + (browser?.slug ?? '<slug>') + '.notificacao'}</code> }}
+              nodes={{ type: <code className="mono">{'browser.' + (browser?.slug ?? '<slug>') + '.notification'}</code> }}
             />
           </p>
         )}
@@ -806,7 +806,7 @@ function Watchers({ browser, agents }: { browser: Browser; agents: Agent[] }) {
                   emit: <span className="font-mono">{t('nexus.emit(data)')}</span>,
                   type: (
                     <span className="font-mono">
-                      browser.{browser.slug}.vigia.&lt;{t('watcher')}&gt;
+                      browser.{browser.slug}.watch.&lt;{t('watcher')}&gt;
                     </span>
                   ),
                   example: <span className="font-mono">setInterval(() =&gt; nexus.emit(document.title), 5000)</span>,
@@ -924,7 +924,7 @@ function WatcherForm(props: { browser: Browser; watcher?: BrowserWatcher; agents
         isNew={!watcher}
         name={watcher?.name}
         slugMax={63}
-        slugHint={t("It doesn't change later. It goes into the event type: browser.{browser}.vigia.<slug>.", { browser: browser.slug })}
+        slugHint={t("It doesn't change later. It goes into the event type: browser.{browser}.watch.<slug>.", { browser: browser.slug })}
       />
       <Field label={t('Page')} hint={t('Nexus keeps a tab at this address, and the script runs on every page of that site open in this browser.')}>
         <Input name="url" type="url" defaultValue={watcher?.url ?? (current?.startsWith('http') ? current : '')} placeholder={t('https://www.example.com/')} required />

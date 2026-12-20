@@ -118,11 +118,11 @@ function Info() {
           text="The integration is a Meta app, and each account is a professional account (business or creator) that logged in to it: with Unified Login, by a token of a system user it is assigned to, which doesn't expire; with Instagram Login, by its own token. Nexus turns what Meta's webhooks send of it into {kindType} events, a kind for each webhook field, as Meta names it, of the fields ticked on each account. To answer, create a {send} event with the text: it answers what it follows from, a public reply under a comment, or else a direct message back to who wrote, reacted or tapped. Or say whom: {to} for a direct message, {comment} for a public reply, with {private} for a direct message to who wrote the comment. If it fails, it tries again after 1 and 2 minutes, and then the event is left pending; what Meta refuses as it is is left pending at once, and the agent that asked is told with a {notSent} event. Details in {docs}."
           nodes={{
             kindType: <span className="font-mono">{t('instagram.<slug>.<kind>')}</span>,
-            send: <span className="font-mono">instagram.&lt;slug&gt;.enviar</span>,
+            send: <span className="font-mono">instagram.&lt;slug&gt;.send</span>,
             to: <span className="font-mono">{'{"to": ..., "text": ...}'}</span>,
             comment: <span className="font-mono">{'{"comment": ..., "text": ...}'}</span>,
             private: <span className="font-mono">{'"private": true'}</span>,
-            notSent: <span className="font-mono">instagram.&lt;slug&gt;.nao-enviada</span>,
+            notSent: <span className="font-mono">instagram.&lt;slug&gt;.send_failed</span>,
             docs: (
               <a className="underline" href="/api/docs" target="_blank" rel="noreferrer">
                 /api/docs

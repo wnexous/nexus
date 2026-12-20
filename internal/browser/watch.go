@@ -18,7 +18,7 @@ import (
 // A watcher is a script that runs in the pages of a site, in a browser, and
 // tells Nexus when something happens there: a notification that came, a
 // number that changed. What it tells with nexus.emit becomes an event
-// browser.<browser>.vigia.<watcher>, which wakes whoever listens. Nobody
+// browser.<browser>.watch.<watcher>, which wakes whoever listens. Nobody
 // polls: the page itself says so.
 //
 // The script runs apart from the page's own scripts, in a world of its own,
@@ -30,7 +30,7 @@ const (
 	binding   = "__nexusEmit" // what a watcher calls to tell
 	maxTold   = 4000          // characters of what a watcher tells at a time
 	MaxScript = 20_000        // characters of a watcher's script
-	watchKind = "vigia"       // in the type of its events
+	watchKind = "watch"       // in the type of its events
 )
 
 // wrapper is what runs in the page: the script, with nexus.emit, once for

@@ -291,7 +291,7 @@ export type Browser = {
   all_agents: boolean
   idle_minutes: number // without use, it closes by itself
   keep_open: boolean // it never closes by itself, and Nexus opens it again when it finds it closed
-  notifications: boolean // its sites may show notifications, and each becomes an event browser.<slug>.notificacao
+  notifications: boolean // its sites may show notifications, and each becomes an event browser.<slug>.notification
   watchers: BrowserWatcher[] // scripts that watch its pages and tell what happens there
   memory: number // bytes its Chrome uses, 0 if closed
   disk: number // bytes of its saved data
@@ -310,7 +310,7 @@ export type BrowserState = {
 }
 
 // A script that runs in the pages of a site and tells Nexus what happens
-// there: what it tells becomes an event browser.<browser>.vigia.<slug>.
+// there: what it tells becomes an event browser.<browser>.watch.<slug>.
 export type BrowserWatcher = {
   browser_slug: string
   slug: string

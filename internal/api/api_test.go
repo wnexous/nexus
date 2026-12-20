@@ -1789,7 +1789,7 @@ func TestWhatsapp(t *testing.T) {
 	c.do("POST", "/api/whatsapps", object{"slug": "zap", "name": "Zap", "instance": "oraculo"}, 200, &created) // the one server
 	c.do("POST", "/api/whatsapps", object{"slug": "zap", "name": "Zap", "instance": "lollerie"}, 409, nil)
 	c.do("POST", "/api/whatsapps", object{"slug": "outro", "name": "Outro", "instance": oraculo.ID}, 409, nil) // one number each
-	if created.InstanceID != oraculo.ID || created.Integration != "evo" || !slices.Equal(created.Kinds, []string{"mensagem", "enviada", "chamada", "grupo", "conexao"}) {
+	if created.InstanceID != oraculo.ID || created.Integration != "evo" || !slices.Equal(created.Kinds, []string{"message", "sent", "call", "group", "connection"}) {
 		t.Fatalf("created = %+v", created)
 	}
 	var instances []struct {
@@ -1822,7 +1822,7 @@ func TestWhatsapp(t *testing.T) {
 		t.Errorf("status = %+v, sent = %+v, nothing = %+v, call = %+v", status, sent, nothing, last)
 	}
 
-	c.do("PUT", "/api/whatsapps/zap", object{"name": "Zap 2", "kinds": []string{"mensagem"}, "enabled": false}, 200, nil)
+	c.do("PUT", "/api/whatsapps/zap", object{"name": "Zap 2", "kinds": []string{"message"}, "enabled": false}, 200, nil)
 	var list struct {
 		Numbers []struct {
 			Name    string
@@ -2088,15 +2088,15 @@ func TestProfilesAndTasks(t *testing.T) {
 		}
 		return out
 	}
-	if got := told(); len(got) != 1 || !strings.HasPrefix(got[0], `task.ana.nova {"body":"Pronto quando`) || !strings.Contains(got[0], `"by":"joao"`) || !strings.Contains(got[0], `"task":"T-1"`) {
+	if got := told(); len(got) != 1 || !strings.HasPrefix(got[0], `task.ana.new {"body":"Pronto quando`) || !strings.Contains(got[0], `"by":"joao"`) || !strings.Contains(got[0], `"task":"T-1"`) {
 		t.Errorf("told: %q", got)
 	}
 
 	// The person changes it, and says something: the agent is told of both.
 	c.do("PUT", "/api/tasks/T-1", object{"status": "waiting", "waiting_for": "o João mandar o vídeo"}, 200, &first)
 	c.do("POST", "/api/tasks/1/notes", object{"text": "Mandei no WhatsApp."}, 200, nil)
-	if got := told(); len(got) != 3 || !strings.HasPrefix(got[1], "task.ana.mudou ") || !strings.Contains(got[1], `"waiting_for":"o João mandar o vídeo"`) ||
-		!strings.HasPrefix(got[2], "task.ana.nota ") || !strings.Contains(got[2], `"note":"Mandei no WhatsApp."`) {
+	if got := told(); len(got) != 3 || !strings.HasPrefix(got[1], "task.ana.changed ") || !strings.Contains(got[1], `"waiting_for":"o João mandar o vídeo"`) ||
+		!strings.HasPrefix(got[2], "task.ana.note ") || !strings.Contains(got[2], `"note":"Mandei no WhatsApp."`) {
 		t.Errorf("told: %q", got)
 	}
 	var whole struct {
@@ -2184,7 +2184,7 @@ func TestAgentsAndTasks(t *testing.T) {
 	fake.OnChat = func() {
 		if n := len(fake.Requests()); n == 3 {
 			if got := last(); !strings.Contains(got, "This is your first turn.\n\n[Nexus] Your open tasks (people see them on the board: keep them true with task_save):\nT-1 [todo] Legendar o vídeo (owner bia, asked by ana)\n\nNew events:\n") ||
-				!strings.Contains(got, `"type":"task.bia.nova"`) || !strings.Contains(got, `"source":"agent:ana"`) {
+				!strings.Contains(got, `"type":"task.bia.new"`) || !strings.Contains(got, `"source":"agent:ana"`) {
 				t.Errorf("bia's turn starts with: %s", got)
 			}
 		}
@@ -2192,8 +2192,8 @@ func TestAgentsAndTasks(t *testing.T) {
 	turn("bia")
 	// ana is told that it is done, and what was said, once each.
 	fake.OnChat = func() {
-		if got := last(); !strings.Contains(got, `"type":"task.ana.feita"`) || !strings.Contains(got, `videos/legendado.mp4`) ||
-			strings.Count(got, `"type":"task.ana.nota"`) != 1 || !strings.Contains(got, "T-2 [todo] Avisar o João") || strings.Contains(got, "T-1 [") {
+		if got := last(); !strings.Contains(got, `"type":"task.ana.done"`) || !strings.Contains(got, `videos/legendado.mp4`) ||
+			strings.Count(got, `"type":"task.ana.note"`) != 1 || !strings.Contains(got, "T-2 [todo] Avisar o João") || strings.Contains(got, "T-1 [") {
 			t.Errorf("ana's next turn starts with: %s", got)
 		}
 	}
@@ -2520,7 +2520,7 @@ func TestApprovals(t *testing.T) {
 		t.Fatalf("Turn = %v, %v", again, err)
 	}
 	got := results(fake.Requests()[1].Messages)
-	if len(got) != 8 || !strings.HasPrefix(got[0], "202 Accepted\n") || !strings.Contains(got[0], `"approval":"A-1"`) || !strings.Contains(got[0], "approval.ana.aprovada") ||
+	if len(got) != 8 || !strings.HasPrefix(got[0], "202 Accepted\n") || !strings.Contains(got[0], `"approval":"A-1"`) || !strings.Contains(got[0], "approval.ana.approved") ||
 		!strings.Contains(got[1], `"approval":"A-2"`) || !strings.HasPrefix(got[2], "200 OK") || !strings.HasPrefix(got[3], "200 OK") ||
 		!strings.Contains(got[4], `"approval":"A-3"`) || !strings.Contains(got[5], `"approval":"A-1"`) ||
 		!strings.HasPrefix(got[6], "403 Forbidden") || !strings.Contains(got[7], `"what":"change the rules of the agent Bia"`) {
@@ -2533,7 +2533,7 @@ func TestApprovals(t *testing.T) {
 		t.Errorf("before a person decided: %d tokens, %d sentinels, bia %q with rules %q", len(tokens), len(sentinels), after.Name, after.Rules)
 	}
 	var notices []object
-	c.do("GET", "/api/events?type=nexus.agent.ana.aprovacao", nil, 200, &notices)
+	c.do("GET", "/api/events?type=nexus.agent.ana.approval", nil, 200, &notices)
 	if len(notices) != 3 || !strings.Contains(notices[2]["context"].(string), `Ana asked to create an API token named "robô", which`) || !strings.Contains(notices[0]["context"].(string), `create the sentinel "spy", which reads the secrets "KEY" (A-3)`) {
 		t.Errorf("notices: %v", notices)
 	}
@@ -2571,7 +2571,7 @@ func TestApprovals(t *testing.T) {
 	// ana is told, reads the answer once, and then it is gone.
 	var told []object
 	c.do("GET", "/api/events?type=approval.*", nil, 200, &told)
-	if len(told) != 3 || told[2]["event_type"] != "approval.ana.aprovada" || told[1]["event_type"] != "approval.ana.negada" ||
+	if len(told) != 3 || told[2]["event_type"] != "approval.ana.approved" || told[1]["event_type"] != "approval.ana.denied" ||
 		!strings.Contains(told[1]["context"].(string), "as regras ficam") || !strings.Contains(told[2]["context"].(string), `"answered":"200 OK"`) {
 		t.Errorf("told: %v", told)
 	}
@@ -2833,7 +2833,7 @@ func TestApprovalsInNexusLanguage(t *testing.T) {
 		t.Errorf("approvals: %+v", approvals)
 	}
 	var notices []object
-	c.do("GET", "/api/events?type=nexus.agent.ana.aprovacao", nil, 200, &notices)
+	c.do("GET", "/api/events?type=nexus.agent.ana.approval", nil, 200, &notices)
 	if len(notices) != 1 || !strings.HasPrefix(notices[0]["context"].(string), `Ana pediu pra criar um token de API chamado "robô"`) {
 		t.Errorf("notices: %v", notices)
 	}
@@ -3020,7 +3020,7 @@ func TestInstagram(t *testing.T) {
 
 	// What it sends is retried by its "instagram:<slug>".
 	var e struct{ ID string }
-	c.do("POST", "/api/events", object{"event_type": "instagram.loja.enviar", "context": "hello"}, 200, &e)
+	c.do("POST", "/api/events", object{"event_type": "instagram.loja.send", "context": "hello"}, 200, &e)
 	c.do("POST", "/api/events/"+e.ID+"/retry", object{"agent": "instagram:loja"}, 204, nil)
 	c.do("DELETE", "/api/instagrams/loja", nil, 204, nil)
 	c.do("DELETE", "/api/instagrams/loja", nil, 404, nil)

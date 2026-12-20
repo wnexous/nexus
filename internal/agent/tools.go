@@ -155,10 +155,31 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 			return "", err
 		}
 	}
-	if number, ok := strings.CutPrefix(typ, "whatsapp."); ok && strings.HasSuffix(number, ".enviar") {
+	// A number's or an account's other types are what it tells, not for an
+	// agent to create: a mistyped send would go nowhere, and a made-up
+	// message would look like one that arrived.
+	for _, family := range []string{"whatsapp", "instagram"} {
+		rest, ok := strings.CutPrefix(typ, family+".")
+		slug, kind, more := strings.Cut(rest, ".")
+		if !ok || !more || kind == "send" {
+			continue
+		}
+		var err error
+		if family == "whatsapp" {
+			_, err = t.q.GetWhatsapp(ctx, slug)
+		} else {
+			_, err = t.q.GetInstagram(ctx, slug)
+		}
+		if err == nil {
+			return fmt.Sprintf("error: %s.%s.%s is what %s tells, not for an agent to create; to send, emit %s.%s.send. Nothing was created.", family, slug, kind, slug, family, slug), nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+	}
+	if number, ok := strings.CutPrefix(typ, "whatsapp."); ok && strings.HasSuffix(number, ".send") {
 		// What can't be sent is said now, while the agent can still fix it:
 		// to the agent, an event it created is a message that went.
-		number = strings.TrimSuffix(number, ".enviar")
+		number = strings.TrimSuffix(number, ".send")
 		if _, err := t.q.GetWhatsapp(ctx, number); errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Sprintf("error: there is no WhatsApp number %q here, so nothing was created or sent", number), nil
 		} else if err != nil {
@@ -171,9 +192,9 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 			return "", err
 		}
 	}
-	if account, ok := strings.CutPrefix(typ, "instagram."); ok && strings.HasSuffix(account, ".enviar") {
+	if account, ok := strings.CutPrefix(typ, "instagram."); ok && strings.HasSuffix(account, ".send") {
 		// The same for Instagram.
-		account = strings.TrimSuffix(account, ".enviar")
+		account = strings.TrimSuffix(account, ".send")
 		if _, err := t.q.GetInstagram(ctx, account); errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Sprintf("error: there is no Instagram account %q here, so nothing was created or sent", account), nil
 		} else if err != nil {

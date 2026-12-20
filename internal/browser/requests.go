@@ -21,8 +21,8 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 	if reason == "" {
 		return "", Mistake("reason is required: what the owner must do")
 	}
-	answer := fmt.Sprintf("The owner was told. End your turn now: don't wait and don't try again. When they finish you get an event browser.%s.devolvido "+
-		"directed to you, with the page as it is then; if they refuse, browser.%s.recusado.", slug, slug)
+	answer := fmt.Sprintf("The owner was told. End your turn now: don't wait and don't try again. When they finish you get an event browser.%s.returned "+
+		"directed to you, with the page as it is then; if they refuse, browser.%s.declined.", slug, slug)
 	switch old, err := m.q.OpenBrowserRequest(ctx, slug); {
 	case err == nil && old.AgentSlug == agent:
 		return "you already asked for this browser: " + old.Reason + ". " + answer, nil
@@ -47,7 +47,7 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 	// An event that anything on the bus can take further: a WhatsApp number,
 	// another agent, a webhook.
 	told, _ := json.Marshal(map[string]string{"browser": slug, "reason": reason, "url": short(at, 300), "link": "/browsers/" + slug})
-	if _, err := m.q.CreateEvent(ctx, db.CreateEventParams{EventType: "browser." + slug + ".ajuda", Context: string(told), Source: "agent:" + agent, ParentIds: parents}); err != nil {
+	if _, err := m.q.CreateEvent(ctx, db.CreateEventParams{EventType: "browser." + slug + ".help", Context: string(told), Source: "agent:" + agent, ParentIds: parents}); err != nil {
 		return "", err
 	}
 	b.mu.Lock()
@@ -113,7 +113,7 @@ func (m *Manager) Answer(ctx context.Context, id string, done bool, note string)
 	if note != "" {
 		told["note"] = note
 	}
-	what2 := map[bool]string{true: "devolvido", false: "recusado"}[done]
+	what2 := map[bool]string{true: "returned", false: "declined"}[done]
 	m.record(r.BrowserSlug, User, map[bool]string{true: "give", false: "decline"}[done], "", note)
 	m.tell(r.AgentSlug, r.BrowserSlug, what2, r.ParentIds, told)
 	if b != nil {

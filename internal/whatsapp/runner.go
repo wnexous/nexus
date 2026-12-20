@@ -333,7 +333,7 @@ func (r *Runner) handle(ctx context.Context, q *db.Queries, e Evolution, nums *n
 // clean drops NUL, which Postgres text can't hold.
 func clean(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-// sendAll sends the events whatsapp.<slug>.enviar, as they come.
+// sendAll sends the events whatsapp.<slug>.send, as they come.
 func (r *Runner) sendAll(ctx context.Context) {
 	q := db.New(r.Pool)
 	for {
@@ -371,7 +371,7 @@ const sendEvery = 2 * time.Second
 
 func ptr(s string) *string { return &s }
 
-// Outgoing is what an event whatsapp.<slug>.enviar asks to send: a text, or
+// Outgoing is what an event whatsapp.<slug>.send asks to send: a text, or
 // a file of the files or at a URL, with a caption.
 type Outgoing struct {
 	To, Number, Chat string
@@ -408,8 +408,8 @@ type Mistake string
 func (m Mistake) Error() string { return string(m) }
 
 // Unsent is the kind of the event that tells an agent that its message did
-// not go: whatsapp.<slug>.nao-enviada, directed to it.
-const Unsent = "nao-enviada"
+// not go: whatsapp.<slug>.send_failed, directed to it.
+const Unsent = "send_failed"
 
 // gaveUp tells the agent that asked for a message that it did not go, since
 // to the agent an event it created was a message sent.
@@ -427,7 +427,7 @@ func (r *Runner) gaveUp(ctx context.Context, q *db.Queries, d db.DueWhatsappSend
 		EventType: "whatsapp." + d.Slug + "." + Unsent, Source: "nexus", Agents: []string{agent},
 		ParentIds: []string{d.EventID}, Dedupe: &dedupe,
 		Context: clean(fmt.Sprintf("Your WhatsApp message of event %s was NOT sent, and nobody received it: %s. It was: %q. "+
-			"If it still matters, emit whatsapp.%s.enviar again, fixing what that says; if you told someone it was sent, it wasn't.",
+			"If it still matters, emit whatsapp.%s.send again, fixing what that says; if you told someone it was sent, it wasn't.",
 			d.EventID, why, was, d.Slug)),
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
@@ -435,7 +435,7 @@ func (r *Runner) gaveUp(ctx context.Context, q *db.Queries, d db.DueWhatsappSend
 	}
 }
 
-// Address reads what an event whatsapp.<slug>.enviar asks to send, its
+// Address reads what an event whatsapp.<slug>.send asks to send, its
 // context as a text or an Outgoing, and finds whom it goes to. Without to,
 // it goes to the chat of the message it answers: the nearest message of the
 // number among those it follows from. What is wrong with it is a Mistake.

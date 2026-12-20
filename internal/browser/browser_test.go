@@ -246,7 +246,7 @@ func TestBrowser(t *testing.T) {
 	b.Give(ctx, "pode continuar")
 	b.Unwatch(viewer)
 	events, err := q.ListEvents(ctx, db.ListEventsParams{MaxEvents: 10})
-	if err != nil || len(events) != 1 || events[0].EventType != "browser.teste.devolvido" || !strings.Contains(events[0].Context, "pode continuar") ||
+	if err != nil || len(events) != 1 || events[0].EventType != "browser.teste.returned" || !strings.Contains(events[0].Context, "pode continuar") ||
 		!strings.Contains(events[0].Context, "typed (what they typed is never recorded)") {
 		t.Fatalf("the event of the handover: %+v %v", events, err)
 	}
@@ -454,7 +454,7 @@ setInterval(() => { if (document.title !== last) { last = document.title; nexus.
 	click()
 	wait("the event", func() bool { return len(events()) == 1 })
 	e := events()[0]
-	if e.EventType != "browser.vigiado.vigia.avisos" || e.Source != "browser:vigiado" || !strings.Contains(e.Context, `"data":{"titulo":"1 avisos"}`) || !strings.Contains(e.Context, `"watcher":"avisos"`) {
+	if e.EventType != "browser.vigiado.watch.avisos" || e.Source != "browser:vigiado" || !strings.Contains(e.Context, `"data":{"titulo":"1 avisos"}`) || !strings.Contains(e.Context, `"watcher":"avisos"`) {
 		t.Fatalf("the event: %+v", e)
 	}
 	// Its limit is two an hour: the third change makes no event, and says why.

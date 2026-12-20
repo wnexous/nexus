@@ -20,11 +20,11 @@ An agent is a name, rules, instructions, memory and skills. It runs on an **engi
 - **Turns.** When events arrive, the agent takes a turn. Events that arrive while it works join that turn after each round of tools, up to 20 a turn.
 - **Saved as it happens.** A turn is saved as it happens, message by message, so it is never lost. A restart of Nexus, or a provider that is down, interrupts it, and it goes on from its last message.
 - **Side effects happen once.** What an agent emits is created once, keyed by where the call sits in the conversation. A call that changes something outside (`ssh`, `fs_append`, the API other than GET) and has no result is not run again: the agent is told it may or may not have happened.
-- **Failures.** A turn that fails for good keeps what it did, and its events wait as pending. Nexus tells people with events `nexus.agent.<slug>.espera` (waiting for the provider) and `.falha` (failed or stopped).
+- **Failures.** A turn that fails for good keeps what it did, and its events wait as pending. Nexus tells people with events `nexus.agent.<slug>.waiting` (waiting for the provider) and `.failed` (failed or stopped).
 - **Loops.** The same call with the same result six times in a row stops a turn.
 - **Sessions.** Each agent has one long session. On Nexus's own engine, when the conversation grows past a size (150,000 tokens by default, set per engine), the model writes a summary, and the summary starts the next session. The other engines sum up their conversations themselves.
 - **Rules.** An agent's system prompt starts with its rules. The Settings page holds the default rules, which each new agent copies. Each agent's copy is edited on its own form.
-- **Plans and tasks.** Agents keep a plan of the work at hand (the `plan` tool), drawn on their page. Tasks are work asked of a profile, person or agent, on a board. An agent hears about its tasks with events `task.<agent>.nova`, `.mudou`, `.nota` and `.feita`, starts each turn knowing the ones it has, and keeps them with `task_list` and `task_save`.
+- **Plans and tasks.** Agents keep a plan of the work at hand (the `plan` tool), drawn on their page. Tasks are work asked of a profile, person or agent, on a board. An agent hears about its tasks with events `task.<agent>.new`, `.changed`, `.note` and `.done`, starts each turn knowing the ones it has, and keeps them with `task_list` and `task_save`.
 - **Using Nexus itself.** Agents can do all that people do in Nexus. Their `nexus_api` tool calls the same API as the web app, as the agent, and `API.md` tells them the routes.
 
 ## Engines and providers
@@ -73,7 +73,7 @@ An environment is a Linux machine that Nexus reaches over SSH. Nexus logs in wit
 
 - **Working there.** An agent may work in one environment, in a folder where its commands start, and may be let into others.
 - **Commands are jobs.** A command runs on the server by itself, in `~/.nexus/jobs/<id>`, so it outlives its call, its turn and a restart of Nexus.
-  - The call waits up to 2 minutes for it. Past that, or in the background, its result comes as an event `ssh.<server>.resultado`.
+  - The call waits up to 2 minutes for it. Past that, or in the background, its result comes as an event `ssh.<server>.result`.
   - A job is killed after 24 hours, or when its turn is stopped.
 - **Moving files.** `ssh_upload` and `ssh_download` copy files of up to 20 MB between Nexus's files and the server.
 
@@ -86,8 +86,8 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - A person gets the picture, live, and takes the mouse and keyboard by clicking on it. That is how you log in or solve what an agent can't.
 - **Asking for help.** An agent that needs you asks (`browser_ask`) and ends its turn. An event wakes it when you are done.
 - **Logins stay.** Each browser keeps its own saved data, so a login made once stays.
-- **Watchers.** Scripts run in the pages of a site and call `nexus.emit(data)` when something happens there. That becomes an event `browser.<browser>.vigia.<watcher>`, so an agent is woken by a page instead of checking it again and again.
-- **Notifications.** With notifications on, a browser's sites may show notifications, and each becomes an event `browser.<browser>.notificacao` with the site, the title and the text: a push that a site's service worker shows with no tab open (Chrome tells it, so the browser must stay open), or one a page shows while it is open.
+- **Watchers.** Scripts run in the pages of a site and call `nexus.emit(data)` when something happens there. That becomes an event `browser.<browser>.watch.<watcher>`, so an agent is woken by a page instead of checking it again and again.
+- **Notifications.** With notifications on, a browser's sites may show notifications, and each becomes an event `browser.<browser>.notification` with the site, the title and the text: a push that a site's service worker shows with no tab open (Chrome tells it, so the browser must stay open), or one a page shows while it is open.
 - **Network and sandbox.** Browsers reach the internet through a proxy that refuses the local network. Chrome's own sandbox can't start in a container, so the container is the sandbox: keep nothing else in it.
 
 ## Crons, sentinels and integrations
@@ -99,12 +99,12 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - Scripts reach only the internet: not the disk, the environment variables, other programs or the local network. They run in a sandbox container of their own, which holds no secret of Nexus's.
 - **WhatsApp** works through Evolution Go servers, one or more, on the Integrations page.
   - Numbers are instances that already exist there. Nexus listens on the server's WebSocket and turns what happens into events `whatsapp.<slug>.<kind>`.
-  - An event `whatsapp.<slug>.enviar` sends a message or a file.
+  - An event `whatsapp.<slug>.send` sends a message or a file.
   - Audio is transcribed by a provider that transcribes, such as Groq.
 - **Instagram** works through a Meta app (the Instagram API), also on the Integrations page.
   - The app's accounts are professional accounts (business or creator). New Meta apps use Unified Login: an account is added by a system user's token, which doesn't expire. Older apps may use Instagram Login, where each account gives its own token, and Nexus refreshes it every week.
   - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns each webhook field an account takes into events `instagram.<slug>.<field>`, named as Meta names the fields: `messages`, `comments`, `message_reactions`, `mentions`, `follow`, `story_insights` and the rest. A new account takes `messages` and `comments`. A field Meta refuses for an account, such as one its token has no permission for, is left out and shown on the account, and the others still come.
-  - An event `instagram.<slug>.enviar` sends a direct message, a public reply under a comment, or a private reply to who wrote it. Meta's limits apply: a direct message only within 24 hours of the person's last one, and up to 1000 bytes.
+  - An event `instagram.<slug>.send` sends a direct message, a public reply under a comment, or a private reply to who wrote it. Meta's limits apply: a direct message only within 24 hours of the person's last one, and up to 1000 bytes.
 
 ## Users
 

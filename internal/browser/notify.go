@@ -12,7 +12,7 @@ import (
 )
 
 // A browser with notifications on lets its sites show them, and each one
-// becomes an event browser.<browser>.notificacao, which wakes whoever
+// becomes an event browser.<browser>.notification, which wakes whoever
 // listens. Chrome tells Nexus itself of the ones a site's service worker
 // shows, as a push that came with no tab of the site open; of the ones a
 // page shows while it is open Chrome tells nobody, so a few lines in the page
@@ -20,7 +20,7 @@ import (
 
 const (
 	noticeBinding = "__nexusNotice" // what the page's lines call to tell
-	noticeKind    = "notificacao"   // in the type of its events
+	noticeKind    = "notification"  // in the type of its events
 	maxNotices    = 60              // events of a browser's notifications in an hour
 )
 

@@ -57,7 +57,7 @@ func (s *Server) asks(w http.ResponseWriter, r *http.Request, what agent.Words, 
 		if a, err := s.q.GetAgent(r.Context(), slug); err == nil {
 			name = a.Name
 		}
-		agent.Notice(r.Context(), s.q, slug, "aprovacao", agent.Words{
+		agent.Notice(r.Context(), s.q, slug, "approval", agent.Words{
 			EN: fmt.Sprintf("%s asked to %s (A-%d). It only runs if you approve it, on Home.", name, what.EN, asked.ID),
 			PT: fmt.Sprintf("%s pediu pra %s (A-%d). Só roda se você aprovar, no Início.", name, what.PT, asked.ID),
 		}.In(lang))
@@ -68,7 +68,7 @@ func (s *Server) asks(w http.ResponseWriter, r *http.Request, what agent.Words, 
 	json.NewEncoder(w).Encode(map[string]string{
 		"approval": fmt.Sprintf("A-%d", asked.ID), "status": "waiting",
 		"note": fmt.Sprintf("Not done yet: this waits for a person to approve, as A-%d. If approved it runs exactly as you wrote it, "+
-			"and you get an event approval.%s.aprovada that says how it went; if denied, approval.%s.negada. "+
+			"and you get an event approval.%s.approved that says how it went; if denied, approval.%s.denied. "+
 			"Don't send it again and don't wait for it in this turn: go on with the rest, or end the turn.", asked.ID, slug, slug),
 	})
 	return errWritten
@@ -169,14 +169,14 @@ func (s *Server) decideApproval(status string) handler {
 		about := map[string]any{
 			"approval": fmt.Sprintf("A-%d", a.ID), "status": status, "by": by, "asked": a.Method + " " + a.Path, "what": a.What,
 		}
-		kind := "negada"
+		kind := "denied"
 		if a.Note != "" {
 			about["note"] = a.Note
 		}
 		if status == "approved" {
 			// Between the mark and the answer Nexus may stop: then it shows as
 			// approved with no answer, and the agent asks again.
-			kind = "aprovada"
+			kind = "approved"
 			code, answer := s.runApproved(r.Context(), a)
 			if err := s.q.AnswerApproval(r.Context(), db.AnswerApprovalParams{ID: a.ID, AnswerCode: &code, Answer: &answer}); err != nil {
 				return nil, err

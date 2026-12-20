@@ -53,7 +53,7 @@ func TestNotifications(t *testing.T) {
 	}
 	notices := func() []db.EventFeed {
 		t.Helper()
-		list, err := q.ListEvents(ctx, db.ListEventsParams{EventTypes: []string{"browser.avisos.notificacao"}, MaxEvents: 20})
+		list, err := q.ListEvents(ctx, db.ListEventsParams{EventTypes: []string{"browser.avisos.notification"}, MaxEvents: 20})
 		if err != nil {
 			t.Fatal(err)
 		}

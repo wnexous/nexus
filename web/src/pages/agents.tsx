@@ -149,7 +149,7 @@ function Limits() {
     ],
     [
       'When it fails',
-      'If the provider refuses the request, or Nexus hits an error, the turn fails once: the conversation is kept, the events stay pending and a notice goes out (nexus.agent.<agent>.falha). Retrying is done on the event. After a restart the turn resumes by itself; if it resumes 3 times without moving forward, it fails.',
+      'If the provider refuses the request, or Nexus hits an error, the turn fails once: the conversation is kept, the events stay pending and a notice goes out (nexus.agent.<agent>.failed). Retrying is done on the event. After a restart the turn resumes by itself; if it resumes 3 times without moving forward, it fails.',
     ],
     [
       'Events and conversation',
@@ -193,7 +193,7 @@ function Limits() {
     ],
     [
       'Tools',
-      "ssh: every command runs detached on the server, in a folder ~/.nexus/jobs/. The agent waits up to 2 minutes; past that it moves on, and the result arrives as an ssh.<environment>.resultado event. A deploy or an outage of Nexus doesn't kill the command. A command has up to 24 hours: after that Nexus kills it and the event says so. Of each output the agent gets up to 20 KB (of a larger one, the start and the end); the whole output stays in the command's folder for 7 days. ssh_upload and ssh_download copy files up to 20 MB. web_fetch reads 20 thousand characters at a time, from pages up to 5 MB, or saves up to 20 MB; it doesn't reach the local network. From the API the agent sees up to 20 thousand characters. The ssh tools only show for those who have a server, and the agent is told when its tools change.",
+      "ssh: every command runs detached on the server, in a folder ~/.nexus/jobs/. The agent waits up to 2 minutes; past that it moves on, and the result arrives as an ssh.<environment>.result event. A deploy or an outage of Nexus doesn't kill the command. A command has up to 24 hours: after that Nexus kills it and the event says so. Of each output the agent gets up to 20 KB (of a larger one, the start and the end); the whole output stays in the command's folder for 7 days. ssh_upload and ssh_download copy files up to 20 MB. web_fetch reads 20 thousand characters at a time, from pages up to 5 MB, or saves up to 20 MB; it doesn't reach the local network. From the API the agent sees up to 20 thousand characters. The ssh tools only show for those who have a server, and the agent is told when its tools change.",
     ],
   ]
   return (

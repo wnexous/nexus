@@ -199,7 +199,7 @@ func (s *Server) createTask(_ http.ResponseWriter, r *http.Request) (any, error)
 		if err != nil {
 			return err
 		}
-		return tell(r.Context(), q, "nova", task.Owner, task, by, "")
+		return tell(r.Context(), q, "new", task.Owner, task, by, "")
 	})
 	return task, err
 }
@@ -268,12 +268,12 @@ func (s *Server) updateTask(_ http.ResponseWriter, r *http.Request) (any, error)
 		changed := task.Title != old.Title || task.Body != old.Body || task.Status != old.Status || task.WaitingFor != old.WaitingFor || task.Result != old.Result
 		switch {
 		case task.Owner != old.Owner:
-			err = tell(r.Context(), q, "nova", task.Owner, task, by, "")
+			err = tell(r.Context(), q, "new", task.Owner, task, by, "")
 		case changed:
-			err = tell(r.Context(), q, "mudou", task.Owner, task, by, "")
+			err = tell(r.Context(), q, "changed", task.Owner, task, by, "")
 		}
 		if err == nil && task.Status == "done" && old.Status != "done" && task.Requester != task.Owner {
-			err = tell(r.Context(), q, "feita", task.Requester, task, by, "")
+			err = tell(r.Context(), q, "done", task.Requester, task, by, "")
 		}
 		return err
 	})
@@ -319,11 +319,11 @@ func (s *Server) addTaskNote(_ http.ResponseWriter, r *http.Request) (any, error
 		if err := q.TouchTask(r.Context(), id); err != nil {
 			return err
 		}
-		if err := tell(r.Context(), q, "nota", task.Owner, task, by, in.Text); err != nil {
+		if err := tell(r.Context(), q, "note", task.Owner, task, by, in.Text); err != nil {
 			return err
 		}
 		if task.Requester != task.Owner {
-			return tell(r.Context(), q, "nota", task.Requester, task, by, in.Text)
+			return tell(r.Context(), q, "note", task.Requester, task, by, in.Text)
 		}
 		return nil
 	})

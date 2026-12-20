@@ -295,7 +295,7 @@ func (m *Manager) gone(b *Browser) {
 		log.Printf("browser %s: it stopped by itself", b.slug)
 		m.record(b.slug, "nexus", "crash", "", "")
 		if agent, ok := strings.CutPrefix(driver, "agent:"); ok {
-			m.tell(agent, b.slug, "caiu", nil, map[string]any{"browser": b.slug,
+			m.tell(agent, b.slug, "crashed", nil, map[string]any{"browser": b.slug,
 				"what": "The browser stopped by itself, while you were using it. Its logins are kept. Open it again with browser_open, and read the page before going on."})
 		}
 	}
@@ -373,7 +373,7 @@ func (m *Manager) Run(ctx context.Context) error {
 			log.Printf("browsers: %v", err)
 		}
 		for _, r := range expired {
-			m.tell(r.AgentSlug, r.BrowserSlug, "sem_resposta", r.ParentIds, map[string]any{"browser": r.BrowserSlug, "asked": r.Reason,
+			m.tell(r.AgentSlug, r.BrowserSlug, "unanswered", r.ParentIds, map[string]any{"browser": r.BrowserSlug, "asked": r.Reason,
 				"what": "Nobody answered your request in 24 hours, and it is closed. Ask again with browser_ask if it still matters."})
 			m.changed(r.BrowserSlug)
 		}

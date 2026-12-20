@@ -421,7 +421,7 @@ func (b *Browser) drive(who string) error {
 	case b.driver == User:
 		if len(b.viewers) > 0 || now.Sub(b.drove) < driveTime {
 			b.waiting = strings.TrimPrefix(who, "agent:")
-			err = Mistake(fmt.Sprintf("the owner is driving this browser now. Don't try again: you get an event browser.%s.devolvido when they give it back. End your turn, or work on something else.", b.slug))
+			err = Mistake(fmt.Sprintf("the owner is driving this browser now. Don't try again: you get an event browser.%s.returned when they give it back. End your turn, or work on something else.", b.slug))
 		} else {
 			b.driver = who
 		}
@@ -465,7 +465,7 @@ func (b *Browser) Give(ctx context.Context, note string) {
 	b.mu.Unlock()
 	b.m.record(b.slug, User, "give", "", note)
 	if agent != "" {
-		b.m.tell(agent, b.slug, "devolvido", nil, b.handover(ctx, note, what))
+		b.m.tell(agent, b.slug, "returned", nil, b.handover(ctx, note, what))
 	}
 	b.changed()
 	b.m.changed(b.slug)

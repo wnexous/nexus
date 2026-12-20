@@ -339,7 +339,7 @@ func (run *run) cantBegin(ctx context.Context, resuming bool, events []db.Event,
 		if err := run.end(ctx, "failed", reason, "pending"); err != nil {
 			return err
 		}
-		run.notice(ctx, "falha", failed(run.agent.Name, reason))
+		run.notice(ctx, "failed", failed(run.agent.Name, reason))
 		return errEnded
 	}
 	first := false
@@ -351,7 +351,7 @@ func (run *run) cantBegin(ctx context.Context, resuming bool, events []db.Event,
 		first = first || attempts == 1
 	}
 	if first && !fromNexus(events) {
-		run.r.notice(ctx, run.agent.Slug, "falha", Words{
+		run.r.notice(ctx, run.agent.Slug, "failed", Words{
 			EN: fmt.Sprintf("%s couldn't start its turn: %s. It tries again by itself, waiting longer each time, up to 8 times.", run.agent.Name, reason),
 			PT: fmt.Sprintf("%s não conseguiu começar o turno: %s. Tenta de novo sozinho, cada vez mais devagar, até 8 vezes.", run.agent.Name, reason),
 		})
@@ -894,7 +894,7 @@ func (run *run) stop(ctx context.Context, reason, events string) error {
 	}
 	run.killJobs(ctx) // what the turn left running stops with it
 	if events == "pending" {
-		run.notice(ctx, "falha", Words{
+		run.notice(ctx, "failed", Words{
 			EN: fmt.Sprintf("%s stopped: %s.", run.agent.Name, reason),
 			PT: fmt.Sprintf("%s parou: %s.", run.agent.Name, reason),
 		})
@@ -943,7 +943,7 @@ func (run *run) settle(ctx context.Context, cause error) (again bool, err error)
 		}
 		if turn.Waits == 1 && turn.Stop == nil {
 			why, at := clean(cause.Error()), turn.RetryAt.Local().Format("15:04")
-			run.notice(ctx, "espera", Words{
+			run.notice(ctx, "waiting", Words{
 				EN: fmt.Sprintf("%s is waiting for the provider (%s). Nothing was lost: it tries again by itself at %s.", run.agent.Name, why, at),
 				PT: fmt.Sprintf("%s tá esperando o provider (%s). Nada se perdeu: tenta de novo sozinho às %s.", run.agent.Name, why, at),
 			})
@@ -957,7 +957,7 @@ func (run *run) settle(ctx context.Context, cause error) (again bool, err error)
 	if err := run.end(ctx, "failed", reason, "pending"); err != nil {
 		return false, err
 	}
-	run.notice(ctx, "falha", failed(run.agent.Name, reason))
+	run.notice(ctx, "failed", failed(run.agent.Name, reason))
 	return true, nil
 }
 
@@ -1219,7 +1219,7 @@ func Notice(ctx context.Context, q *db.Queries, slug, kind, text string) {
 			continue
 		}
 		_, err := q.CreateEvent(ctx, db.CreateEventParams{
-			EventType: "whatsapp." + strings.TrimSpace(number) + ".enviar", Source: "nexus",
+			EventType: "whatsapp." + strings.TrimSpace(number) + ".send", Source: "nexus",
 			Context: string(llm.JSON(map[string]string{"to": strings.TrimSpace(to), "text": nexus + clean(text)})),
 		})
 		if err != nil {

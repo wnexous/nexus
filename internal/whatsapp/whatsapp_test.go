@@ -43,13 +43,13 @@ func TestEvent(t *testing.T) {
 		data       any
 		kind, text string
 	}{
-		{"Message", message(false, map[string]any{"conversation": "oi"}), "mensagem", "oi"},
-		{"Message", message(true, map[string]any{"extendedTextMessage": map[string]any{"text": "do celular"}}), "enviada", "do celular"},
-		{"Message", message(false, map[string]any{"imageMessage": map[string]any{"caption": "foto", "mimetype": "image/jpeg"}}), "mensagem", "foto"},
-		{"SendMessage", map[string]any{"Info": map[string]any{"ID": "X"}}, "enviada", ""},
-		{"Receipt", map[string]any{"Type": "read"}, "leitura", ""},
-		{"CallOffer", map[string]any{"CallID": "c"}, "chamada", ""},
-		{"Disconnected", nil, "conexao", ""},
+		{"Message", message(false, map[string]any{"conversation": "oi"}), "message", "oi"},
+		{"Message", message(true, map[string]any{"extendedTextMessage": map[string]any{"text": "do celular"}}), "sent", "do celular"},
+		{"Message", message(false, map[string]any{"imageMessage": map[string]any{"caption": "foto", "mimetype": "image/jpeg"}}), "message", "foto"},
+		{"SendMessage", map[string]any{"Info": map[string]any{"ID": "X"}}, "sent", ""},
+		{"Receipt", map[string]any{"Type": "read"}, "read", ""},
+		{"CallOffer", map[string]any{"CallID": "c"}, "call", ""},
+		{"Disconnected", nil, "connection", ""},
 		{"QRCode", map[string]any{"qrcode": "data:"}, "", ""},
 		{"Unknown", nil, "", ""},
 	} {
@@ -74,12 +74,12 @@ func TestEvent(t *testing.T) {
 		}
 	}
 	huge, _ := json.Marshal(message(false, map[string]any{"conversation": "oi", "pad": strings.Repeat("x ", MaxContext/2)}))
-	if kind, context := Event("zap", "Message", huge); kind != "mensagem" || !strings.Contains(context, `"chat":"5511988887777@s.whatsapp.net"`) ||
+	if kind, context := Event("zap", "Message", huge); kind != "message" || !strings.Contains(context, `"chat":"5511988887777@s.whatsapp.net"`) ||
 		!strings.Contains(context, `"reply":"To answer`) || !strings.Contains(context, "it left out message") || len(context) > 2000 {
 		t.Errorf("a big message: %s", context)
 	}
 	big, _ := json.Marshal(map[string]any{"Data": strings.Repeat("x ", MaxContext/2)})
-	if kind, context := Event("zap", "HistorySync", big); kind != "historico" || !strings.Contains(context, `"cut":true`) || len(context) > 1000 {
+	if kind, context := Event("zap", "HistorySync", big); kind != "history" || !strings.Contains(context, `"cut":true`) || len(context) > 1000 {
 		t.Errorf("big: %s, %.300s", kind, context)
 	}
 }
@@ -118,7 +118,7 @@ func TestLean(t *testing.T) {
 			t.Errorf("the event lacks %s", kept)
 		}
 	}
-	if kind != "mensagem" || len(context) > 1500 {
+	if kind != "message" || len(context) > 1500 {
 		t.Errorf("%s, %d bytes: %s", kind, len(context), context)
 	}
 
@@ -162,7 +162,7 @@ func TestTwoServers(t *testing.T) {
 		if _, err := q.CreateIntegration(ctx, db.CreateIntegrationParams{Slug: s.integration, Kind: "evolution", Name: s.integration, Url: s.evo.URL, ApiKey: evotest.Key}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: s.number, Name: s.number, Integration: s.integration, InstanceID: s.in.ID, Token: s.in.Token, Kinds: []string{"mensagem"}}); err != nil {
+		if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: s.number, Name: s.number, Integration: s.integration, InstanceID: s.in.ID, Token: s.in.Token, Kinds: []string{"message"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,12 +196,12 @@ func TestTwoServers(t *testing.T) {
 	for _, e := range events {
 		got[e.EventType] = e.Context
 	}
-	if len(events) != 2 || !strings.Contains(got["whatsapp.loja.mensagem"], "na loja") || !strings.Contains(got["whatsapp.suporte.mensagem"], "no suporte") {
+	if len(events) != 2 || !strings.Contains(got["whatsapp.loja.message"], "na loja") || !strings.Contains(got["whatsapp.suporte.message"], "no suporte") {
 		t.Fatalf("events = %+v", events)
 	}
 
 	// An answer of the second number goes out by the second server.
-	id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "whatsapp.suporte.enviar", Source: "agent:wolf", Context: `{"to": "5511977776666", "text": "oi"}`})
+	id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "whatsapp.suporte.send", Source: "agent:wolf", Context: `{"to": "5511977776666", "text": "oi"}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestRunner(t *testing.T) {
 	if _, err := q.CreateIntegration(ctx, db.CreateIntegrationParams{Slug: "evo", Kind: "evolution", Name: "Evo", Url: evo.URL, ApiKey: evotest.Key}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: "zap", Name: "Zap", Integration: "evo", InstanceID: oraculo.ID, Token: oraculo.Token, Kinds: []string{"mensagem", "conexao"}}); err != nil {
+	if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: "zap", Name: "Zap", Integration: "evo", InstanceID: oraculo.ID, Token: oraculo.Token, Kinds: []string{"message", "connection"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -272,7 +272,7 @@ func TestRunner(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if len(events) != 2 || events[1].EventType != "whatsapp.zap.mensagem" || events[0].EventType != "whatsapp.zap.conexao" ||
+	if len(events) != 2 || events[1].EventType != "whatsapp.zap.message" || events[0].EventType != "whatsapp.zap.connection" ||
 		events[1].Source != "whatsapp:zap" || !strings.Contains(events[1].Context, `"text":"oi, Nexus"`) ||
 		strings.Contains(events[1].Context+events[0].Context, "token-") {
 		t.Fatalf("events = %+v", events)
@@ -292,13 +292,13 @@ func TestRunner(t *testing.T) {
 		t.Fatalf("number = %+v", w)
 	}
 
-	// An answer, whatsapp.zap.enviar, goes to the chat of the message.
-	if !strings.Contains(events[1].Context, `"reply":"To answer in this chat, emit whatsapp.zap.enviar`) {
+	// An answer, whatsapp.zap.send, goes to the chat of the message.
+	if !strings.Contains(events[1].Context, `"reply":"To answer in this chat, emit whatsapp.zap.send`) {
 		t.Errorf("message without reply: %s", events[1].Context)
 	}
 	answer := func(context string, parents ...string) string {
 		t.Helper()
-		id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "whatsapp.zap.enviar", Source: "agent:wolf", Context: context, ParentIds: parents})
+		id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "whatsapp.zap.send", Source: "agent:wolf", Context: context, ParentIds: parents})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -314,7 +314,7 @@ func TestRunner(t *testing.T) {
 	// An answer that comes later, after the result of a command that the
 	// message started, still goes to the chat of the message.
 	result, err := q.CreateEvent(ctx, db.CreateEventParams{
-		EventType: "ssh.hermes.resultado", Source: "ssh:hermes", Context: "{}", ParentIds: []string{events[1].ID},
+		EventType: "ssh.hermes.result", Source: "ssh:hermes", Context: "{}", ParentIds: []string{events[1].ID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func TestRunner(t *testing.T) {
 	}
 	var notice *db.EventFeed
 	for i, e := range told {
-		if e.EventType == "whatsapp.zap.nao-enviada" {
+		if e.EventType == "whatsapp.zap.send_failed" {
 			notice = &told[i]
 		}
 	}
@@ -379,7 +379,7 @@ func TestRunner(t *testing.T) {
 	}
 
 	// Turned off, Nexus stops listening, and leaves the instance as it is.
-	if _, err := q.UpdateWhatsapp(ctx, db.UpdateWhatsappParams{Slug: "zap", Name: "Zap", Kinds: []string{"mensagem"}, Enabled: false}); err != nil {
+	if _, err := q.UpdateWhatsapp(ctx, db.UpdateWhatsappParams{Slug: "zap", Name: "Zap", Kinds: []string{"message"}, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	for wait.Err() == nil {
@@ -400,14 +400,14 @@ func TestEnsure(t *testing.T) {
 	evo := evotest.New(t)
 	e := Evolution{URL: evo.URL, Key: evotest.Key}
 	all := evo.Add("all", "ALL", "")
-	if changed, err := e.Ensure(ctx, Instance(all), Categories([]string{"chamada"})); err != nil || !changed {
+	if changed, err := e.Ensure(ctx, Instance(all), Categories([]string{"call"})); err != nil || !changed {
 		t.Errorf("ALL without the WebSocket: %v, %v", changed, err) // the WebSocket is off
 	}
 	all = evo.Get("all")
-	if changed, err := e.Ensure(ctx, Instance(all), Categories([]string{"chamada", "presenca"})); err != nil || changed || all.Events != "ALL" {
+	if changed, err := e.Ensure(ctx, Instance(all), Categories([]string{"call", "presence"})); err != nil || changed || all.Events != "ALL" {
 		t.Errorf("ALL: %v, %v, %+v", changed, err, all)
 	}
-	if got := Categories([]string{"enviada", "mensagem", "perfil"}); strings.Join(got, ",") != "SEND_MESSAGE,MESSAGE,PICTURE,USER_ABOUT" {
+	if got := Categories([]string{"sent", "message", "profile"}); strings.Join(got, ",") != "SEND_MESSAGE,MESSAGE,PICTURE,USER_ABOUT" {
 		t.Errorf("categories = %v", got)
 	}
 }
@@ -492,7 +492,7 @@ func TestMedia(t *testing.T) {
 	r.media(ctx, q, e, w, fields, inlined)
 	context := Context("Message", len(raw), fields)
 	f, err := store.Get(ctx, fields["file"].(string))
-	if kind != "mensagem" || strings.Contains(context, "base64") || err != nil || string(f.Content) != "\x89PNG inline" ||
+	if kind != "message" || strings.Contains(context, "base64") || err != nil || string(f.Content) != "\x89PNG inline" ||
 		f.Type != "image/png" || len(evo.Calls()) != before || fields["text"] != "olha" {
 		t.Errorf("inline: %s, %s, %+v, %v, %d calls", kind, context, f, err, len(evo.Calls())-before)
 	}
@@ -502,7 +502,7 @@ func TestMedia(t *testing.T) {
 	}
 }
 
-// An event whatsapp.<slug>.enviar may send a file of the files, or one at a
+// An event whatsapp.<slug>.send may send a file of the files, or one at a
 // URL, as a photo, video, audio or document.
 func TestSendMedia(t *testing.T) {
 	pool := dbtest.New(t)
@@ -566,14 +566,14 @@ func TestRefetch(t *testing.T) {
 	if _, err := q.CreateIntegration(ctx, db.CreateIntegrationParams{Slug: "evo", Kind: "evolution", Name: "Evo", Url: evo.URL, ApiKey: evotest.Key}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: "zap", Name: "Zap", Integration: "evo", InstanceID: zap.ID, Token: zap.Token, Kinds: []string{"mensagem"}}); err != nil {
+	if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: "zap", Name: "Zap", Integration: "evo", InstanceID: zap.ID, Token: zap.Token, Kinds: []string{"message"}}); err != nil {
 		t.Fatal(err)
 	}
 	store := &files.Memory{}
 	r := &Runner{Pool: pool, Files: store}
 	event := func(source string, message map[string]any) string {
 		context, _ := json.Marshal(map[string]any{"event": "Message", "id": "HD-1", "chat": "5511@s.whatsapp.net", "info": map[string]any{"ID": "HD-1"}, "message": message})
-		id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "whatsapp.zap.mensagem", Source: source, Context: string(context)})
+		id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "whatsapp.zap.message", Source: source, Context: string(context)})
 		if err != nil {
 			t.Fatal(err)
 		}

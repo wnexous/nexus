@@ -223,14 +223,14 @@ func TestBrowsers(t *testing.T) {
 	var told string
 	for _, ev := range events {
 		told += ev.EventType + " "
-		if ev.EventType == "browser.apiteste.devolvido" {
+		if ev.EventType == "browser.apiteste.returned" {
 			if ev.Source != "browser:apiteste" || !strings.Contains(ev.Context, "entrei") || !strings.Contains(ev.Context, "Digitar a senha da loja") ||
 				!strings.Contains(ev.Context, "typed (what they typed is never recorded)") || strings.Contains(ev.Context, "senha-do-joao") {
 				t.Errorf("the event: %+v", ev)
 			}
 		}
 	}
-	if !strings.Contains(told, "browser.apiteste.devolvido") || !strings.Contains(told, "browser.apiteste.ajuda") {
+	if !strings.Contains(told, "browser.apiteste.returned") || !strings.Contains(told, "browser.apiteste.help") {
 		t.Fatalf("the events: %s", told)
 	}
 	var actions []struct{ Actor, Kind, Detail string }

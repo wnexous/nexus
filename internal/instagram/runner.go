@@ -17,7 +17,7 @@ import (
 	"nexus/internal/db"
 )
 
-// Runner sends the events instagram.<slug>.enviar, and refreshes the accounts'
+// Runner sends the events instagram.<slug>.send, and refreshes the accounts'
 // tokens before they expire.
 type Runner struct {
 	Pool   *pgxpool.Pool
@@ -86,8 +86,8 @@ func (r *Runner) SendAll(ctx context.Context, q *db.Queries) {
 }
 
 // Unsent is the kind of the event that tells an agent that its message did
-// not go: instagram.<slug>.nao-enviada, directed to it, as WhatsApp's.
-const Unsent = "nao-enviada"
+// not go: instagram.<slug>.send_failed, directed to it, as WhatsApp's.
+const Unsent = "send_failed"
 
 // gaveUp tells the agent that asked for a message that it did not go, since
 // to the agent an event it created was a message sent.
@@ -105,7 +105,7 @@ func gaveUp(ctx context.Context, q *db.Queries, d db.DueInstagramSendsRow, why e
 		EventType: "instagram." + d.Slug + "." + Unsent, Source: "nexus", Agents: []string{agent},
 		ParentIds: []string{d.EventID}, Dedupe: &dedupe,
 		Context: fmt.Sprintf("Your Instagram message of event %s was NOT sent, and nobody received it: %s. It was: %q. "+
-			"If it still matters, emit instagram.%s.enviar again, fixing what that says; if you told someone it was sent, it wasn't.",
+			"If it still matters, emit instagram.%s.send again, fixing what that says; if you told someone it was sent, it wasn't.",
 			d.EventID, why, was, d.Slug),
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
@@ -113,7 +113,7 @@ func gaveUp(ctx context.Context, q *db.Queries, d db.DueInstagramSendsRow, why e
 	}
 }
 
-// Outgoing is what an event instagram.<slug>.enviar asks to send: a text,
+// Outgoing is what an event instagram.<slug>.send asks to send: a text,
 // as a direct message to a person (to), or about a comment (comment): a
 // public reply under it, or, with private, a direct message to who wrote it.
 type Outgoing struct {
@@ -130,7 +130,7 @@ const maxDM = 1000
 // Of the others, what has a from is answered by a direct message to them.
 var answerable = []string{"comments", "live_comments"}
 
-// Address reads what an event instagram.<slug>.enviar asks to send, its
+// Address reads what an event instagram.<slug>.send asks to send, its
 // context as a text or an Outgoing. Without to or comment, it answers what it
 // follows from: the nearest event of the account among its parents that
 // says who did it, a direct message to who wrote a message (or reacted, or

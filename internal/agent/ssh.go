@@ -101,7 +101,7 @@ func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (
 			return "error: " + err.Error(), nil
 		}
 	}
-	later := fmt.Sprintf("its result comes as an event ssh.%s.resultado directed to you. Don't run it again. If someone waits for it, tell them once that it will take a while. Meanwhile you may end your turn.", s.Slug)
+	later := fmt.Sprintf("its result comes as an event ssh.%s.result directed to you. Don't run it again. If someone waits for it, tell them once that it will take a while. Meanwhile you may end your turn.", s.Slug)
 	if background {
 		if err := t.q.SetJob(ctx, db.SetJobParams{ID: job.ID, Status: "running"}); err != nil {
 			return "", err

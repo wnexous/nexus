@@ -545,3 +545,58 @@ func TestUnpluggedMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The old Portuguese event types become English wherever something points
+// at them, whole or inside a text; other types and words stay.
+func TestEnglishTypesMigration(t *testing.T) {
+	pool := dbtest.New(t)
+	conn := stdlib.OpenDBFromPool(pool)
+	defer conn.Close()
+	migrations, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.DownTo(ctx, 72); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO agents (slug, name, prompt, rules) VALUES ('ana', 'Ana',
+			'Responda com whatsapp.zap.enviar. Se vier whatsapp.zap.nao-enviada, tente de novo; a mensagem chega como whatsapp.<slug>.mensagem.',
+			'Ouça browser.<slug>.vigia.<vigia>, task.ana.nova e ssh.box.resultado; a conversa.enviar fica.');
+		INSERT INTO subscriptions (agent_slug, event_type) VALUES ('ana', 'whatsapp.zap.mensagem'), ('ana', 'whatsapp.zap.message'),
+			('ana', 'whatsapp.zap.conexao'), ('ana', 'browser.web.vigia.*'), ('ana', 'ana.checagem'), ('ana', 'whatsapp.zap.*');
+		INSERT INTO crons (slug, name, description, expression, event_type) VALUES
+			('fechamento', 'Fechamento', 'Mande o resumo por whatsapp.zap.enviar.', '0 22 * * *', 'ana.fechamento');
+		INSERT INTO integrations (slug, kind, name, url, api_key) VALUES ('evo', 'evolution', 'Evo', 'https://evo.example.com', 'k');
+		INSERT INTO whatsapps (slug, name, integration, instance_id, token, kinds) VALUES ('zap', 'Zap', 'evo', 'i1', 't1', '{mensagem,enviada,conexao,conversa}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var prompt, rules, subs, description, cronType, kinds string
+	err = pool.QueryRow(ctx, `SELECT prompt, rules,
+		(SELECT string_agg(event_type, ' ' ORDER BY event_type) FROM subscriptions WHERE agent_slug = 'ana'),
+		(SELECT description || ' ' FROM crons WHERE slug = 'fechamento'), (SELECT event_type FROM crons WHERE slug = 'fechamento'),
+		(SELECT array_to_string(kinds, ' ') FROM whatsapps WHERE slug = 'zap')
+		FROM agents WHERE slug = 'ana'`).Scan(&prompt, &rules, &subs, &description, &cronType, &kinds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Responda com whatsapp.zap.send. Se vier whatsapp.zap.send_failed, tente de novo; a mensagem chega como whatsapp.<slug>.message."; prompt != want {
+		t.Errorf("prompt = %q, want %q", prompt, want)
+	}
+	if want := "Ouça browser.<slug>.watch.<vigia>, task.ana.new e ssh.box.result; a conversa.enviar fica."; rules != want {
+		t.Errorf("rules = %q, want %q", rules, want)
+	}
+	if want := "ana.checagem browser.web.watch.* whatsapp.zap.* whatsapp.zap.connection whatsapp.zap.message"; subs != want {
+		t.Errorf("subscriptions = %q, want %q", subs, want)
+	}
+	if description != "Mande o resumo por whatsapp.zap.send. " || cronType != "ana.fechamento" {
+		t.Errorf("cron = %q %q", description, cronType)
+	}
+	if kinds != "message sent connection archive" {
+		t.Errorf("kinds = %q", kinds)
+	}
+}

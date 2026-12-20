@@ -11,44 +11,44 @@ import (
 // Kinds are the kinds of events of a number, each made of some of Evolution
 // Go's events. Each becomes the event type whatsapp.<slug>.<kind>.
 var Kinds = []string{
-	"mensagem",  // Message, ButtonClick: what arrives, from others
-	"enviada",   // SendMessage, and Message from the number itself (sent from the phone)
-	"leitura",   // Receipt
-	"presenca",  // Presence, ChatPresence: online, typing
-	"conversa",  // Archive
-	"historico", // HistorySync, OfflineSyncCompleted
-	"chamada",   // CallOffer, CallAccept, CallTerminate, CallOfferNotice, CallRelayLatency
-	"conexao",   // Connected, PairSuccess, TemporaryBan, LoggedOut, ConnectFailure, Disconnected
-	"etiqueta",  // LabelEdit, LabelAssociationChat, LabelAssociationMessage
-	"contato",   // Contact, PushName
-	"perfil",    // Picture, UserAbout
-	"grupo",     // GroupInfo, JoinedGroup
-	"canal",     // NewsletterJoin, NewsletterLeave
+	"message",    // Message, ButtonClick: what arrives, from others
+	"sent",       // SendMessage, and Message from the number itself (sent from the phone)
+	"read",       // Receipt
+	"presence",   // Presence, ChatPresence: online, typing
+	"archive",    // Archive
+	"history",    // HistorySync, OfflineSyncCompleted
+	"call",       // CallOffer, CallAccept, CallTerminate, CallOfferNotice, CallRelayLatency
+	"connection", // Connected, PairSuccess, TemporaryBan, LoggedOut, ConnectFailure, Disconnected
+	"label",      // LabelEdit, LabelAssociationChat, LabelAssociationMessage
+	"contact",    // Contact, PushName
+	"profile",    // Picture, UserAbout
+	"group",      // GroupInfo, JoinedGroup
+	"channel",    // NewsletterJoin, NewsletterLeave
 }
 
 // DefaultKinds are those of a new number: presence and history are noisy.
-var DefaultKinds = []string{"mensagem", "enviada", "chamada", "grupo", "conexao"}
+var DefaultKinds = []string{"message", "sent", "call", "group", "connection"}
 
 var kindOf = map[string]string{
-	"Message": "mensagem", "ButtonClick": "mensagem", "SendMessage": "enviada", "Receipt": "leitura",
-	"Presence": "presenca", "ChatPresence": "presenca", "Archive": "conversa",
-	"HistorySync": "historico", "OfflineSyncCompleted": "historico",
-	"CallOffer": "chamada", "CallAccept": "chamada", "CallTerminate": "chamada", "CallOfferNotice": "chamada",
-	"CallRelayLatency": "chamada",
-	"Connected":        "conexao", "PairSuccess": "conexao", "TemporaryBan": "conexao", "LoggedOut": "conexao",
-	"ConnectFailure": "conexao", "Disconnected": "conexao",
-	"LabelEdit": "etiqueta", "LabelAssociationChat": "etiqueta", "LabelAssociationMessage": "etiqueta",
-	"Contact": "contato", "PushName": "contato", "Picture": "perfil", "UserAbout": "perfil",
-	"GroupInfo": "grupo", "JoinedGroup": "grupo", "NewsletterJoin": "canal", "NewsletterLeave": "canal",
+	"Message": "message", "ButtonClick": "message", "SendMessage": "sent", "Receipt": "read",
+	"Presence": "presence", "ChatPresence": "presence", "Archive": "archive",
+	"HistorySync": "history", "OfflineSyncCompleted": "history",
+	"CallOffer": "call", "CallAccept": "call", "CallTerminate": "call", "CallOfferNotice": "call",
+	"CallRelayLatency": "call",
+	"Connected":        "connection", "PairSuccess": "connection", "TemporaryBan": "connection", "LoggedOut": "connection",
+	"ConnectFailure": "connection", "Disconnected": "connection",
+	"LabelEdit": "label", "LabelAssociationChat": "label", "LabelAssociationMessage": "label",
+	"Contact": "contact", "PushName": "contact", "Picture": "profile", "UserAbout": "profile",
+	"GroupInfo": "group", "JoinedGroup": "group", "NewsletterJoin": "channel", "NewsletterLeave": "channel",
 }
 
 // categoriesOf are the categories of Evolution Go that an instance must send
 // for each kind.
 var categoriesOf = map[string][]string{
-	"mensagem": {"MESSAGE"}, "enviada": {"SEND_MESSAGE", "MESSAGE"}, "leitura": {"READ_RECEIPT"},
-	"presenca": {"PRESENCE", "CHAT_PRESENCE"}, "conversa": {"CHAT_PRESENCE"}, "historico": {"HISTORY_SYNC"},
-	"chamada": {"CALL"}, "conexao": {"CONNECTION"}, "etiqueta": {"LABEL"}, "contato": {"CONTACT"},
-	"perfil": {"PICTURE", "USER_ABOUT"}, "grupo": {"GROUP"}, "canal": {"NEWSLETTER"},
+	"message": {"MESSAGE"}, "sent": {"SEND_MESSAGE", "MESSAGE"}, "read": {"READ_RECEIPT"},
+	"presence": {"PRESENCE", "CHAT_PRESENCE"}, "archive": {"CHAT_PRESENCE"}, "history": {"HISTORY_SYNC"},
+	"call": {"CALL"}, "connection": {"CONNECTION"}, "label": {"LABEL"}, "contact": {"CONTACT"},
+	"profile": {"PICTURE", "USER_ABOUT"}, "group": {"GROUP"}, "channel": {"NEWSLETTER"},
 }
 
 // Categories are those an instance must send for the kinds.
@@ -105,7 +105,7 @@ func Parse(slug, name string, data json.RawMessage) (kind string, fields map[str
 		if json.Unmarshal(data, &m) == nil && json.Unmarshal(m.Info, &info) == nil {
 			m.Message, _ = inline(m.Message) // the media itself goes to the files, not in the event
 			if info.IsFromMe {
-				kind = "enviada"
+				kind = "sent"
 			}
 			// What matters of info is in fields of its own. The message
 			// stays whole here, for its media to be fetched: Lean prunes it.
@@ -126,7 +126,7 @@ func Parse(slug, name string, data json.RawMessage) (kind string, fields map[str
 				fields["quoted"] = q
 			}
 			if !info.IsFromMe {
-				fields["reply"] = "To answer in this chat, emit whatsapp." + slug + ".enviar with the text as its context, or with {\"file\": \"<path in the files>\", \"caption\": \"...\"} to send a file: a photo, video, audio or document."
+				fields["reply"] = "To answer in this chat, emit whatsapp." + slug + ".send with the text as its context, or with {\"file\": \"<path in the files>\", \"caption\": \"...\"} to send a file: a photo, video, audio or document."
 			}
 		}
 	}

@@ -21,7 +21,7 @@ GET /api/events
   status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
   "whatsapp:<slug>": {status, reason}}. While a turn of the agent has the event, its delivery is still
   new, even if the agent already answered, and has reading: true, or waiting: true if that turn waits
-  for its provider. Events nexus.agent.<slug>.espera and .falha are Nexus telling that an
+  for its provider. Events nexus.agent.<slug>.waiting and .failed are Nexus telling that an
   agent's turn waits for its provider, or failed or was
   stopped; their context is a sentence for a person.
 
@@ -81,7 +81,7 @@ GET /api/agents
   last changed. And jobs: the commands it left running on SSH servers, each with id,
   connection, command, last_line (the last it wrote, when Nexus last looked) and started_at. A
   command an agent runs with its ssh tool runs on the server by itself; when it takes more than
-  2 minutes, or in the background, its result comes as an event ssh.<connection>.resultado
+  2 minutes, or in the background, its result comes as an event ssh.<connection>.result
   directed to the agent, with {job, connection, command (cut in the middle if long), seconds, exit_code, stdout, stderr}, or
   error if it was lost or killed (after 24 hours). And wake: the wake-up the agent set for itself with
   its wake tool, {at, note, created_at}, or null. At that time (looked at every 30 seconds) the agent
@@ -227,9 +227,9 @@ waiting_for (who or what, while it waits), owner (the handle of who does it), re
 handle of who asked), result (what came of it), position (its place in its column, the lowest
 first), created_at, updated_at and done_at.
 
-An agent is told about its tasks with events directed to it: task.<agent>.nova when a task becomes
-its, task.<agent>.mudou when someone else changes one, task.<agent>.nota when someone else says
-something about one it owns or asked for, and task.<agent>.feita when a task it asked for is done.
+An agent is told about its tasks with events directed to it: task.<agent>.new when a task becomes
+its, task.<agent>.changed when someone else changes one, task.<agent>.note when someone else says
+something about one it owns or asked for, and task.<agent>.done when a task it asked for is done.
 Their context has the task: {task: "T-<id>", title, body, status, owner, requester, by, and
 waiting_for, result and note if any}. People are not told with events: they have the board.
 
@@ -498,15 +498,15 @@ its idle_minutes without use, unless someone watches it, an agent's request wait
 keep_open, which also makes Nexus open it again whenever it finds it closed. One
 driver at a time: an agent drives by acting, and a person takes the browser at once by acting on
 it. What a person types is never recorded. Events about a browser have the source browser:<slug>:
-browser.<slug>.devolvido (a person is done, with the page as it is), .recusado (they declined what
-an agent asked), .sem_resposta (nobody answered a request in 24 hours) and .caiu (it stopped by
+browser.<slug>.returned (a person is done, with the page as it is), .declined (they declined what
+an agent asked), .unanswered (nobody answered a request in 24 hours) and .crashed (it stopped by
 itself), directed to the agent they are for. An agent asks with the tool browser_ask, which also
-creates browser.<slug>.ajuda.
+creates browser.<slug>.help.
 
 A watcher is a script that runs in the pages of a site, in a browser, and tells Nexus when
 something happens there, so that nobody has to look again and again: a notification that came, a
 number that changed. It is JavaScript that calls nexus.emit(data), with any data that goes in
-JSON, up to 4,000 characters; each call becomes an event browser.<slug>.vigia.<watcher>, with the
+JSON, up to 4,000 characters; each call becomes an event browser.<slug>.watch.<watcher>, with the
 source browser:<slug> and the context {browser, watcher, url, title, data}, for who subscribes
 to it and for the watcher's agents. With only_changes, which is the default, a call that tells the
 same as the last one makes no event, and neither does the first one, which only says where things
@@ -519,7 +519,7 @@ error in the script, and events past max_per_hour, which are left out, are told 
 an error inside a timer or a listener isn't seen, so catch your own.
 
 A browser with notifications lets its sites show notifications without asking, and each one becomes
-an event browser.<slug>.notificacao, with the source browser:<slug> and the context {browser, from,
+an event browser.<slug>.notification, with the source browser:<slug> and the context {browser, from,
 site, url, title, body, tag}, for who subscribes to it. from is "service worker" for the ones a
 site's service worker shows, as a push that comes with no tab of the site open (Chrome tells
 these itself, and keeps them for Nexus while it is away; the browser must be open, so give it
@@ -597,7 +597,7 @@ POST /api/browsers/{slug}/take
 
 POST /api/browsers/{slug}/give
 : {note}. The person is done: the agent that asked for the browser, or that was driving when the
-  person took it, gets browser.<slug>.devolvido with the note, what the person did in kinds and
+  person took it, gets browser.<slug>.returned with the note, what the person did in kinds and
   counts, and the page. An open request for it is closed as done. Only for people.
 
 GET /api/browsers/{slug}/actions
@@ -615,10 +615,10 @@ GET /api/browser-requests
 : What agents asked people to do in browsers. Query: status (open, done, declined, expired).
 
 POST /api/browser-requests/{id}/done
-: {note}. A person did what was asked: the agent gets browser.<slug>.devolvido. Only for people.
+: {note}. A person did what was asked: the agent gets browser.<slug>.returned. Only for people.
 
 POST /api/browser-requests/{id}/decline
-: {note}. A person won't do it: the agent gets browser.<slug>.recusado. Only for people.
+: {note}. A person won't do it: the agent gets browser.<slug>.declined. Only for people.
 
 GET /ws/browsers/{slug}
 : A WebSocket, for people: the browser live. Binary messages are JPEGs of the current tab, sent
@@ -747,9 +747,9 @@ What an agent does here it does as a person would, but for some calls, which wai
   /api/sentinels/test, when the sentinel reads
 secrets. Asked by an agent, these answer 202 with {approval: "A-<id>", status: "waiting", note} and do
 nothing yet; the same call asked again is the same approval. People are told with an event
-nexus.agent.<slug>.aprovacao. When a person decides, the agent gets an event approval.<slug>.aprovada,
+nexus.agent.<slug>.approval. When a person decides, the agent gets an event approval.<slug>.approved,
 with what the call answered then (it ran exactly as the agent wrote it, as the agent's), or
-approval.<slug>.negada, with the person's note if any.
+approval.<slug>.denied, with the person's note if any.
 
 GET /api/approvals
 : Those that wait, the oldest first, then the latest 30 decided. Each has id, agent_slug, what (the
@@ -816,24 +816,24 @@ NATS and categories, but a webhook of the instance also gets the categories adde
 the broadcast WebSocket of each server (an integration) that has an enabled number, and checks the
 instances every 30 seconds. For the kinds the
 number chose, it creates events whatsapp.<slug>.<kind>, from whatsapp:<slug>. The kinds are
-mensagem (what arrives), enviada (what the number sends, from Nexus or from the phone), leitura,
-presenca, conversa, historico, chamada, conexao, etiqueta, contato, perfil, grupo and canal. A
-mensagem has chat, from, name, id, from_me, group, time, type, media, text, and message as
+message (what arrives), sent (what the number sends, from Nexus or from the phone), read,
+presence, archive, history, call, connection, label, contact, profile, group and channel. A
+message has chat, from, name, id, from_me, group, time, type, media, text, and message as
 Evolution Go sends it; from_alt is the sender's other address (a number or a LID), quoted is the
 message it answers ({id, from, text}), and edit says it edits one. The others have event and data.
 What only WhatsApp's apps use is left out of message and data: keys, hashes, thumbnails, where the
 media is on WhatsApp's servers, and any other text of more than 400 characters with no spaces; a
 message whose media wasn't kept stays whole. WhatsApp sends the HD version of a video apart from
-the video, and each photo of an album apart from the first: that mensagem has part_of, the id of
+the video, and each photo of an album apart from the first: that message has part_of, the id of
 the message it is a part of, a note that says what it is, and its own file. Media that arrives (image, audio, video,
-document, sticker, up to 20 MB) is kept in files/whatsapp/<slug>/<date>/<id>.<ext>, and the mensagem says
+document, sticker, up to 20 MB) is kept in files/whatsapp/<slug>/<date>/<id>.<ext>, and the message says
 where in file, with file_type and file_size, or why not in file_error. Agents look at images and
 PDFs with fs_look. Audio is transcribed, in transcript, by the provider of the setting
 audio_transcription, or transcript_error says why not. A context of more than 100,000 bytes keeps
 only its small fields, like chat, id, text, file and reply, and says what it left out. Events that arrive while Nexus is not listening are lost. An agent that
-listens to whatsapp.<slug>.* also gets what it sent, as enviada.
+listens to whatsapp.<slug>.* also gets what it sent, as sent.
 
-To send, create an event whatsapp.<slug>.enviar (an agent emits it): its context is the text, and
+To send, create an event whatsapp.<slug>.send (an agent emits it): its context is the text, and
 it goes to the chat of the message it answers: the nearest message of the number among those it
 follows from, also through a command's result, a wake-up or another agent's event; or its context is
 {"to": "<number with the country code, or a JID>", "text": "..."}. To send a file, the context is
@@ -841,11 +841,11 @@ follows from, also through a command's result, a wake-up or another agent's even
 to if it answers no message (text works as the caption too). It goes as a photo (JPEG, PNG, WebP),
 video (MP4), audio (any, as a voice note) or else a document, by its type; "type" (image, video,
 audio or document) chooses, and "filename" names a document. A file of the files has up to 20 MB.
-Every mensagem that arrives says so in its reply field. Its delivery to whatsapp:<slug> is done when sent, with the chat and the id
+Every message that arrives says so in its reply field. Its delivery to whatsapp:<slug> is done when sent, with the chat and the id
 of the message in its reason; one that fails is tried again after 1 and 2 minutes, and then is
 pending; one that can't go as it is (no chat to answer, no such file, a wrong type) is pending at
 once. An agent's emit refuses what can't go, creating nothing; and when an event an agent created
-ends pending, the agent gets an event whatsapp.<slug>.nao-enviada, directed to it, with the reason. For anything else, like polls, stickers or reactions, use the call route below.
+ends pending, the agent gets an event whatsapp.<slug>.send_failed, directed to it, with the reason. For anything else, like polls, stickers or reactions, use the call route below.
 
 GET /api/integrations
 : The integrations: outside services Nexus is joined to, as many of each kind as wanted. Each has
@@ -948,7 +948,7 @@ Their source is instagram:<slug>. Meta's webhooks come to /hooks/instagram/<inte
 - What Meta sends again is created once.
 - What the account itself sends (its echoes, its replies) is no event.
 
-An event instagram.<slug>.enviar is sent by the account. The context is the text, to answer the
+An event instagram.<slug>.send is sent by the account. The context is the text, to answer the
 nearest event of the account that it follows from and that says who did it: a public reply under a
 comment (of comments or live_comments), or else a direct message to its from. It can also say whom:
 - {"to": "<the person's id>", "text": "..."} for a direct message;
@@ -960,7 +960,7 @@ last message. Its delivery to instagram:<slug> is done when sent, with the id in
 that fails is tried again after 1 and 2 minutes, and then is pending. One that Meta refuses as it
 is, or that can't go as it is, is pending at once. An agent's emit refuses what can't go, creating
 nothing; and when an event an agent created ends pending, the agent gets an event
-instagram.<slug>.nao-enviada, directed to it, with the reason.
+instagram.<slug>.send_failed, directed to it, with the reason.
 
 A token of Instagram Login lasts 60 days from its last refresh, and Nexus refreshes it every week.
 One that can't be refreshed says so in last_error: give the account a new token. A system user's
@@ -1031,7 +1031,7 @@ GET /api/settings
   "<provider>/<model>", the provider that transcribes the audio that arrives on WhatsApp; empty is
   the first provider of the kind Groq, with whisper-large-v3-turbo. alerts_whatsapp is
   "<whatsapp slug>:<number>": Nexus sends there, by itself, what it tells in the events
-  nexus.agent.<slug>.espera and .falha; empty is nowhere.
+  nexus.agent.<slug>.waiting and .failed; empty is nowhere.
 
 PUT /api/settings
 : {agent_rules, audio_transcription, alerts_whatsapp}: changes those given.

@@ -134,7 +134,7 @@ type browserInput struct {
 	IdleMinutes int32    `json:"idle_minutes"` // without use, it closes by itself; 15 if 0
 	KeepOpen    bool     `json:"keep_open"`    // it never closes by itself, and Nexus opens it again when it finds it closed
 	// Its sites may show notifications, and each becomes an event
-	// browser.<slug>.notificacao.
+	// browser.<slug>.notification.
 	Notifications bool `json:"notifications"`
 }
 

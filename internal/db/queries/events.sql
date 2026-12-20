@@ -1,8 +1,8 @@
 -- name: CreateEvent :one
 -- Delivers the event to the agents it is directed to (even if disabled: it
 -- waits), to every enabled agent subscribed to its type and to every enabled
--- sentinel too, and returns its id. whatsapp.<slug>.enviar goes to that
--- WhatsApp number, to be sent, and instagram.<slug>.enviar to that Instagram
+-- sentinel too, and returns its id. whatsapp.<slug>.send goes to that
+-- WhatsApp number, to be sent, and instagram.<slug>.send to that Instagram
 -- account. It also goes to the enabled webhooks
 -- that listen to its type. An agent's or sentinel's own event only
 -- comes back to it if directed. With nobody to receive it, it is done at once.
@@ -21,11 +21,11 @@ WITH receivers AS (
     JOIN sentinels s ON s.slug = t.sentinel_slug
     WHERE type_matches(@event_type, t.event_type) AND s.enabled AND 'sentinel:' || s.slug <> @source::text
 ), numbers AS (
-    -- whatsapp.<slug>.enviar is sent by that number.
-    SELECT slug FROM whatsapps WHERE @event_type = 'whatsapp.' || slug || '.enviar'
+    -- whatsapp.<slug>.send is sent by that number.
+    SELECT slug FROM whatsapps WHERE @event_type = 'whatsapp.' || slug || '.send'
 ), accounts AS (
-    -- instagram.<slug>.enviar is sent by that account.
-    SELECT slug FROM instagrams WHERE @event_type = 'instagram.' || slug || '.enviar'
+    -- instagram.<slug>.send is sent by that account.
+    SELECT slug FROM instagrams WHERE @event_type = 'instagram.' || slug || '.send'
 ), event AS (
     INSERT INTO events (event_type, context, status, status_context, source, parent_ids, hops, dedupe)
     SELECT @event_type, @context,

@@ -52,18 +52,18 @@ it again because of a pause.
 - Talk to people: emit. They see every event.
 `)
 	for _, n := range numbers {
-		fmt.Fprintf(&sb, "- Send WhatsApp from %s: emit with event_type whatsapp.%s.enviar. The context is the text, to answer the\n"+
+		fmt.Fprintf(&sb, "- Send WhatsApp from %s: emit with event_type whatsapp.%s.send. The context is the text, to answer the\n"+
 			"  message this turn is about or follows from; or {\"to\": \"<number with country code>\", \"text\": \"...\"} to write to\n"+
 			"  someone else; or {\"file\": \"<path in the files>\", \"caption\": \"...\"} to send a photo, video, audio or document.\n"+
-			"  If it doesn't go, you get an event whatsapp.%s.nao-enviada that says why.\n", oneLine(n.Name), n.Slug, n.Slug)
+			"  If it doesn't go, you get an event whatsapp.%s.send_failed that says why.\n", oneLine(n.Name), n.Slug, n.Slug)
 	}
 	for _, a := range accounts {
-		fmt.Fprintf(&sb, "- Send on Instagram as %s: emit with event_type instagram.%s.enviar. The context is the text, to answer\n"+
+		fmt.Fprintf(&sb, "- Send on Instagram as %s: emit with event_type instagram.%s.send. The context is the text, to answer\n"+
 			"  the direct message, comment or reaction this turn is about or follows from (a direct message back to who did\n"+
 			"  it, or a public reply under the comment); or {\"to\": \"<the person's id>\", \"text\": \"...\"} for a direct message; or\n"+
 			"  {\"comment\": \"<comment id>\", \"text\": \"...\"} for a public reply under a comment, with \"private\": true for a\n"+
 			"  direct message to who wrote it instead. A direct message has up to 1000 bytes, and goes only within 24 hours\n"+
-			"  of the person's last message. If it doesn't go, you get an event instagram.%s.nao-enviada that says why.\n",
+			"  of the person's last message. If it doesn't go, you get an event instagram.%s.send_failed that says why.\n",
 			oneLine(cmp.Or("@"+a.Username, a.Name)), a.Slug, a.Slug)
 	}
 	if len(servers) > 0 {

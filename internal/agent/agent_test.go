@@ -477,7 +477,7 @@ func TestFailedTurn(t *testing.T) {
 	if status, reason := lastTurn(t, pool, "ana"); status != "failed" || reason != "model is down" {
 		t.Errorf("turn: %s, %s", status, reason)
 	}
-	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.falha: ana failed: model is down.") {
+	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.failed: ana failed: model is down.") {
 		t.Errorf("notices: %q", notices)
 	}
 	if again, err := r.Turn(ctx, "ana"); again || err != nil {
@@ -559,7 +559,7 @@ func TestProviderOut(t *testing.T) {
 	if d := get(t, q, e.ID); d.Status != "new" || !strings.Contains(strings.ReplaceAll(string(d.Deliveries), " ", ""), `"waiting":true`) {
 		t.Errorf("the event while it waits: %s, %s", d.Status, d.Deliveries)
 	}
-	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.espera: ana is waiting for the provider") {
+	if notices := noticed(t, pool); len(notices) != 1 || !strings.HasPrefix(notices[0], "nexus.agent.ana.waiting: ana is waiting for the provider") {
 		t.Errorf("notices: %q", notices)
 	}
 	before := len(fake.Requests())
@@ -1830,7 +1830,7 @@ func TestSSHJobs(t *testing.T) {
 	asked := send(t, q, "ana", "edit it")
 	turn1(t, r, "ana")
 	got := results(t, fake.Requests()[1].Messages[3:])
-	if len(got) != 4 || !strings.HasPrefix(got[0], "started in the background, as job ") || !strings.Contains(got[0], "its result comes as an event ssh.box.resultado") ||
+	if len(got) != 4 || !strings.HasPrefix(got[0], "started in the background, as job ") || !strings.Contains(got[0], "its result comes as an event ssh.box.result") ||
 		!strings.HasPrefix(got[1], "still running after 1s, as job ") || !strings.Contains(got[1], "Don't run it again") ||
 		!strings.HasPrefix(got[2], "error: the command's process is gone and left no exit code") ||
 		!strings.HasPrefix(got[3], "error: the server can't run the command by itself") {
@@ -1866,7 +1866,7 @@ func TestSSHJobs(t *testing.T) {
 		}
 	}
 	events := inbox()
-	if len(events) != 1 || events[0].EventType != "ssh.box.resultado" || events[0].Source != "ssh:box" ||
+	if len(events) != 1 || events[0].EventType != "ssh.box.result" || events[0].Source != "ssh:box" ||
 		!strings.Contains(events[0].Context, `"exit_code":0`) || !strings.Contains(events[0].Context, `"stdout":"ran: ffmpeg -i a.mp4 b.mp4\n"`) ||
 		!strings.Contains(events[0].Context, `"command":"ffmpeg -i a.mp4 b.mp4"`) || !slices.Equal(events[0].ParentIds, []string{asked.ID}) {
 		t.Fatalf("events = %+v", events)
@@ -2018,7 +2018,7 @@ func TestSkillsInPrompt(t *testing.T) {
 // that open sessions keep their cache.
 func TestRegistry(t *testing.T) {
 	sum := sha256.Sum256([]byte(allTools.defs))
-	if got := hex.EncodeToString(sum[:]); got != "69a80563c642c20e16956f5fe54849bc62af71e7fca83074019c29321b5a0644" {
+	if got := hex.EncodeToString(sum[:]); got != "ff3b9fe75f2c871a5df41c8a6dcf0d46f16258aee8699c7488020393cf6e6798" {
 		t.Errorf("the definitions changed (%s): every open session misses its cache once. If that is meant, update this hash", got)
 	}
 	seen := map[string]bool{}
@@ -2131,12 +2131,12 @@ func TestAlerts(t *testing.T) {
 	send(t, q, "ana", "hi")
 	turn1(t, r, "ana")
 	notices := noticed(t, pool)
-	if len(notices) != 2 || !strings.HasPrefix(notices[0], "nexus.agent.ana.falha: ") ||
-		notices[1] != `whatsapp.zap.enviar: {"text":"[Nexus] ana failed: model is down. What it did is saved, and the events wait as pending.","to":"5541999990000"}` {
+	if len(notices) != 2 || !strings.HasPrefix(notices[0], "nexus.agent.ana.failed: ") ||
+		notices[1] != `whatsapp.zap.send: {"text":"[Nexus] ana failed: model is down. What it did is saved, and the events wait as pending.","to":"5541999990000"}` {
 		t.Errorf("notices: %q", notices)
 	}
 	tools := newTurn(q, nil, "ana", nil)
-	if got, err := tools.emit(ctx, "nexus.agent.ana.falha", "not really", nil); err != nil || !strings.HasPrefix(got, "error: types that start with nexus.") {
+	if got, err := tools.emit(ctx, "nexus.agent.ana.failed", "not really", nil); err != nil || !strings.HasPrefix(got, "error: types that start with nexus.") {
 		t.Errorf("emit = %q, %v", got, err)
 	}
 }
@@ -2467,7 +2467,7 @@ func TestNudge(t *testing.T) {
 		calls   int
 		asked   string
 	}{
-		"a person on WhatsApp": {func(q *db.Queries) { whatsapp(q, false) }, []llm.Reply{llm.Text("Oi Bia!"), say("whatsapp.zap.enviar", "Oi Bia!"), llm.Text("done")}, 3, "Bia, on WhatsApp, wrote to you"},
+		"a person on WhatsApp": {func(q *db.Queries) { whatsapp(q, false) }, []llm.Reply{llm.Text("Oi Bia!"), say("whatsapp.zap.send", "Oi Bia!"), llm.Text("done")}, 3, "Bia, on WhatsApp, wrote to you"},
 		"a group":              {func(q *db.Queries) { whatsapp(q, true) }, []llm.Reply{llm.Text("not for me")}, 1, ""},
 		"a cron":               {func(q *db.Queries) { tell(t, q, "ana", "tick") }, []llm.Reply{llm.Text("nothing to do")}, 1, ""},
 		"it emitted":           {func(q *db.Queries) { send(t, q, "ana", "oi") }, []llm.Reply{say("chat", "oi!"), llm.Text("answered")}, 2, ""},
@@ -2511,7 +2511,7 @@ func TestPreamble(t *testing.T) {
 			t.Fatal("the same grants gave another preamble")
 		}
 	}
-	if !strings.Contains(with, "- Send WhatsApp from Vendas da loja: emit with event_type whatsapp.vendas.enviar.") ||
+	if !strings.Contains(with, "- Send WhatsApp from Vendas da loja: emit with event_type whatsapp.vendas.send.") ||
 		!strings.Contains(with, "- Run commands on hermes, zeus: ssh.") || strings.Contains(with, "can't") && !strings.Contains(with, "don't say you can't") ||
 		strings.Contains(with, "no SSH server") || strings.Contains(with, "no WhatsApp number") {
 		t.Errorf("with grants: %s", with)
@@ -2596,10 +2596,13 @@ func TestReadLines(t *testing.T) {
 // the command was started for.
 func TestEmitWhatsapp(t *testing.T) {
 	zap := func(text string) llm.ToolCall {
-		return llm.Call("emit", map[string]any{"event_type": "whatsapp.zap.enviar", "context": text})
+		return llm.Call("emit", map[string]any{"event_type": "whatsapp.zap.send", "context": text})
 	}
 	fake := &llm.Fake{Replies: []llm.Reply{
-		llm.Calls(zap("Pronto!"), llm.Call("emit", map[string]any{"event_type": "whatsapp.nope.enviar", "context": "oi"})),
+		llm.Calls(zap("Pronto!"), llm.Call("emit", map[string]any{"event_type": "whatsapp.nope.send", "context": "oi"}),
+			llm.Call("emit", map[string]any{"event_type": "whatsapp.zap.enviar", "context": "oi"}),
+			llm.Call("emit", map[string]any{"event_type": "whatsapp.zap.message", "context": "oi"}),
+			llm.Call("emit", map[string]any{"event_type": "whatsapp.nope.message", "context": "oi"})),
 		llm.Text(""),
 		llm.Calls(zap("para quem?"), zap(`{"to": "5511977776666", "text": "aviso"}`), zap(`{"file": "a.png", "url": "https://x/y.png"}`)),
 		llm.Text(""),
@@ -2609,11 +2612,11 @@ func TestEmitWhatsapp(t *testing.T) {
 	if _, err := q.CreateIntegration(ctx, db.CreateIntegrationParams{Slug: "evo", Kind: "evolution", Name: "Evo", Url: "http://127.0.0.1:1", ApiKey: "k"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: "zap", Name: "Zap", Integration: "evo", InstanceID: "i1", Token: "t", Kinds: []string{"mensagem"}}); err != nil {
+	if _, err := q.CreateWhatsapp(ctx, db.CreateWhatsappParams{Slug: "zap", Name: "Zap", Integration: "evo", InstanceID: "i1", Token: "t", Kinds: []string{"message"}}); err != nil {
 		t.Fatal(err)
 	}
 	message, err := q.CreateEvent(ctx, db.CreateEventParams{
-		EventType: "whatsapp.zap.mensagem", Source: "whatsapp:zap",
+		EventType: "whatsapp.zap.message", Source: "whatsapp:zap",
 		Context: `{"chat":"5511988887777@s.whatsapp.net","event":"Message","from_me":false,"group":false,"name":"Bia","text":"faz o vídeo"}`,
 	})
 	if err != nil {
@@ -2622,26 +2625,28 @@ func TestEmitWhatsapp(t *testing.T) {
 	// The result of a command started for that message: the turn about it
 	// follows from the message only through it.
 	if _, err := q.CreateEvent(ctx, db.CreateEventParams{
-		EventType: "ssh.hermes.resultado", Source: "ssh:hermes", Context: "{}", Agents: []string{"ana"}, ParentIds: []string{message},
+		EventType: "ssh.hermes.result", Source: "ssh:hermes", Context: "{}", Agents: []string{"ana"}, ParentIds: []string{message},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	turn1(t, r, "ana")
 	got := results(t, fake.Requests()[1].Messages)
-	if len(got) != 2 || !strings.HasPrefix(got[0], "ok, created event ") ||
-		got[1] != `error: there is no WhatsApp number "nope" here, so nothing was created or sent` {
+	if len(got) != 5 || !strings.HasPrefix(got[0], "ok, created event ") ||
+		got[1] != `error: there is no WhatsApp number "nope" here, so nothing was created or sent` ||
+		got[2] != "error: whatsapp.zap.enviar is what zap tells, not for an agent to create; to send, emit whatsapp.zap.send. Nothing was created." ||
+		!strings.HasPrefix(got[3], "error: whatsapp.zap.message is what zap tells") || !strings.HasPrefix(got[4], "ok, created event ") {
 		t.Errorf("after a result: %q", got)
 	}
 
 	tell(t, q, "ana", "warn the team")
 	turn1(t, r, "ana")
 	got = results(t, fake.Requests()[3].Messages)
-	if len(got) != 5 || !strings.HasPrefix(got[2], "error: it answers no message of this number: say whom it goes to") ||
-		!strings.HasSuffix(got[2], "Nothing was created or sent.") || !strings.HasPrefix(got[3], "ok, created event ") ||
-		!strings.HasPrefix(got[4], "error: send a file or a url, not both.") {
+	if len(got) != 8 || !strings.HasPrefix(got[5], "error: it answers no message of this number: say whom it goes to") ||
+		!strings.HasSuffix(got[5], "Nothing was created or sent.") || !strings.HasPrefix(got[6], "ok, created event ") ||
+		!strings.HasPrefix(got[7], "error: send a file or a url, not both.") {
 		t.Errorf("with no message to answer: %q", got)
 	}
-	sent, err := q.ListEvents(ctx, db.ListEventsParams{EventTypes: []string{"whatsapp.zap.enviar"}, MaxEvents: 10})
+	sent, err := q.ListEvents(ctx, db.ListEventsParams{EventTypes: []string{"whatsapp.zap.send"}, MaxEvents: 10})
 	if err != nil || len(sent) != 2 {
 		t.Fatalf("sends = %d, %v; want the two that can go", len(sent), err)
 	}
@@ -2699,8 +2704,8 @@ func TestRecap(t *testing.T) {
 // An Instagram account that is on is how an agent can answer there.
 func TestPreambleInstagram(t *testing.T) {
 	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, "", "", "en")
-	if !strings.Contains(p, "- Send on Instagram as @lumen.store: emit with event_type instagram.loja.enviar.") ||
-		!strings.Contains(p, "instagram.loja.nao-enviada") || !strings.Contains(p, `"private": true`) {
+	if !strings.Contains(p, "- Send on Instagram as @lumen.store: emit with event_type instagram.loja.send.") ||
+		!strings.Contains(p, "instagram.loja.send_failed") || !strings.Contains(p, `"private": true`) {
 		t.Errorf("the preamble: %s", p)
 	}
 }
