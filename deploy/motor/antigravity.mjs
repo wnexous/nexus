@@ -115,12 +115,19 @@ function acp(home, cwd, { onRequest, onNotice, onExit } = {}) {
     for (const { reject } of pending.values()) reject(new Error(why))
     pending.clear()
   }
-  p.on('error', (error) => gone(`agy didn't start: ${error.message}`))
+  let ended
+  const exited = new Promise((resolve) => (ended = resolve))
+  p.on('error', (error) => {
+    gone(`agy didn't start: ${error.message}`)
+    ended()
+  })
   p.on('exit', (status) => {
     gone(`agy ended (${status}): ${plain(stderr).trim().slice(-600)}`)
     onExit?.(status)
+    ended()
   })
   return {
+    exited,
     call: (method, params) =>
       new Promise((resolve, reject) => {
         const id = ++next
@@ -264,6 +271,10 @@ export function antigravitySignOut(provider) {
   })
 }
 
+// The agy of an agent's last run that is still ending, by the agent: the
+// next one waits for it, as it writes the conversation down as it ends.
+const ending = new Map()
+
 // Nexus's tools, for the turns under way: by the token of each.
 const turns = new Map()
 const tools = http.createServer(async (req, res) => {
@@ -392,6 +403,11 @@ export function antigravityRun(ws) {
   ws.on('close', () => {
     // Nexus went away: nothing of the turn goes on without it.
     turns.delete(key)
+    if (agent && start) {
+      const { m } = start
+      const done = agent.exited.then(() => ending.get(m.agent) === done && ending.delete(m.agent))
+      ending.set(m.agent, done)
+    }
     agent?.stop()
     for (const answer of calls.values()) answer({ error: true, text: 'Nexus went away before this call was answered.' })
     calls.clear()
@@ -427,6 +443,9 @@ export function antigravityRun(ws) {
   async function open() {
     const { m, home, work } = start
     const port = await listening
+    // An agy that ends in less than this is waited for; one that hangs, not.
+    await Promise.race([ending.get(m.agent), new Promise((resolve) => setTimeout(resolve, 15_000).unref())])
+    let replaying = false // what agy tells of a conversation it loads is the past: not said again
     const mine = acp(home, work, {
       // If agy ends, the next prompt starts it again, on the same conversation.
       onExit: () => agent === mine && (agent = null),
@@ -437,7 +456,7 @@ export function antigravityRun(ws) {
         return no ? { outcome: { outcome: 'selected', optionId: no.optionId } } : { outcome: { outcome: 'cancelled' } }
       },
       onNotice: (method, params) => {
-        if (method !== 'session/update') return
+        if (method !== 'session/update' || replaying) return
         const u = params.update ?? {}
         switch (u.sessionUpdate) {
           case 'agent_message_chunk':
@@ -472,12 +491,25 @@ export function antigravityRun(ws) {
     }
     let opened
     if (session) {
+      // Nexus starts a new conversation on these words, as it does for Claude Code's.
+      const lost = (error) => (error.code === -32002 || /not found/i.test(error.message) ? new Error(`No conversation found: ${error.message}`) : error)
       try {
         opened = await agent.call('session/resume', { sessionId: session, ...params })
       } catch (error) {
-        // Nexus starts a new conversation on these words, as it does for Claude Code's.
-        if (error.code === -32002 || /not found/i.test(error.message)) throw new Error(`No conversation found: ${error.message}`)
-        throw error
+        if (unsigned(error)) throw error
+        if (lost(error) !== error) throw lost(error)
+        // agy resumes only what it can read as it is; the rest it loads,
+        // telling the whole conversation again, which was already told.
+        replaying = true
+        try {
+          opened = await agent.call('session/load', { sessionId: session, ...params })
+        } catch (again) {
+          if (unsigned(again)) throw again
+          // A conversation agy can read neither way is lost: a new one starts.
+          throw lost(again) !== again || /read session|load/i.test(again.message) ? new Error(`No conversation found: ${again.message}`) : again
+        } finally {
+          replaying = false
+        }
       }
     } else {
       opened = await agent.call('session/new', params)
