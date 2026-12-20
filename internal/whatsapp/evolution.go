@@ -64,7 +64,7 @@ func (e Evolution) Do(ctx context.Context, method, path, key string, body json.R
 }
 
 // Upload sends a file to a route, like /send/media, as multipart/form-data
-// with the other fields. Big files take longer, so it waits up to 5 minutes.
+// with the other fields. Big files take longer, so it waits up to 15 minutes.
 func (e Evolution) Upload(ctx context.Context, path, key string, fields map[string]string, fileName string, file io.Reader, size int64) (int, []byte, error) {
 	// The form goes as the file is read, so a long video isn't held whole,
 	// but with its length told: a proxy in front of Evolution Go, like

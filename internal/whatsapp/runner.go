@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	pathpkg "path"
 	"slices"
@@ -333,7 +334,9 @@ func (r *Runner) handle(ctx context.Context, q *db.Queries, e Evolution, nums *n
 // clean drops NUL, which Postgres text can't hold.
 func clean(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-// sendAll sends the events whatsapp.<slug>.send, as they come.
+// sendAll sends the events whatsapp.<slug>.send, as they come: those of a
+// number in order, and each number apart, so a long video of one doesn't
+// hold the messages of another.
 func (r *Runner) sendAll(ctx context.Context) {
 	q := db.New(r.Pool)
 	for {
@@ -341,29 +344,55 @@ func (r *Runner) sendAll(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			log.Printf("whatsapp: %v", err)
 		}
+		var numbers []string
+		queue := map[string][]db.DueWhatsappSendsRow{}
 		for _, d := range due {
-			reason, err := r.send(ctx, q, d)
-			if ctx.Err() != nil {
-				return
+			if queue[d.Slug] == nil {
+				numbers = append(numbers, d.Slug)
 			}
-			if err != nil {
-				log.Printf("whatsapp %s: sending event %s: %v", d.Slug, d.EventID, err)
-				var mistake Mistake
-				status, failed := q.WhatsappSendFailed(ctx, db.WhatsappSendFailedParams{
-					EventID: d.EventID, WhatsappSlug: d.Slug, Reason: ptr(clean(err.Error())), Final: errors.As(err, &mistake),
-				})
-				if failed == nil && status == "pending" {
-					r.gaveUp(ctx, q, d, err)
-				}
-			} else {
-				q.WhatsappSent(ctx, db.WhatsappSentParams{EventID: d.EventID, WhatsappSlug: d.Slug, Reason: &reason})
-			}
+			queue[d.Slug] = append(queue[d.Slug], d)
 		}
+		var wg sync.WaitGroup
+		for _, slug := range numbers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for _, d := range queue[slug] {
+					if ctx.Err() != nil {
+						return
+					}
+					r.sendOne(ctx, q, d)
+				}
+			}()
+		}
+		wg.Wait()
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(sendEvery):
 		}
+	}
+}
+
+// sendOne sends an event and keeps how it went.
+func (r *Runner) sendOne(ctx context.Context, q *db.Queries, d db.DueWhatsappSendsRow) {
+	reason, err := r.send(ctx, q, d)
+	if ctx.Err() != nil {
+		return
+	}
+	if err == nil {
+		q.WhatsappSent(ctx, db.WhatsappSentParams{EventID: d.EventID, WhatsappSlug: d.Slug, Reason: &reason})
+		return
+	}
+	log.Printf("whatsapp %s: sending event %s: %v", d.Slug, d.EventID, err)
+	var mistake Mistake
+	var unsure Unsure
+	status, failed := q.WhatsappSendFailed(ctx, db.WhatsappSendFailedParams{
+		EventID: d.EventID, WhatsappSlug: d.Slug, Reason: ptr(clean(err.Error())),
+		Final: errors.As(err, &mistake) || errors.As(err, &unsure),
+	})
+	if failed == nil && status == "pending" {
+		r.gaveUp(ctx, q, d, err)
 	}
 }
 
@@ -407,6 +436,22 @@ type Mistake string
 
 func (m Mistake) Error() string { return string(m) }
 
+// Unsure is why Nexus can't tell whether an event was sent: Evolution Go
+// took it and didn't answer in time, and may still send it. Trying again
+// could send it twice, so it isn't tried again.
+type Unsure string
+
+func (u Unsure) Error() string { return string(u) }
+
+// unsure says whether a failed call may have sent the message anyway: a
+// proxy in front of Evolution Go gave up waiting for it (504, 524), or
+// Nexus did.
+func unsure(status int, err error) bool {
+	var timeout interface{ Timeout() bool }
+	return status == http.StatusGatewayTimeout || status == 524 ||
+		errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout()
+}
+
 // Unsent is the kind of the event that tells an agent that its message did
 // not go: whatsapp.<slug>.send_failed, directed to it.
 const Unsent = "send_failed"
@@ -426,13 +471,33 @@ func (r *Runner) gaveUp(ctx context.Context, q *db.Queries, d db.DueWhatsappSend
 	_, err := q.CreateEvent(ctx, db.CreateEventParams{
 		EventType: "whatsapp." + d.Slug + "." + Unsent, Source: "nexus", Agents: []string{agent},
 		ParentIds: []string{d.EventID}, Dedupe: &dedupe,
-		Context: clean(fmt.Sprintf("Your WhatsApp message of event %s was NOT sent, and nobody received it: %s. It was: %q. "+
-			"If it still matters, emit whatsapp.%s.send again, fixing what that says; if you told someone it was sent, it wasn't.",
-			d.EventID, why, was, d.Slug)),
+		Context: clean(gaveUpText(d, why, was)),
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
 		log.Printf("whatsapp %s: telling %s that event %s did not go: %v", d.Slug, agent, d.EventID, err)
 	}
+}
+
+// sendFailed is what a call to send that got no answer means: if Nexus
+// stopped waiting, Evolution Go may still send it.
+func sendFailed(err error) error {
+	if unsure(0, err) {
+		return Unsure("Evolution Go didn't answer in time, and may still send it: " + err.Error())
+	}
+	return err
+}
+
+// gaveUpText tells the agent its message didn't go, or that it may yet.
+func gaveUpText(d db.DueWhatsappSendsRow, why error, was string) string {
+	var unsure Unsure
+	if errors.As(why, &unsure) {
+		return fmt.Sprintf("Your WhatsApp message of event %s may or may not have been sent: %s. It was: %q. "+
+			"Nexus doesn't try it again, so it doesn't go twice: if it arrives, an event whatsapp.%s.sent with it comes. "+
+			"Before you emit it again, wait for that, or ask whether it arrived.", d.EventID, why, was, d.Slug)
+	}
+	return fmt.Sprintf("Your WhatsApp message of event %s was NOT sent, and nobody received it: %s. It was: %q. "+
+		"If it still matters, emit whatsapp.%s.send again, fixing what that says; if you told someone it was sent, it wasn't.",
+		d.EventID, why, was, d.Slug)
 }
 
 // Address reads what an event whatsapp.<slug>.send asks to send, its
@@ -506,7 +571,7 @@ func (r *Runner) send(ctx context.Context, q *db.Queries, d db.DueWhatsappSendsR
 			"filename": cmp.Or(out.Filename, pathpkg.Base(out.File)),
 		}, pathpkg.Base(out.File), f, f.Size)
 		if err != nil {
-			return "", err
+			return "", sendFailed(err)
 		}
 	case out.URL != "":
 		name := pathpkg.Base(strings.SplitN(strings.SplitN(out.URL, "?", 2)[0], "#", 2)[0])
@@ -515,15 +580,17 @@ func (r *Runner) send(ctx context.Context, q *db.Queries, d db.DueWhatsappSendsR
 			"caption": cmp.Or(out.Caption, out.Text), "filename": cmp.Or(out.Filename, name),
 		})
 		if status, answer, err = e.Do(ctx, "POST", "/send/media", d.Token, body); err != nil {
-			return "", err
+			return "", sendFailed(err)
 		}
 	default:
 		body, _ := json.Marshal(map[string]string{"number": to, "text": out.Text})
 		if status, answer, err = e.Do(ctx, "POST", "/send/text", d.Token, body); err != nil {
-			return "", err
+			return "", sendFailed(err)
 		}
 	}
-	if status/100 != 2 {
+	if status/100 != 2 && unsure(status, nil) {
+		return "", Unsure(fmt.Sprintf("Evolution Go took it and didn't answer in time (%d): it may still send it", status))
+	} else if status/100 != 2 {
 		return "", fmt.Errorf("Evolution Go answered %d: %.300s", status, answer)
 	}
 	var sent struct {

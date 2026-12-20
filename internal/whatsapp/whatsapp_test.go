@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -556,6 +557,42 @@ func TestSendMedia(t *testing.T) {
 		if _, err := send(context); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", context, err)
 		}
+	}
+}
+
+// When Evolution Go takes a message and doesn't answer in time, Nexus can't
+// tell whether it went: it doesn't try it again, so it doesn't go twice,
+// and says so to the agent.
+func TestSendUnsure(t *testing.T) {
+	pool := dbtest.New(t)
+	q := db.New(pool)
+	calls := 0
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(524)
+		io.WriteString(w, "error code: 524")
+	}))
+	defer slow.Close()
+	r := &Runner{Pool: pool, Files: &files.Memory{}}
+	d := db.DueWhatsappSendsRow{EventID: "e1", Context: `{"to": "5511977776666", "text": "oi"}`, Slug: "zap", Url: slow.URL, Source: "agent:wolf"}
+	_, err := r.send(ctx, q, d)
+	var u Unsure
+	if !errors.As(err, &u) || !strings.Contains(err.Error(), "may still send it") || calls != 1 {
+		t.Errorf("524: %v after %d calls", err, calls)
+	}
+	if text := gaveUpText(d, err, d.Context); !strings.Contains(text, "may or may not have been sent") || !strings.Contains(text, "whatsapp.zap.sent") {
+		t.Errorf("told: %s", text)
+	}
+	if text := gaveUpText(d, Mistake("no"), d.Context); !strings.Contains(text, "was NOT sent") {
+		t.Errorf("told: %s", text)
+	}
+	// Nexus stopping to wait is as unsure; a server that refuses isn't.
+	timedOut := &url.Error{Op: "Post", URL: slow.URL, Err: context.DeadlineExceeded}
+	if !errors.As(sendFailed(timedOut), &u) || errors.As(sendFailed(errors.New("connection refused")), &u) {
+		t.Error("unsure about the wrong failures")
+	}
+	if unsure(502, nil) || !unsure(504, nil) {
+		t.Error("502 is a server down, 504 a server late")
 	}
 }
 

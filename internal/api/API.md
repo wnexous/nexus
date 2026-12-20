@@ -853,7 +853,9 @@ as it comes; WhatsApp may still refuse a big one.
 Every message that arrives says so in its reply field. Its delivery to whatsapp:<slug> is done when sent, with the chat and the id
 of the message in its reason; one that fails is tried again after 1 and 2 minutes, and then is
 pending; one that can't go as it is (no chat to answer, no such file, a wrong type) is pending at
-once. An agent's emit refuses what can't go, creating nothing; and when an event an agent created
+once, and so is one that Evolution Go took without answering in time (504, 524, or none in 15
+minutes): it may still go, and trying again could send it twice, so the send_failed says it may
+have been sent. Each number sends its events in order, apart from the others. An agent's emit refuses what can't go, creating nothing; and when an event an agent created
 ends pending, the agent gets an event whatsapp.<slug>.send_failed, directed to it, with the reason. For anything else, like polls, stickers or reactions, use the call route below.
 
 GET /api/integrations
