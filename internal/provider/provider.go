@@ -40,6 +40,9 @@ type Kind struct {
 	// a key. Only the Codex engine uses one: OpenAI's newest models take no
 	// tools by chat completions, which is what package llm speaks to it.
 	OpenAI bool
+	// Google is set for what Google's own agent, Antigravity, runs on. Only
+	// the Antigravity engine uses one.
+	Google bool
 	// SignIn is set for a plan that a person signs in to, at its owner's
 	// own page, by a code that the engine made for it shows: nothing is
 	// typed in Nexus, and what proves the sign-in stays with that engine,
@@ -50,6 +53,19 @@ type Kind struct {
 // NeedKey tells whether a provider of the kind needs a key, or a token,
 // typed in Nexus.
 func (k Kind) NeedKey() bool { return k.BaseURL != "" || (k.Subscription && !k.SignIn) }
+
+// Keeper is the kind of engine that keeps the sign-in of a plan of this
+// kind, in the motor, and the name of whose account is signed in to; "" for
+// a kind with a key.
+func (k Kind) Keeper() (engine, account string) {
+	switch {
+	case !k.SignIn:
+		return "", ""
+	case k.Google:
+		return "antigravity", "Google"
+	}
+	return "codex", "ChatGPT"
+}
 
 // SignedIn is what Nexus keeps in the place of the key of a provider that is
 // signed in to.
@@ -88,7 +104,13 @@ var Kinds = map[string]Kind{
 	// in the motor, as its docs say a machine without a browser does: "codex
 	// login --device-auth" (docs read on 2026-12-15). Only Codex runs on it.
 	"chatgpt": {Name: "Assinatura ChatGPT", Subscription: true, OpenAI: true, SignIn: true},
-	"fake":    {Name: "Fake (testing)"}, // answers with what it was sent
+	// A Google AI plan (Pro, Ultra), signed in to by Antigravity's agy itself,
+	// in the motor, by a code pasted back from Google's page ("agy acp
+	// --login"). Its terms allow calling the unchanged agy from another
+	// harness, for its owner alone (docs read on 2026-12-20). Only
+	// Antigravity runs on it.
+	"gemini": {Name: "Assinatura Gemini", Subscription: true, Google: true, SignIn: true},
+	"fake":   {Name: "Fake (testing)"}, // answers with what it was sent
 }
 
 func kind(p db.Provider) (Kind, error) {
@@ -113,6 +135,9 @@ func Dial(p db.Provider, sessionID int64) (llm.Client, error) {
 	}
 	if k.OpenAI {
 		return nil, fmt.Errorf("provider %s is OpenAI's, which only the Codex engine uses", p.Slug)
+	}
+	if k.Google {
+		return nil, fmt.Errorf("provider %s is Google's, which only the Antigravity engine uses", p.Slug)
 	}
 	if k.BaseURL == "" {
 		return llm.Echo{}, nil
@@ -141,8 +166,8 @@ func Models(ctx context.Context, p db.Provider) ([]Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	if k.OpenAI {
-		return nil, fmt.Errorf("provider %s is for Codex, which lists its own models", p.Slug)
+	if k.OpenAI || k.Google {
+		return nil, fmt.Errorf("provider %s is for an engine in the motor, which lists its own models", p.Slug)
 	}
 	if k.Subscription {
 		// Nexus never calls an API with a plan's token, not even to list:

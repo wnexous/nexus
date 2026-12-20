@@ -1,7 +1,8 @@
 // The motor: it runs the engines that are not Nexus's own. This file is the
 // Claude Agent SDK, which is how an engine of kind claude thinks; codex.mjs
 // is OpenAI's Codex, for an engine of kind codex; opencode.mjs is OpenCode,
-// for one of kind opencode. Nexus calls it, never the other way: one WebSocket
+// for one of kind opencode; antigravity.mjs is Google's Antigravity (agy),
+// for one of kind antigravity. Nexus calls it, never the other way: one WebSocket
 // for each turn of an agent, on which Nexus says what the agent is and what
 // arrived, and gets back what the model said and the tools it called. The
 // tools are Nexus's own, served to the model as an MCP server that lives in
@@ -52,10 +53,12 @@ const claudeSDK = await load('claude', () => import('@anthropic-ai/claude-agent-
 const codex = await load('codex', () => import('./codex.mjs'))
 // OpenCode has a folder of its own, with what it needs installed beside it: see the Dockerfile.
 const opencode = await load('opencode', () => import('./opencode/opencode.mjs'))
+// Antigravity is Google's agy command, which the image installs.
+const antigravity = await load('antigravity', () => import('./antigravity.mjs'))
 
 // What this is made of, for Nexus to tell: the SDK, and the Claude Code it
 // carries, which is the version an environment must have; and Codex.
-const versions = { sdk: '', claude: '', codex: codex?.codexVersion ?? '', opencode: opencode?.opencodeVersion ?? '' }
+const versions = { sdk: '', claude: '', codex: codex?.codexVersion ?? '', opencode: opencode?.opencodeVersion ?? '', antigravity: antigravity?.antigravityVersion ?? '' }
 if (claudeSDK) {
   const sdk = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/claude-agent-sdk'))), 'package.json'), 'utf8'))
   versions.sdk = sdk.version
@@ -111,28 +114,45 @@ function authorized(req) {
   return given.length === want.length && timingSafeEqual(given, want)
 }
 
-// What Nexus asks about Codex besides a turn: its models, and the sign-in of
-// a ChatGPT plan, which is kept here, for a provider (home).
+// What Nexus asks about an engine besides a turn: its models, and the
+// sign-in of a person's plan, which is kept here, for a provider (home).
+// Codex's is a ChatGPT plan, Antigravity's a Google AI plan.
 const asks = {
-  'GET /v1/codex/models': () => codex.codexModels(),
-  'GET /v1/codex/account': (q) => codex.codexAccount(q.home),
-  'POST /v1/codex/login': (q) => codex.codexSignIn(q.home),
-  'POST /v1/codex/logout': (q) => codex.codexSignOut(q.home),
+  'GET /v1/codex/models': ['codex', () => codex.codexModels()],
+  'GET /v1/codex/account': ['codex', (q) => codex.codexAccount(q.home)],
+  'POST /v1/codex/login': ['codex', (q) => codex.codexSignIn(q.home)],
+  'POST /v1/codex/logout': ['codex', (q) => codex.codexSignOut(q.home)],
+  'GET /v1/antigravity/models': ['antigravity', (q) => antigravity.antigravityModels(q.home)],
+  'GET /v1/antigravity/account': ['antigravity', (q) => antigravity.antigravityAccount(q.home)],
+  'POST /v1/antigravity/login': ['antigravity', (q) => antigravity.antigravitySignIn(q.home)],
+  'POST /v1/antigravity/login/code': ['antigravity', (q, body) => antigravity.antigravityCode(q.home, body.code)],
+  'POST /v1/antigravity/logout': ['antigravity', (q) => antigravity.antigravitySignOut(q.home)],
+}
+const loaded = { codex: () => codex, antigravity: () => antigravity }
+
+// body reads a small JSON body, or nothing.
+async function body(req) {
+  let text = ''
+  for await (const chunk of req) {
+    text += chunk
+    if (text.length > 64 << 10) throw new Error('the body is too big')
+  }
+  return text ? JSON.parse(text) : {}
 }
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://motor')
-  const ask = asks[`${req.method} ${url.pathname}`]
+  const [name, ask] = asks[`${req.method} ${url.pathname}`] ?? []
   const json = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
   if (!authorized(req)) {
     res.writeHead(401).end()
   } else if (req.method === 'GET' && url.pathname === '/v1/health') {
     json(200, { ok: true, ...versions, errors, runs: wss.clients.size })
-  } else if (ask && !codex) {
-    json(503, { error: `Codex doesn't load in the motor: ${errors.codex}` })
+  } else if (ask && !loaded[name]()) {
+    json(503, { error: `${name} doesn't load in the motor: ${errors[name]}` })
   } else if (ask) {
-    Promise.resolve()
-      .then(() => ask(Object.fromEntries(url.searchParams)))
+    body(req)
+      .then((given) => ask(Object.fromEntries(url.searchParams), given))
       .then(
         (out) => json(200, out),
         (error) => json(500, { error: String(error?.message ?? error) }),
@@ -151,6 +171,7 @@ const kinds = {
   '/v1/run': claudeSDK ? run : out('claude'),
   '/v1/codex/run': codex ? codex.codexRun : out('codex'),
   '/v1/opencode/run': opencode ? opencode.opencodeRun : out('opencode'),
+  '/v1/antigravity/run': antigravity ? antigravity.antigravityRun : out('antigravity'),
 }
 server.on('upgrade', (req, socket, head) => {
   if (!authorized(req) || !kinds[req.url]) {
@@ -160,7 +181,7 @@ server.on('upgrade', (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, kinds[req.url])
 })
-server.listen(port, () => console.log(`motor: listening on :${port}, Agent SDK ${versions.sdk}, Claude Code ${versions.claude}, Codex ${versions.codex}, OpenCode ${versions.opencode}`))
+server.listen(port, () => console.log(`motor: listening on :${port}, Agent SDK ${versions.sdk}, Claude Code ${versions.claude}, Codex ${versions.codex}, OpenCode ${versions.opencode}, Antigravity ${versions.antigravity}`))
 process.on('SIGTERM', () => {
   for (const ws of wss.clients) ws.close(1001)
   server.close(() => process.exit(0))

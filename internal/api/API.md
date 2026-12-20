@@ -267,8 +267,9 @@ GET /api/provider-kinds
   engine made for it uses: Nexus's own engine never gets it, since calling an API with a plan's
   token is what its owner forbids. The kind openai is OpenAI's API by a key, which only the Codex
   engine uses: Codex calls it itself. sign_in is true for a plan that has no key and is signed in
-  to instead (the kind chatgpt, a ChatGPT plan, which only Codex runs on): see POST
-  /api/providers/{slug}/login.
+  to instead, and sign_in_with says whose account: the kind chatgpt, a ChatGPT plan, which only Codex
+  runs on (ChatGPT), and the kind gemini, a Google AI plan (Pro, Ultra), which only Antigravity runs
+  on (Google): see POST /api/providers/{slug}/login.
 
 GET /api/providers
 : Each with slug, kind, name and connected (whether it has a key).
@@ -286,27 +287,36 @@ DELETE /api/providers/{slug}
 GET /api/providers/{slug}/models
 : The models of the provider: id and name. For a subscription, the names Claude Code takes for the
   newest of each family (opus, sonnet, haiku), since Nexus calls nobody with a plan's token; an
-  engine may name any other model by its id.
+  engine may name any other model by its id. For openai and chatgpt, the models that the motor's
+  Codex lists; for gemini, the ones the signed-in plan offers, as agy says (502 before a sign-in).
 
 POST /api/providers/{slug}/login
-: For a provider with sign_in: starts signing its plan in, and answers {url, code}: a page of the
-  plan's owner (OpenAI's), where a person signs in to the account and types the code, which lasts 15
-  minutes. It is Codex's own sign-in by a code ("codex login --device-auth"), run in the motor:
-  what proves the sign-in is kept there, in the provider's own folder, and never reaches Nexus. The
-  account must allow sign-in by a device code (in ChatGPT's security settings).
+: For a provider with sign_in: starts signing its plan in, and answers {url, code, paste}. For
+  chatgpt, url is a page of OpenAI's, where a person signs in to the account and types the code,
+  which lasts 15 minutes: Codex's own sign-in by a code ("codex login --device-auth"). The account
+  must allow sign-in by a device code (in ChatGPT's security settings). For gemini, code is "" and
+  paste is true: url is a page of Google's, where a person signs in to the account and gets a code,
+  which they paste back with POST /api/providers/{slug}/login/code: agy's own sign-in from a
+  terminal ("agy acp --login"). Either is run in the motor: what proves the sign-in is kept there,
+  in the provider's own folder, and never reaches Nexus.
+
+POST /api/providers/{slug}/login/code
+: {code}: for a sign-in with paste, the code that Google's page ended on, or that page's address.
+  It waits for agy to take it, and answers as GET does; 502 if agy didn't take it (no sign-in under
+  way, or a wrong code), and the sign-in has to be started again.
 
 GET /api/providers/{slug}/login
-: {signed_in, status (in Codex's own words), signing (a sign-in was started and waits for the
+: {signed_in, status (in the engine's own words), signing (a sign-in was started and waits for the
   person)}, as the motor says now. It also sets the provider's connected to that.
 
 DELETE /api/providers/{slug}/login
-: Signs the plan out: Codex forgets it. Deleting the provider does the same.
+: Signs the plan out: Codex, or agy, forgets it. Deleting the provider does the same.
 
 ## Engines
 
 What makes agents think: a loop that reads what arrives, calls a model and runs its tools. An
 engine is set up once and serves the agents connected to it, so the model of several agents
-changes in one place, and an agent changes engines and stays itself. There are four kinds. The
+changes in one place, and an agent changes engines and stays itself. There are five kinds. The
 ones that run in the motor are the newest version of each that there was when the motor was built:
 
 - nexus: Nexus's own loop, which runs on any provider of auth "token", and never on a subscription.
@@ -355,6 +365,19 @@ ones that run in the motor are the newest version of each that there was when th
   without its reasoning. Moving an agent to or from an engine of kind opencode starts a new
   session.
 
+- antigravity: Google's Antigravity, its agy command unchanged, run in the motor as an ACP server
+  (agy acp), and only where one is set up with it. It runs on a provider of kind gemini, a Google
+  AI plan that agy itself is signed in to: calling the unchanged agy from another harness is what
+  its terms allow, for the plan's owner alone, never shared by several people; and the plan's
+  limits are the same as its owner's own use of Antigravity. The agent has the same tools of Nexus
+  (as mcp__nexus__<name>), but fs_look, and none of agy's own: its settings in the motor deny it
+  that machine's files, commands and the web, and Nexus refuses any permission it asks for. So an
+  agent that works in an environment works there with Nexus's ssh tools. What Nexus says goes after
+  agy's own instructions, which it lets only add to. agy keeps the conversation, on the motor's
+  disk, and sums it up by itself. The models are the ones the signed-in plan offers; effort is
+  agy's thinking level. A turn's page shows what the model said and called, without its reasoning.
+  Moving an agent to or from an engine of kind antigravity starts a new session.
+
 GET /api/engine-kinds
 : The kinds there are: kind, name, providers (the kinds of provider an engine of that kind may
   use: an engine with a provider of another kind is refused), ready (whether one can run here now)
@@ -375,12 +398,13 @@ POST /api/engines
   the last call to the model, plus an estimate of what came after it. When a turn starts, two thirds
   of the number are enough; a conversation that the model refuses for its size is summed up at once.
   For the kind claude, summary_at is 0, and model is one the provider lists or any id of a Claude
-  model. For the kind codex, summary_at is 0, and effort may also be minimal. For the kind
-  opencode, summary_at is 0. instructions (up to 50000 characters) are what the engine is told
+  model. For the kind codex, summary_at is 0, and effort may also be minimal. For the kinds
+  opencode and antigravity, summary_at is 0. instructions (up to 50000 characters) are what the engine is told
   before anything, in the place of its maker's own, and before what Nexus says (the preamble, the
   agent's rules and files); "" keeps the maker's. For the kind claude they replace Claude Code's
   own system prompt; for codex, Codex's own instructions; for opencode and nexus, which have none
-  of their maker's here, they come first. They count from each agent's next call to the model.
+  of their maker's here, they come first; for antigravity, which lets only add to its own, they
+  come after agy's and before Nexus's. They count from each agent's next call to the model.
 
 PUT /api/engines/{slug}
 : {name, provider_slug, model, effort, summary_at, instructions}, all of them: the slug and the kind don't

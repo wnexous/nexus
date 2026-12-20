@@ -35,14 +35,16 @@ import (
 // or sum it up: the SDK does both.
 
 // Motor is where the engines that aren't Nexus's own run: the Claude Agent
-// SDK and Codex.
+// SDK, Codex, OpenCode and Antigravity. The sign-in of a person's plan is
+// kept there, by the engine of a kind made for it, for a provider (home).
 type Motor interface {
 	Run(ctx context.Context, start claude.Start, shell claude.Shell) (SDKRun, error)
 	Health(ctx context.Context) (claude.Versions, error)
-	CodexModels(ctx context.Context) ([]claude.CodexModel, error)
-	CodexSignIn(ctx context.Context, home string) (claude.CodexCode, error)
-	CodexAccount(ctx context.Context, home string) (claude.CodexAccount, error)
-	CodexSignOut(ctx context.Context, home string) error
+	Models(ctx context.Context, kind, home string) ([]claude.Model, error)
+	SignIn(ctx context.Context, kind, home string) (claude.SignInCode, error)
+	PasteCode(ctx context.Context, kind, home, code string) (claude.Account, error)
+	Account(ctx context.Context, kind, home string) (claude.Account, error)
+	SignOut(ctx context.Context, kind, home string) error
 }
 
 // SDKRun is a run of the SDK for one turn: claude.Run is the real one.
@@ -75,11 +77,12 @@ func (m motorHost) Run(ctx context.Context, start claude.Start, shell claude.She
 
 const (
 	// kindClaude is the kind of the engines that are the Claude Agent SDK,
-	// kindCodex of those that are OpenAI's Codex, and kindOpenCode of those
-	// that are OpenCode.
-	kindClaude   = "claude"
-	kindCodex    = "codex"
-	kindOpenCode = "opencode"
+	// kindCodex of those that are OpenAI's Codex, kindOpenCode of those
+	// that are OpenCode, and kindAntigravity of Google's Antigravity.
+	kindClaude      = "claude"
+	kindCodex       = "codex"
+	kindOpenCode    = "opencode"
+	kindAntigravity = "antigravity"
 	// nexusTool is what the SDK puts in front of the name of a tool of
 	// Nexus's, which reaches the model as a tool of the MCP server "nexus".
 	nexusTool = "mcp__nexus__"
@@ -286,13 +289,14 @@ func (run *run) driveOnce(ctx context.Context, opening string) error {
 	if err != nil {
 		return err
 	}
-	codex, opencode := run.engine.Kind == kindCodex, run.engine.Kind == kindOpenCode
+	codex, opencode, antigravity := run.engine.Kind == kindCodex, run.engine.Kind == kindOpenCode, run.engine.Kind == kindAntigravity
+	claudeCode := !codex && !opencode && !antigravity
 	var place *db.Connection
 	var dir string
-	if !codex && !opencode {
-		// Codex and OpenCode run in the motor, wherever their agent works:
-		// there the agent has Nexus's tools for its servers, as on Nexus's
-		// own engine.
+	if claudeCode {
+		// Codex, OpenCode and Antigravity run in the motor, wherever their
+		// agent works: there the agent has Nexus's tools for its servers, as
+		// on Nexus's own engine.
 		if place, dir, err = run.place(ctx); err != nil {
 			return err
 		}
@@ -324,8 +328,8 @@ func (run *run) driveOnce(ctx context.Context, opening string) error {
 		System: run.sdkSystem(place, dir), Resume: run.session.EngineSession, Auth: auth, Tools: tools,
 		Instructions: strings.TrimSpace(run.engine.Instructions),
 	}
-	if codex {
-		start.Kind, start.Home = kindCodex, provider.Slug
+	if codex || antigravity {
+		start.Kind, start.Home = run.engine.Kind, provider.Slug
 	}
 	if opencode {
 		k := providers.Kinds[provider.Kind]
@@ -361,7 +365,7 @@ func (run *run) driveOnce(ctx context.Context, opening string) error {
 	// one turn to the next: what Nexus says there that changed since is told
 	// in a message.
 	sum := ""
-	if !codex && !opencode {
+	if claudeCode {
 		sum = promptSum(start.Instructions, start.System)
 		if run.session.EngineSession != "" && run.session.EnginePrompt != "" && run.session.EnginePrompt != sum {
 			note := run.promptNote(place, dir, start.Instructions)

@@ -34,7 +34,8 @@ O Nexus roda no seu computador. Seus agentes, com a memória, os arquivos e os l
   - o laço do próprio Nexus, com chave de API da Anthropic, OpenAI, DeepSeek, Groq, OpenCode Go ou qualquer provedor compatível com OpenAI;
   - o **Claude Agent SDK** (Claude Code);
   - o **OpenAI Codex**;
-  - o **OpenCode**.
+  - o **OpenCode**;
+  - o **Antigravity** do Google (agy), no seu plano do Gemini.
 
   Dá para trocar o motor de um agente sem mexer na memória dele.
 - **Trabalho de verdade em máquinas de verdade.** Conecte um Linux por SSH e o agente trabalha lá, na pasta dele. Comandos longos viram jobs que continuam depois do turno.

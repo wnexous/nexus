@@ -128,7 +128,7 @@ function About() {
     [
       t('Kinds'),
       t(
-        "Nexus is Nexus's own loop: it runs on token providers (except OpenAI's), and never on a subscription. Claude Agent SDK is Claude Code running as an engine: it runs on your Claude subscription or an Anthropic token, and only with Claude models, because that is what Anthropic supports. Codex is OpenAI's agent running as an engine: it runs on an OpenAI API key or your ChatGPT subscription, with the models Codex lists. OpenCode is an open agent running as an engine: it runs on key providers, except OpenAI's. Each kind says which providers it runs on, and the page only shows the ones that fit; the API refuses the rest.",
+        "Nexus is Nexus's own loop: it runs on token providers (except OpenAI's), and never on a subscription. Claude Agent SDK is Claude Code running as an engine: it runs on your Claude subscription or an Anthropic token, and only with Claude models, because that is what Anthropic supports. Codex is OpenAI's agent running as an engine: it runs on an OpenAI API key or your ChatGPT subscription, with the models Codex lists. OpenCode is an open agent running as an engine: it runs on key providers, except OpenAI's. Antigravity is Google's agent (agy) running as an engine: it runs only on your Gemini subscription, with the models the plan offers. Each kind says which providers it runs on, and the page only shows the ones that fit; the API refuses the rest.",
       ),
     ],
     [
@@ -168,15 +168,27 @@ function About() {
       ),
     ],
     [
+      t('Antigravity engine'),
+      t(
+        "It runs in the same separate container (the motor), with Google's Antigravity CLI (agy), unchanged, spoken to by ACP, the open protocol it offers to other programs. It runs only on a Gemini subscription provider, signed in with Google. The agent has only Nexus's tools: agy's own (shell, files, web) are denied in its settings, so an agent with an environment works there with Nexus's ssh tools, and agy itself stays in the motor. agy keeps the conversation.",
+      ),
+    ],
+    [
+      t('Antigravity limits'),
+      t(
+        "The list of models is what the signed-in plan offers, so it shows only after the sign-in. Effort becomes agy's thinking level (low, medium, high, extra, max). Usage comes out of the plan's quota, shared with your own Antigravity use. The model's reasoning doesn't show in the turn. There is no fs_look. Switching an agent to or from an Antigravity engine starts a new conversation; the files and the memory stay. The conversation and the sign-in are on the motor's disk. agy is new and changes fast: since the motor always takes the newest version, an update may stop this engine until it is adjusted, without bringing the others down.",
+      ),
+    ],
+    [
       t('Engine instructions'),
       t(
-        "Each engine can have its own: it is its system prompt, the text it gets before anything else. In Claude Code and Codex, they take the place of the maker's instructions; in OpenCode and Nexus, they come before what Nexus says. Empty, each keeps its default. After them always come Nexus's (what the agent can do) and the agent's (rules, SOUL, memory). The suggestion button fills in a start, which you can edit. An instruction is a request: the tools the engine has and the locks are what guarantee. Up to 50,000 characters.",
+        "Each engine can have its own: it is its system prompt, the text it gets before anything else. In Claude Code and Codex, they take the place of the maker's instructions; in OpenCode and Nexus, they come before what Nexus says; in Antigravity, they come after agy's own, which it only lets add to. Empty, each keeps its default. After them always come Nexus's (what the agent can do) and the agent's (rules, SOUL, memory). The suggestion button fills in a start, which you can edit. An instruction is a request: the tools the engine has and the locks are what guarantee. Up to 50,000 characters.",
       ),
     ],
     [
       t('Versions'),
       t(
-        "The engines that run in the separate container (Claude Agent SDK, Codex, OpenCode) are always the newest version there was when that container was built. They don't update on their own: only when it is deployed again. The list of kinds, when creating an engine, shows the version of each, or why one of them isn't ready.",
+        "The engines that run in the separate container (Claude Agent SDK, Codex, OpenCode, Antigravity) are always the newest version there was when that container was built. They don't update on their own: only when it is deployed again. The list of kinds, when creating an engine, shows the version of each, or why one of them isn't ready.",
       ),
     ],
     [
@@ -225,6 +237,7 @@ export function EngineForm(props: {
   const sdk = kindSlug !== 'nexus' // it runs in the motor, which keeps the conversation
   const codex = kindSlug === 'codex'
   const opencode = kindSlug === 'opencode'
+  const antigravity = kindSlug === 'antigravity'
   // A saved engine may be left without a provider: unplugged, its agents wait.
   const [providerSlug, setProviderSlug] = useState(engine ? (engine.provider_slug ?? '') : (fits[0]?.slug ?? ''))
   const [instructions, setInstructions] = useState(engine?.instructions ?? '')
@@ -283,14 +296,18 @@ export function EngineForm(props: {
         label="Provider"
         hint={
           fits.length === 0
-            ? opencode
+            ? antigravity
+              ? t('This engine runs on your Gemini subscription, signed in with Google. Create one in Providers.')
+              : opencode
               ? t('This engine runs on a key provider (Anthropic, DeepSeek, Groq, OpenCode Go, SubQ). Create one in Providers.')
               : codex
               ? t('This engine runs on an OpenAI API key or your ChatGPT subscription. Create one in Providers.')
               : sdk
                 ? t('This engine runs on a Claude subscription or an Anthropic token. Create one in Providers.')
                 : t('No provider fits this kind of engine. Create one in Providers.')
-            : opencode
+            : antigravity
+              ? t('Only your Gemini subscriptions show: that is where this engine runs.')
+              : opencode
               ? t("Only key providers show: this engine doesn't run on a subscription or on OpenAI's key.")
               : codex
               ? t('Only OpenAI keys and your ChatGPT subscription show: that is where this engine runs.')
@@ -371,6 +388,8 @@ const instructionsHint: Record<string, string> = {
     "They are Codex's base instructions. Empty: Codex's own, with Nexus's alongside. With text: they replace Codex's, and Nexus's and the agent's stay. Takes effect from the next turn.",
   opencode:
     "They come before everything Nexus says. OpenCode here no longer uses its own instructions: empty, the model gets only Nexus's and the agent's. Takes effect from the next turn.",
+  antigravity:
+    "They come after agy's own instructions, which it lets only add to, and before Nexus's and the agent's. Empty: agy's own, with Nexus's after them. Takes effect from the next conversation.",
   nexus:
     "They come before everything Nexus says (the preamble, the rules and the agent's files). Empty: only Nexus's. Takes effect from the next call to the model.",
 }

@@ -23,11 +23,11 @@ var Kinds = map[string]Kind{
 	// Nexus's own loop, in package agent: it speaks to any provider whose
 	// API package llm knows. Never a subscription: its token is not for
 	// calling an API.
-	"nexus": {Name: "Nexus", Takes: func(p provider.Kind) bool { return !p.Subscription && !p.OpenAI }},
+	"nexus": {Name: "Nexus", Takes: func(p provider.Kind) bool { return !p.Subscription && !p.OpenAI && !p.Google }},
 	// The Claude Agent SDK, in the motor (package engine/claude). It runs
 	// Claude's models only, on a Claude plan or on Anthropic's API: its
 	// maker supports no other model through it.
-	"claude": {Name: "Claude Agent SDK", Takes: func(p provider.Kind) bool { return p.Anthropic || (p.Subscription && !p.OpenAI) }},
+	"claude": {Name: "Claude Agent SDK", Takes: func(p provider.Kind) bool { return p.Anthropic || (p.Subscription && !p.OpenAI && !p.Google) }},
 	// OpenAI's Codex, in the motor too, by its own SDK. It runs on what
 	// OpenAI gives for it: its API by a key, or a ChatGPT plan that Codex
 	// itself is signed in to.
@@ -36,12 +36,18 @@ var Kinds = map[string]Kind{
 	// the provider itself, with the key: Anthropic's API, or one that speaks
 	// as OpenAI's chat completions do, which are the ones Nexus's own engine
 	// runs on. Never a subscription.
-	"opencode": {Name: "OpenCode", Takes: func(p provider.Kind) bool { return p.BaseURL != "" && !p.Subscription && !p.OpenAI }},
+	"opencode": {Name: "OpenCode", Takes: func(p provider.Kind) bool { return p.BaseURL != "" && !p.Subscription && !p.OpenAI && !p.Google }},
+	// Google's Antigravity, its agy command unchanged, in the motor, as an
+	// ACP server. It runs on a Google AI plan that agy itself is signed in
+	// to: calling it so from another harness is what its terms allow.
+	"antigravity": {Name: "Antigravity", Takes: func(p provider.Kind) bool { return p.Google }},
 }
 
 // InMotor tells whether an engine of a kind runs in the motor, which then
 // keeps the conversation and calls the model: every kind but Nexus's own.
-func InMotor(kind string) bool { return kind == "claude" || kind == "codex" || kind == "opencode" }
+func InMotor(kind string) bool {
+	return kind == "claude" || kind == "codex" || kind == "opencode" || kind == "antigravity"
+}
 
 // Check tells why an engine of a kind can't run on a provider of a kind, in
 // words for whoever set it up; nil if it can.

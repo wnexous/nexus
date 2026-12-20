@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -864,11 +865,12 @@ func TestEngines(t *testing.T) {
 		Ready            bool
 	}
 	c.do("GET", "/api/engine-kinds", nil, 200, &kinds)
-	if len(kinds) != 4 || kinds[3].Kind != "opencode" || kinds[3].Ready || kinds[0].Kind != "claude" || !slices.Equal(kinds[0].Providers, []string{"anthropic", "claude"}) ||
-		kinds[0].Ready || !strings.Contains(kinds[0].Note, "not set up here") ||
-		kinds[1].Kind != "codex" || kinds[1].Ready || !strings.Contains(kinds[1].Note, "not set up here") ||
-		kinds[2].Kind != "nexus" || !kinds[2].Ready || !slices.Contains(kinds[2].Providers, "anthropic") || !slices.Contains(kinds[2].Providers, "fake") ||
-		slices.Contains(kinds[2].Providers, "claude") || slices.Contains(kinds[2].Providers, "openai") {
+	if len(kinds) != 5 || kinds[4].Kind != "opencode" || kinds[4].Ready || kinds[1].Kind != "claude" || !slices.Equal(kinds[1].Providers, []string{"anthropic", "claude"}) ||
+		kinds[1].Ready || !strings.Contains(kinds[1].Note, "not set up here") ||
+		kinds[2].Kind != "codex" || kinds[2].Ready || !strings.Contains(kinds[2].Note, "not set up here") ||
+		kinds[3].Kind != "nexus" || !kinds[3].Ready || !slices.Contains(kinds[3].Providers, "anthropic") || !slices.Contains(kinds[3].Providers, "fake") ||
+		slices.Contains(kinds[3].Providers, "claude") || slices.Contains(kinds[3].Providers, "openai") || slices.Contains(kinds[3].Providers, "gemini") ||
+		kinds[0].Kind != "antigravity" || kinds[0].Ready || !slices.Equal(kinds[0].Providers, []string{"gemini"}) {
 		t.Errorf("kinds = %+v", kinds)
 	}
 	engine := func(changes object) object {
@@ -957,32 +959,49 @@ func TestEngines(t *testing.T) {
 type motorUp struct{}
 
 func (motorUp) Health(context.Context) (claude.Versions, error) {
-	return claude.Versions{SDK: "0.3.1", Claude: "2.1.9", Codex: "0.177.4", OpenCode: "2.5.1"}, nil
+	return claude.Versions{SDK: "0.3.1", Claude: "2.1.9", Codex: "0.177.4", OpenCode: "2.5.1", Antigravity: "1.6.1"}, nil
 }
 
 // signedIn are the providers whose plans the fake motor is signed in to.
 var signedIn sync.Map
 
-func (motorUp) CodexSignIn(_ context.Context, home string) (claude.CodexCode, error) {
-	signedIn.Store(home, false) // a person now types the code
-	return claude.CodexCode{URL: "https://auth.example/device", Code: "ABCD-12345"}, nil
+func (motorUp) SignIn(_ context.Context, kind, home string) (claude.SignInCode, error) {
+	signedIn.Store(home, false) // a person now types the code, or pastes it back
+	if kind == "antigravity" {
+		return claude.SignInCode{URL: "https://accounts.example/o/oauth2/auth", Paste: true}, nil
+	}
+	return claude.SignInCode{URL: "https://auth.example/device", Code: "ABCD-12345"}, nil
 }
 
-func (motorUp) CodexAccount(_ context.Context, home string) (claude.CodexAccount, error) {
+func (m motorUp) PasteCode(ctx context.Context, kind, home, code string) (claude.Account, error) {
+	if _, started := signedIn.Load(home); !started || code != "4/0Ab-code" {
+		return claude.Account{}, errors.New("agy didn't take the code")
+	}
+	signedIn.Store(home, true)
+	return m.Account(ctx, kind, home)
+}
+
+func (motorUp) Account(_ context.Context, kind, home string) (claude.Account, error) {
 	in, started := signedIn.Load(home)
 	if in == true {
-		return claude.CodexAccount{SignedIn: true, Status: "Logged in using ChatGPT"}, nil
+		return claude.Account{SignedIn: true, Status: "Logged in using " + kind}, nil
 	}
-	return claude.CodexAccount{Status: "Not logged in", Signing: started}, nil
+	return claude.Account{Status: "Not logged in", Signing: started}, nil
 }
 
-func (motorUp) CodexSignOut(_ context.Context, home string) error {
+func (motorUp) SignOut(_ context.Context, _, home string) error {
 	signedIn.Delete(home)
 	return nil
 }
 
-func (motorUp) CodexModels(context.Context) ([]claude.CodexModel, error) {
-	return []claude.CodexModel{{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Default: true, Efforts: []string{"low", "high"}}}, nil
+func (motorUp) Models(_ context.Context, kind, home string) ([]claude.Model, error) {
+	if kind == "antigravity" {
+		if in, _ := signedIn.Load(home); in != true {
+			return nil, errors.New("the provider is not signed in to Google")
+		}
+		return []claude.Model{{ID: "gemini-4-neon", Name: "Gemini 4 Neon", Default: true}}, nil
+	}
+	return []claude.Model{{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Default: true, Efforts: []string{"low", "high"}}}, nil
 }
 
 func (motorUp) Run(context.Context, claude.Start, claude.Shell) (agent.SDKRun, error) {
@@ -1014,10 +1033,10 @@ func TestCodexEngines(t *testing.T) {
 		Ready                bool
 	}
 	c.do("GET", "/api/engine-kinds", nil, 200, &kinds)
-	if k := kinds[1]; k.Kind != "codex" || !k.Ready || k.Note != "Codex 0.177.4" || k.Installs != "" || !slices.Equal(k.Providers, []string{"chatgpt", "openai"}) {
+	if k := kinds[2]; k.Kind != "codex" || !k.Ready || k.Note != "Codex 0.177.4" || k.Installs != "" || !slices.Equal(k.Providers, []string{"chatgpt", "openai"}) {
 		t.Errorf("kinds = %+v", kinds)
 	}
-	if slices.Contains(kinds[2].Providers, "openai") || slices.Contains(kinds[0].Providers, "openai") {
+	if slices.Contains(kinds[3].Providers, "openai") || slices.Contains(kinds[1].Providers, "openai") || slices.Contains(kinds[0].Providers, "openai") {
 		t.Errorf("OpenAI's key is for another engine: %+v", kinds)
 	}
 	var models []struct{ ID, Name string }
@@ -1059,7 +1078,7 @@ func TestOpenCodeEngines(t *testing.T) {
 		Ready      bool
 	}
 	c.do("GET", "/api/engine-kinds", nil, 200, &kinds)
-	if k := kinds[3]; k.Kind != "opencode" || !k.Ready || k.Note != "OpenCode 2.5.1" || !slices.Equal(k.Providers, []string{"anthropic", "deepseek", "groq", "opencode", "subq"}) {
+	if k := kinds[4]; k.Kind != "opencode" || !k.Ready || k.Note != "OpenCode 2.5.1" || !slices.Equal(k.Providers, []string{"anthropic", "deepseek", "groq", "opencode", "subq"}) {
 		t.Errorf("kinds = %+v", kinds)
 	}
 	engine := object{"slug": "oc", "kind": "opencode", "name": "OpenCode", "provider_slug": "deep", "model": "deepseek-v4", "effort": "high", "summary_at": 0}
@@ -1080,6 +1099,102 @@ func TestOpenCodeEngines(t *testing.T) {
 		"config": object{"host": "192.0.2.1", "user": "ana", "auth": "key"}}, 204, nil)
 	if text := c.do("POST", "/api/environments/box/engines/opencode", nil, 400, nil); !strings.Contains(text, "needs nothing installed") {
 		t.Errorf("installing OpenCode in an environment: %s", text)
+	}
+}
+
+// A Google AI plan is signed in to by agy, in the motor: the person signs in
+// at Google's page and pastes back the code it ends on. Only Antigravity runs
+// on it, and its models are what the plan offers.
+func TestGeminiSignIn(t *testing.T) {
+	c, _ := setup(t, agent.Motor(motorUp{}))
+	c.login()
+	c.do("POST", "/api/providers", object{"slug": "google", "kind": "gemini", "name": "Meu Gemini"}, 204, nil)
+	c.do("POST", "/api/providers", object{"slug": "oai", "kind": "openai", "name": "OpenAI", "api_key": "sk"}, 204, nil)
+	t.Cleanup(func() { signedIn.Delete("google") })
+	var kinds []struct {
+		Kind       string
+		NeedKey    bool   `json:"need_key"`
+		SignIn     bool   `json:"sign_in"`
+		SignInWith string `json:"sign_in_with"`
+		Engines    []string
+	}
+	c.do("GET", "/api/provider-kinds", nil, 200, &kinds)
+	for _, k := range kinds {
+		if k.Kind == "gemini" && (k.NeedKey || !k.SignIn || k.SignInWith != "Google" || !slices.Equal(k.Engines, []string{"Antigravity"})) {
+			t.Errorf("the kind gemini = %+v", k)
+		}
+		if k.Kind == "chatgpt" && k.SignInWith != "ChatGPT" {
+			t.Errorf("the kind chatgpt = %+v", k)
+		}
+	}
+	if text := c.do("GET", "/api/providers/google/models", nil, 502, nil); !strings.Contains(text, "not signed in") {
+		t.Errorf("models before a sign-in: %s", text)
+	}
+	if text := c.do("POST", "/api/providers/google/login/code", object{"code": "4/0Ab-code"}, 502, nil); !strings.Contains(text, "didn't take the code") {
+		t.Errorf("a code with no sign-in under way: %s", text)
+	}
+	var code struct {
+		URL   string
+		Code  string
+		Paste bool
+	}
+	if c.do("POST", "/api/providers/google/login", nil, 200, &code); !code.Paste || code.Code != "" || !strings.HasPrefix(code.URL, "https://accounts.example/") {
+		t.Errorf("the sign-in began with %+v", code)
+	}
+	c.do("POST", "/api/providers/google/login/code", object{"code": "  "}, 400, nil)
+	c.do("POST", "/api/providers/google/login/code", object{"code": "wrong"}, 502, nil)
+	var account struct {
+		SignedIn bool `json:"signed_in"`
+	}
+	if c.do("POST", "/api/providers/google/login/code", object{"code": " 4/0Ab-code\n"}, 200, &account); !account.SignedIn {
+		t.Errorf("after the code: %+v", account)
+	}
+	var list []struct {
+		Slug      string
+		Connected bool
+	}
+	c.do("GET", "/api/providers", nil, 200, &list)
+	for _, p := range list {
+		if p.Slug == "google" && !p.Connected {
+			t.Error("signed in, the provider isn't connected")
+		}
+	}
+	var models []struct{ ID string }
+	if c.do("GET", "/api/providers/google/models", nil, 200, &models); len(models) != 1 || models[0].ID != "gemini-4-neon" {
+		t.Errorf("models = %+v", models)
+	}
+	// Antigravity runs on it, and on nothing else; nothing else runs on it.
+	engine := object{"slug": "agy", "kind": "antigravity", "name": "Antigravity", "provider_slug": "google", "model": "gemini-4-neon", "effort": "high", "summary_at": 0}
+	c.do("POST", "/api/engines", engine, 200, nil)
+	for _, kind := range []string{"claude", "nexus", "codex", "opencode"} {
+		engine["slug"], engine["kind"] = "x-"+kind, kind
+		if text := c.do("POST", "/api/engines", engine, 400, nil); !strings.Contains(text, "can't use a provider of kind gemini") {
+			t.Errorf("an engine of kind %s on a Gemini plan: %s", kind, text)
+		}
+	}
+	engine["slug"], engine["kind"], engine["provider_slug"] = "agy-oai", "antigravity", "oai"
+	if text := c.do("POST", "/api/engines", engine, 400, nil); !strings.Contains(text, "an engine of kind antigravity can't use a provider of kind openai") {
+		t.Errorf("Antigravity on OpenAI: %s", text)
+	}
+	var engines []struct {
+		Kind  string
+		Ready bool
+		Note  string
+	}
+	c.do("GET", "/api/engine-kinds", nil, 200, &engines)
+	for _, e := range engines {
+		if e.Kind == "antigravity" && (!e.Ready || e.Note != "Antigravity CLI 1.6.1") {
+			t.Errorf("the kind antigravity = %+v", e)
+		}
+	}
+	c.do("POST", "/api/environments", object{"slug": "box", "kind": "ssh", "name": "Box", "agents": []string{},
+		"config": object{"host": "192.0.2.1", "user": "ana", "auth": "key"}}, 204, nil)
+	if text := c.do("POST", "/api/environments/box/engines/antigravity", nil, 400, nil); !strings.Contains(text, "needs nothing installed") {
+		t.Errorf("installing Antigravity in an environment: %s", text)
+	}
+	c.do("DELETE", "/api/providers/google/login", nil, 204, nil)
+	if _, in := signedIn.Load("google"); in {
+		t.Error("signing out left the sign-in in the motor")
 	}
 }
 
@@ -1125,7 +1240,7 @@ func TestChatGPTSignIn(t *testing.T) {
 		if k.Kind == "chatgpt" && (k.Auth != "subscription" || k.NeedKey || !k.SignIn || !slices.Equal(k.Engines, []string{"Codex"})) {
 			t.Errorf("the kind chatgpt = %+v", k)
 		}
-		if k.Kind != "chatgpt" && k.SignIn {
+		if k.Kind != "chatgpt" && k.Kind != "gemini" && k.SignIn {
 			t.Errorf("the kind %s is signed in to", k.Kind)
 		}
 	}
@@ -1230,7 +1345,7 @@ func TestClaudeEngines(t *testing.T) {
 		Ready                bool
 	}
 	c.do("GET", "/api/engine-kinds", nil, 200, &kinds)
-	if kinds[0].Kind != "claude" || !kinds[0].Ready || kinds[0].Note != "Agent SDK 0.3.1, Claude Code 2.1.9" || kinds[0].Installs != "Claude Code 2.1.9" || kinds[1].Installs != "" {
+	if kinds[1].Kind != "claude" || !kinds[1].Ready || kinds[1].Note != "Agent SDK 0.3.1, Claude Code 2.1.9" || kinds[1].Installs != "Claude Code 2.1.9" || kinds[2].Installs != "" || kinds[0].Installs != "" {
 		t.Errorf("kinds = %+v", kinds)
 	}
 	c.do("POST", "/api/engines", sdk, 200, nil)

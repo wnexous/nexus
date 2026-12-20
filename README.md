@@ -34,7 +34,8 @@ Nexus runs on your own computer. Your agents live there with their memory, their
   - Nexus's own loop, on an API key from Anthropic, OpenAI, DeepSeek, Groq, OpenCode Go or any OpenAI-compatible provider;
   - the **Claude Agent SDK** (Claude Code);
   - **OpenAI Codex**;
-  - **OpenCode**.
+  - **OpenCode**;
+  - Google's **Antigravity** (agy), on your Gemini plan.
 
   Swap an agent's engine without touching its memory.
 - **Real work on real machines.** Connect a Linux over SSH and an agent works there in its own folder. Long commands become jobs that outlive the turn.
@@ -98,7 +99,7 @@ flowchart LR
     nexus[Nexus<br/>server + web app]
     db[(Postgres)]
     files[(S3 files<br/>SeaweedFS)]
-    motor[Motor<br/>Claude Agent SDK, Codex, OpenCode]
+    motor[Motor<br/>Claude Agent SDK, Codex, OpenCode, Antigravity]
     browser[Browsers<br/>real Chrome]
     sentinels[Sentinels<br/>sandboxed scripts]
     emb[Embeddings<br/>optional]

@@ -17,7 +17,10 @@ import (
 
 // TestProbe talks to a real motor, named by NEXUS_TEST_ENGINE_URL and
 // NEXUS_TEST_ENGINE_TOKEN, with the account NEXUS_TEST_ENGINE_AUTH names
-// ("NAME=value"): it prints what the motor says. It is skipped without them.
+// ("NAME=value"): it prints what the motor says. NEXUS_TEST_ENGINE_KIND
+// names another kind of engine than Claude's, and NEXUS_TEST_ENGINE_PROVIDER
+// the provider whose sign-in the motor keeps, for Codex and Antigravity. It
+// is skipped without them.
 func TestProbe(t *testing.T) {
 	url, token := os.Getenv("NEXUS_TEST_ENGINE_URL"), os.Getenv("NEXUS_TEST_ENGINE_TOKEN")
 	if url == "" {
@@ -40,7 +43,9 @@ func TestProbe(t *testing.T) {
 	start := Start{
 		Agent: "probe", Model: os.Getenv("NEXUS_TEST_ENGINE_MODEL"), System: "You are a test. Follow the user's instruction exactly.",
 		Resume: os.Getenv("NEXUS_TEST_ENGINE_RESUME"), Auth: auth,
-		Tools: []Tool{{Name: "echo", Description: "Returns the text it is given, reversed.", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`)}},
+		Kind: os.Getenv("NEXUS_TEST_ENGINE_KIND"), Home: os.Getenv("NEXUS_TEST_ENGINE_PROVIDER"), Effort: os.Getenv("NEXUS_TEST_ENGINE_EFFORT"),
+		Instructions: os.Getenv("NEXUS_TEST_ENGINE_INSTRUCTIONS"),
+		Tools:        []Tool{{Name: "echo", Description: "Returns the text it is given, reversed.", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`)}},
 	}
 	// With NEXUS_TEST_ENGINE_HOME, Claude Code runs "elsewhere": on this
 	// machine, with that home, in its folder work, as it would over SSH.

@@ -16,9 +16,9 @@ function onError(error: Error) {
 }
 
 const client = new QueryClient({
-  // a query with meta.quiet shows its error itself
+  // a query or a mutation with meta.quiet shows its error itself
   queryCache: new QueryCache({ onError: (error, query) => query.meta?.quiet || onError(error) }),
-  mutationCache: new MutationCache({ onError }),
+  mutationCache: new MutationCache({ onError: (error, _v, _c, mutation) => mutation.meta?.quiet || onError(error) }),
   defaultOptions: {
     queries: { retry: (count, error) => !(error instanceof ApiError) && count < 2 },
   },

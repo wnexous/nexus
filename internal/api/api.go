@@ -195,6 +195,7 @@ func (s *Server) routes() []route {
 		{"DELETE /api/providers/{slug}", s.deleteProvider, all},
 		{"GET /api/providers/{slug}/models", s.listModels, all},
 		{"POST /api/providers/{slug}/login", s.startSignIn, all},
+		{"POST /api/providers/{slug}/login/code", s.pasteCode, all},
 		{"GET /api/providers/{slug}/login", s.signInState, all},
 		{"DELETE /api/providers/{slug}/login", s.signOut, all},
 

@@ -29,7 +29,7 @@ An agent is a name, rules, instructions, memory and skills. It runs on an **engi
 
 ## Engines and providers
 
-An engine is the loop that makes an agent think, on a model of a provider. Engines are shared by the agents connected to them. There are four kinds:
+An engine is the loop that makes an agent think, on a model of a provider. Engines are shared by the agents connected to them. There are five kinds:
 
 | Kind | What runs | Providers |
 |---|---|---|
@@ -37,6 +37,7 @@ An engine is the loop that makes an agent think, on a model of a provider. Engin
 | Claude Agent SDK | Claude Code, in the motor (`deploy/motor`) or on an environment | An Anthropic API key, or a Claude subscription |
 | Codex | OpenAI's Codex, in the motor | An OpenAI API key, or a ChatGPT plan Codex signs in to |
 | OpenCode | OpenCode, in the motor | The providers with a key |
+| Antigravity | Google's Antigravity CLI (agy), in the motor, by ACP | A Gemini (Google AI) plan agy signs in to |
 
 How the engines fit together:
 
@@ -124,7 +125,7 @@ These are the environment variables of the server, `nexus`. `docker compose` set
 | `DATABASE_URL` | Postgres (required). Nexus creates its tables when it starts. Only one server runs at a time on a database. |
 | `NEXUS_ADDR` | Address to listen on (default `127.0.0.1:8080`; `:8080` in the image) |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | The files' bucket. The service must support conditional writes (If-Match), as SeaweedFS and R2 do. |
-| `NEXUS_ENGINE_URL`, `NEXUS_ENGINE_TOKEN` | The motor, for the Claude Agent SDK, Codex and OpenCode engines |
+| `NEXUS_ENGINE_URL`, `NEXUS_ENGINE_TOKEN` | The motor, for the Claude Agent SDK, Codex, OpenCode and Antigravity engines |
 | `NEXUS_BROWSER_URL`, `NEXUS_BROWSER_TOKEN` | The browsers' host. Without it there are no browsers. |
 | `NEXUS_SENTINEL_URL`, `NEXUS_SENTINEL_TOKEN` | The sentinels' sandbox (`nexus sentinel-host`). Without it sentinels run in Nexus's own container, where a script could read its environment. |
 | `EMBEDDINGS_URL`, `EMBEDDINGS_KEY`, `EMBEDDINGS_MODEL` | Search by meaning (optional) |

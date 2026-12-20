@@ -47,6 +47,8 @@ func (s *Server) listEngineKinds(_ http.ResponseWriter, r *http.Request) (any, e
 				note = "Codex " + v.Codex
 			case slug == "opencode" && v.OpenCode != "":
 				note = "OpenCode " + v.OpenCode
+			case slug == "antigravity" && v.Antigravity != "":
+				note = "Antigravity CLI " + v.Antigravity
 			default:
 				ready, note = false, "the motor here is from before it had "+k.Name+": deploy it again (deploy/motor)"
 			}

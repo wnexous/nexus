@@ -10,6 +10,7 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -41,7 +42,9 @@ type Versions struct {
 	Claude   string `json:"claude"`   // the Claude Code it carries, which an environment needs too
 	Codex    string `json:"codex"`    // the Codex it carries; "" for a motor from before it had one
 	OpenCode string `json:"opencode"` // the OpenCode it carries; "" for a motor from before it had one
-	Runs     int    `json:"runs"`     // the turns under way there
+	// Antigravity is the agy it carries; "" for a motor from before it had one.
+	Antigravity string `json:"antigravity"`
+	Runs        int    `json:"runs"` // the turns under way there
 	// Errors are why an engine doesn't load there, by its kind: the motor
 	// carries the newest of each, and one may have changed under it.
 	Errors map[string]string `json:"errors"`
@@ -71,64 +74,85 @@ func (h Host) Health(ctx context.Context) (Versions, error) {
 	return v, json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&v)
 }
 
-// CodexModel is a model Codex knows.
-type CodexModel struct {
+// Model is a model that an engine in the motor knows: for Codex, the list
+// its version carries, which is not what an account may use; for
+// Antigravity, what the signed-in plan offers.
+type Model struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Default bool     `json:"default"`
 	Efforts []string `json:"efforts"`
 }
 
-// CodexModels asks the motor which models its Codex knows: the list that
-// version of Codex carries, which is not what an account may use.
-func (h Host) CodexModels(ctx context.Context) ([]CodexModel, error) {
-	var out []CodexModel
-	return out, h.ask(ctx, http.MethodGet, "/v1/codex/models", &out)
+// Models asks the motor which models an engine of a kind knows, for a
+// provider (home): Codex's are the same for all.
+func (h Host) Models(ctx context.Context, kind, home string) ([]Model, error) {
+	var out []Model
+	return out, h.ask(ctx, http.MethodGet, "/v1/"+kind+"/models?home="+url.QueryEscape(home), nil, &out)
 }
 
-// CodexCode is what a person needs to sign Codex in to a ChatGPT plan: a
-// page of OpenAI's, and a code to type there.
-type CodexCode struct {
-	URL  string `json:"url"`
-	Code string `json:"code"`
+// SignInCode is what a person needs to sign an engine in to a plan: a page of
+// the plan's owner and, for Codex, a code to type there. With Paste, it is
+// the other way: the page ends on a code that the person pastes back here.
+type SignInCode struct {
+	URL   string `json:"url"`
+	Code  string `json:"code"`
+	Paste bool   `json:"paste"`
 }
 
-// CodexAccount is whether Codex is signed in for a provider.
-type CodexAccount struct {
+// Account is whether an engine is signed in for a provider.
+type Account struct {
 	SignedIn bool   `json:"signed_in"`
-	Status   string `json:"status"`  // in Codex's own words
+	Status   string `json:"status"`  // in the engine's own words
 	Signing  bool   `json:"signing"` // a sign-in was started and waits for the person
 }
 
-// CodexSignIn starts the sign-in of a provider's ChatGPT plan in the motor,
-// where what proves it stays: Codex's own sign-in by a code.
-func (h Host) CodexSignIn(ctx context.Context, home string) (CodexCode, error) {
-	var out CodexCode
-	return out, h.ask(ctx, http.MethodPost, "/v1/codex/login?home="+url.QueryEscape(home), &out)
+// SignIn starts the sign-in of a provider's plan in the motor, where what
+// proves it stays: the engine's own sign-in, by a code.
+func (h Host) SignIn(ctx context.Context, kind, home string) (SignInCode, error) {
+	var out SignInCode
+	return out, h.ask(ctx, http.MethodPost, "/v1/"+kind+"/login?home="+url.QueryEscape(home), nil, &out)
 }
 
-// CodexAccount asks whether a provider is signed in.
-func (h Host) CodexAccount(ctx context.Context, home string) (CodexAccount, error) {
-	var out CodexAccount
-	return out, h.ask(ctx, http.MethodGet, "/v1/codex/account?home="+url.QueryEscape(home), &out)
+// PasteCode gives a sign-in under way the code that the plan's page ended on.
+func (h Host) PasteCode(ctx context.Context, kind, home, code string) (Account, error) {
+	var out Account
+	return out, h.ask(ctx, http.MethodPost, "/v1/"+kind+"/login/code?home="+url.QueryEscape(home), map[string]string{"code": code}, &out)
 }
 
-// CodexSignOut forgets the sign-in of a provider.
-func (h Host) CodexSignOut(ctx context.Context, home string) error {
+// Account asks whether a provider is signed in.
+func (h Host) Account(ctx context.Context, kind, home string) (Account, error) {
+	var out Account
+	return out, h.ask(ctx, http.MethodGet, "/v1/"+kind+"/account?home="+url.QueryEscape(home), nil, &out)
+}
+
+// SignOut forgets the sign-in of a provider.
+func (h Host) SignOut(ctx context.Context, kind, home string) error {
 	var out struct{}
-	return h.ask(ctx, http.MethodPost, "/v1/codex/logout?home="+url.QueryEscape(home), &out)
+	return h.ask(ctx, http.MethodPost, "/v1/"+kind+"/logout?home="+url.QueryEscape(home), nil, &out)
 }
 
 // ask asks the motor something that isn't a run.
-func (h Host) ask(ctx context.Context, method, path string, out any) error {
+func (h Host) ask(ctx context.Context, method, path string, in, out any) error {
 	if h.URL == "" {
 		return fmt.Errorf("%w: none is set up (NEXUS_ENGINE_URL)", ErrDown)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(h.URL, "/")+path, nil)
+	var send io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		send = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(h.URL, "/")+path, send)
 	if err != nil {
 		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+h.Token)
 	resp, err := http.DefaultClient.Do(req)
@@ -166,14 +190,14 @@ type Place struct {
 
 // Start is what a run begins with.
 type Start struct {
-	// Kind is the kind of the engine: "claude", which "" is too, "codex" or
-	// "opencode".
+	// Kind is the kind of the engine: "claude", which "" is too, "codex",
+	// "opencode" or "antigravity".
 	Kind string `json:"kind,omitempty"`
 	// Provider is whose API the engine calls itself, for OpenCode, with the
 	// key that Auth has as "key".
 	Provider *Provider `json:"provider,omitempty"`
-	// Home is where the motor keeps what is of the run's provider, for Codex:
-	// the provider's slug.
+	// Home is where the motor keeps what is of the run's provider, for Codex
+	// and Antigravity: the provider's slug.
 	Home   string `json:"home,omitempty"`
 	Agent  string `json:"agent"`
 	Model  string `json:"model"`
@@ -257,7 +281,7 @@ func (h Host) Run(ctx context.Context, start Start, shell Shell) (*Run, error) {
 		return nil, fmt.Errorf("%w: none is set up (NEXUS_ENGINE_URL)", ErrDown)
 	}
 	where := strings.TrimRight(h.URL, "/") + "/v1/run"
-	if start.Kind == "codex" || start.Kind == "opencode" {
+	if start.Kind == "codex" || start.Kind == "opencode" || start.Kind == "antigravity" {
 		where = strings.TrimRight(h.URL, "/") + "/v1/" + start.Kind + "/run"
 	}
 	dial, cancel := context.WithTimeout(ctx, 15*time.Second)

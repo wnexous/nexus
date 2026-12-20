@@ -28,6 +28,9 @@ func (s *Server) listProviderKinds(_ http.ResponseWriter, _ *http.Request) (any,
 		// SignIn is set for a plan that a person signs in to by a code,
 		// with POST /api/providers/{slug}/login, instead of a key.
 		SignIn bool `json:"sign_in"`
+		// SignInWith is whose account a person signs in to: ChatGPT or
+		// Google; "" for a kind with a key.
+		SignInWith string `json:"sign_in_with"`
 	}
 	kinds := []kind{}
 	for slug, k := range provider.Kinds {
@@ -42,7 +45,8 @@ func (s *Server) listProviderKinds(_ http.ResponseWriter, _ *http.Request) (any,
 			}
 		}
 		slices.Sort(engines)
-		kinds = append(kinds, kind{slug, k.Name, k.NeedKey(), auth, engines, k.SignIn})
+		_, with := k.Keeper()
+		kinds = append(kinds, kind{slug, k.Name, k.NeedKey(), auth, engines, k.SignIn, with})
 	}
 	slices.SortFunc(kinds, func(a, b kind) int { return cmp.Compare(a.Name, b.Name) })
 	return kinds, nil
@@ -101,19 +105,21 @@ func (s *Server) updateProvider(_ http.ResponseWriter, r *http.Request) (any, er
 	}))
 }
 
-// signedIn is a provider that is signed in to, and the motor that keeps its
-// sign-in, or why a route about a sign-in isn't for this provider.
-func (s *Server) signedIn(r *http.Request) (db.Provider, error) {
+// signedIn is a provider that is signed in to, and the kind of engine that
+// keeps its sign-in in the motor, or why a route about a sign-in isn't for
+// this provider.
+func (s *Server) signedIn(r *http.Request) (db.Provider, string, error) {
 	p, err := s.q.GetProvider(r.Context(), r.PathValue("slug"))
+	keeper, _ := provider.Kinds[p.Kind].Keeper()
 	switch {
 	case err != nil:
-		return p, err
-	case !provider.Kinds[p.Kind].SignIn:
-		return p, fail(http.StatusBadRequest, "a provider of kind "+p.Kind+" has a key, not a sign-in")
+		return p, "", err
+	case keeper == "":
+		return p, "", fail(http.StatusBadRequest, "a provider of kind "+p.Kind+" has a key, not a sign-in")
 	case s.motor == nil:
-		return p, fail(http.StatusBadRequest, "the sign-in is kept by Codex, in the motor, which isn't set up here: Nexus needs NEXUS_ENGINE_URL and the motor it names")
+		return p, "", fail(http.StatusBadRequest, "the sign-in is kept by "+engine.Kinds[keeper].Name+", in the motor, which isn't set up here: Nexus needs NEXUS_ENGINE_URL and the motor it names")
 	}
-	return p, nil
+	return p, keeper, nil
 }
 
 // startSignIn starts signing a provider's plan in: it answers the page of
@@ -121,11 +127,11 @@ func (s *Server) signedIn(r *http.Request) (db.Provider, error) {
 // proves the sign-in is kept by the engine made for the plan, in the motor,
 // and never reaches Nexus.
 func (s *Server) startSignIn(_ http.ResponseWriter, r *http.Request) (any, error) {
-	p, err := s.signedIn(r)
+	p, keeper, err := s.signedIn(r)
 	if err != nil {
 		return nil, err
 	}
-	code, err := s.motor.CodexSignIn(r.Context(), p.Slug)
+	code, err := s.motor.SignIn(r.Context(), keeper, p.Slug)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return nil, err
@@ -135,39 +141,69 @@ func (s *Server) startSignIn(_ http.ResponseWriter, r *http.Request) (any, error
 	return code, nil
 }
 
-// signInState tells whether a provider is signed in, as the motor says now,
-// and keeps that: a provider that is signed in is connected.
-func (s *Server) signInState(_ http.ResponseWriter, r *http.Request) (any, error) {
-	p, err := s.signedIn(r)
+// pasteCode gives a sign-in under way the code that the plan's owner's page
+// ended on, for a plan whose sign-in goes that way (Google's): the person
+// pastes it here. It answers whether the provider is signed in now.
+func (s *Server) pasteCode(_ http.ResponseWriter, r *http.Request) (any, error) {
+	p, keeper, err := s.signedIn(r)
 	if err != nil {
 		return nil, err
 	}
-	account, err := s.motor.CodexAccount(r.Context(), p.Slug)
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Code = strings.TrimSpace(in.Code); in.Code == "" {
+		return nil, fail(http.StatusBadRequest, "code is required: the one the sign-in page ended on, or that page's address")
+	}
+	account, err := s.motor.PasteCode(r.Context(), keeper, p.Slug, in.Code)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil, err
+		}
+		return nil, fail(http.StatusBadGateway, "the sign-in didn't take the code: "+err.Error())
+	}
+	return account, s.keepSignIn(r, p, account.SignedIn)
+}
+
+// keepSignIn keeps whether a provider is signed in: one that is, is connected.
+func (s *Server) keepSignIn(r *http.Request, p db.Provider, signedIn bool) error {
+	if signedIn == (p.ApiKey != nil) {
+		return nil
+	}
+	var mark *string
+	if signedIn {
+		mark = new(provider.SignedIn)
+	}
+	return s.q.SetProviderKey(r.Context(), db.SetProviderKeyParams{Slug: p.Slug, ApiKey: mark})
+}
+
+// signInState tells whether a provider is signed in, as the motor says now,
+// and keeps that: a provider that is signed in is connected.
+func (s *Server) signInState(_ http.ResponseWriter, r *http.Request) (any, error) {
+	p, keeper, err := s.signedIn(r)
+	if err != nil {
+		return nil, err
+	}
+	account, err := s.motor.Account(r.Context(), keeper, p.Slug)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return nil, err
 		}
 		return nil, fail(http.StatusBadGateway, "couldn't ask about the sign-in: "+err.Error())
 	}
-	if account.SignedIn != (p.ApiKey != nil) {
-		var mark *string
-		if account.SignedIn {
-			mark = new(provider.SignedIn)
-		}
-		if err := s.q.SetProviderKey(r.Context(), db.SetProviderKeyParams{Slug: p.Slug, ApiKey: mark}); err != nil {
-			return nil, err
-		}
-	}
-	return account, nil
+	return account, s.keepSignIn(r, p, account.SignedIn)
 }
 
 // signOut forgets the sign-in of a provider.
 func (s *Server) signOut(_ http.ResponseWriter, r *http.Request) (any, error) {
-	p, err := s.signedIn(r)
+	p, keeper, err := s.signedIn(r)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.motor.CodexSignOut(r.Context(), p.Slug); err != nil {
+	if err := s.motor.SignOut(r.Context(), keeper, p.Slug); err != nil {
 		if r.Context().Err() != nil {
 			return nil, err
 		}
@@ -188,9 +224,9 @@ func (s *Server) deleteProvider(_ http.ResponseWriter, r *http.Request) (any, er
 		}
 		return found(q.DeleteProvider(r.Context(), slug))
 	})
-	if err == nil && provider.Kinds[was.Kind].SignIn && s.motor != nil {
+	if keeper, _ := provider.Kinds[was.Kind].Keeper(); err == nil && keeper != "" && s.motor != nil {
 		// Its sign-in goes with it: what proves it is in the motor.
-		if err := s.motor.CodexSignOut(r.Context(), slug); err != nil {
+		if err := s.motor.SignOut(r.Context(), keeper, slug); err != nil {
 			log.Printf("provider %s: signing out as it was deleted: %v", slug, err)
 		}
 	}
@@ -202,15 +238,19 @@ func (s *Server) listModels(_ http.ResponseWriter, r *http.Request) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	if provider.Kinds[p.Kind].OpenAI {
-		// What Codex runs: the models its own list has, which the motor
-		// asks it. It is the list of that version of Codex, and not what
-		// the account may use: a model that it may not use fails at the
-		// first turn.
-		if s.motor == nil {
-			return nil, fail(http.StatusBadGateway, "couldn't list the models: Codex isn't set up here (Nexus needs NEXUS_ENGINE_URL and the motor it names)")
+	if k := provider.Kinds[p.Kind]; k.OpenAI || k.Google {
+		// What an engine in the motor runs, as the motor asks it: for Codex,
+		// the list its version carries, which is not what the account may
+		// use (a model it may not use fails at the first turn); for
+		// Antigravity, what the signed-in plan offers.
+		kind := "codex"
+		if k.Google {
+			kind = "antigravity"
 		}
-		list, err := s.motor.CodexModels(r.Context())
+		if s.motor == nil {
+			return nil, fail(http.StatusBadGateway, "couldn't list the models: "+engine.Kinds[kind].Name+" isn't set up here (Nexus needs NEXUS_ENGINE_URL and the motor it names)")
+		}
+		list, err := s.motor.Models(r.Context(), kind, p.Slug)
 		if err != nil {
 			if r.Context().Err() != nil {
 				return nil, err

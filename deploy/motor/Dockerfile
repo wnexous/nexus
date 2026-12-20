@@ -1,5 +1,6 @@
 # The motor: the Claude Agent SDK, for the engines of kind claude, OpenAI's
-# Codex, for those of kind codex, and OpenCode, for those of kind opencode. Nexus calls it for each turn of an
+# Codex, for those of kind codex, OpenCode, for those of kind opencode, and
+# Google's Antigravity (agy), for those of kind antigravity. Nexus calls it for each turn of an
 # agent on such an engine. Build it from the
 # root of the repository: docker build -f deploy/motor/Dockerfile .
 #
@@ -13,6 +14,9 @@
 #
 # OpenCode runs in this process, and takes some 330 MB of it once loaded;
 # its conversations are in /data too, a database for each agent.
+#
+# Antigravity (agy) keeps in /data too: the sign-in of each Google AI plan,
+# and the conversations of its agents. Each turn under way is an agy process.
 #
 # Codex keeps in /data too: the conversations of its agents, and what is of
 # each provider it runs on. NEXUS_ENGINE_CODEX_CONFIG, if set, is more of
@@ -48,7 +52,12 @@ RUN mkdir /app/opencode && cd /app/opencode && echo '{"private":true,"type":"mod
  && npm install --omit=dev --no-audit --no-fund @opencode/sdk@latest \
  && npm cache clean --force && rm -rf /tmp/newest
 COPY deploy/motor/opencode.mjs ./opencode/
-COPY deploy/motor/server.mjs deploy/motor/codex.mjs ./
+# Antigravity is Google's agy command, a program of its own: the newest
+# there is, as its installer takes it, checked against the manifest's sum.
+COPY deploy/motor/install-agy.mjs /tmp/
+ADD https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json /tmp/newest/agy.json
+RUN node /tmp/install-agy.mjs /tmp/newest/agy.json /app/antigravity && rm -rf /tmp/newest /tmp/install-agy.mjs
+COPY deploy/motor/server.mjs deploy/motor/codex.mjs deploy/motor/antigravity.mjs ./
 USER 10001
 ENV NODE_ENV=production TZ=America/Sao_Paulo NEXUS_ENGINE_PORT=9444 NEXUS_ENGINE_DATA=/data
 VOLUME /data

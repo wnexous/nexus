@@ -1,7 +1,6 @@
 // pages/providers.tsx
 export default {
   'Provider deleted': 'Provider apagado',
-  'Signed out of ChatGPT': 'Saiu do ChatGPT',
   Name: 'Nome',
   Key: 'Chave',
   Engines: 'Motores',
@@ -11,11 +10,6 @@ export default {
   'not needed': 'não precisa',
   connected: 'conectado',
   'no key': 'sem chave',
-  'Sign in again with ChatGPT': 'Entrar de novo com ChatGPT',
-  'Sign in with ChatGPT': 'Entrar com ChatGPT',
-  'Sign out of ChatGPT': 'Sair do ChatGPT',
-  'Sign out of ChatGPT on {name}? The engines on it stop working until you sign in again.':
-    'Sair do ChatGPT em {name}? Os motores nele param de funcionar até você entrar de novo.',
   Edit: 'Editar',
   Delete: 'Apagar',
   'To delete it, change the provider of these engines first': 'Pra apagar, troca o provider desses motores antes',
@@ -25,8 +19,6 @@ export default {
   "No token providers yet. One is the API key the engines' models come from.":
     'Nenhum provider de token ainda. É a chave de API de onde vêm os modelos dos motores.',
   'Subscription · only the engine made for it uses it': 'Assinatura · só o motor feito pra ela usa',
-  'No subscriptions yet. One is your Claude plan (for the Claude Agent SDK) or your ChatGPT plan (for Codex).':
-    'Nenhuma assinatura ainda. É o seu plano do Claude (pro Claude Agent SDK) ou do ChatGPT (pro Codex).',
   'Provider saved': 'Provider salvo',
 
   'What it is': 'O que é',
@@ -54,14 +46,11 @@ export default {
   Save: 'Salvar',
   Access: 'Acesso',
   Subscription: 'Assinatura',
-  'Your Claude or ChatGPT plan. Only the engine made for it uses it.': 'O seu plano do Claude ou do ChatGPT. Só o motor feito pra ele usa.',
   'An API key, billed by use.': 'Uma chave de API, cobrada por uso.',
   Kind: 'Tipo',
   'Engines that run on it: {engines}.': 'Motores que rodam nele: {engines}.',
   'Engines that run on it: none.': 'Motores que rodam nele: nenhum.',
   "Doesn't change later.": 'Não muda depois.',
-  "No key goes here. After saving, click Sign in with ChatGPT in the list: Nexus shows a code for you to type on OpenAI's page.":
-    'Aqui não vai chave. Depois de salvar, clica em Entrar com ChatGPT na lista: o Nexus mostra um código pra você digitar na página da OpenAI.',
   'Subscription token': 'Token da assinatura',
   'API key': 'Chave de API',
   'In a terminal with Claude Code signed in, run claude setup-token and paste the token here. Valid for 1 year.':
@@ -69,18 +58,51 @@ export default {
   'Leave empty to keep the current one.': 'Deixa vazio pra manter o atual.',
   "Once saved, it isn't shown again.": 'Depois de salvo, não aparece mais.',
 
-  'Sign in with ChatGPT on {name}': 'Entrar com ChatGPT em {name}',
-  'Asking Codex for a code...': 'Pedindo um código pro Codex...',
   "Couldn't start the sign-in: {error}": 'Não consegui começar o login: {error}',
-  "1. Open OpenAI's page and sign in to your account: {link}": '1. Abre a página da OpenAI e entra na sua conta: {link}',
   '2. Type this code there. It is valid for 15 minutes.': '2. Digita lá este código. Ele vale 15 minutos.',
   Copied: 'Copiado',
   Copy: 'Copiar',
-  'The sign-in ended without signing in. Codex said: {status}. Close and try again.':
-    'O login terminou sem entrar. O Codex disse: {status}. Fecha e tenta de novo.',
   nothing: 'nada',
   "Waiting for you to type the code... Only go on if you are the one who started this sign-in. The account has to allow sign-in by device code, in ChatGPT's security settings.":
     'Esperando você digitar o código... Só continua se foi você que começou este login. A conta precisa permitir login por código de dispositivo, nas configurações de segurança do ChatGPT.',
   'Signed in. {status}': 'Entrou. {status}',
   Done: 'Pronto',
+  "Signed out of {account}":
+    "Saiu do {account}",
+  "Sign in again with {account}":
+    "Entrar de novo com {account}",
+  "Sign in with {account}":
+    "Entrar com {account}",
+  "Sign out of {account}":
+    "Sair do {account}",
+  "Sign out of {account} on {name}? The engines on it stop working until you sign in again.":
+    "Sair do {account} em {name}? Os motores nele param de funcionar até você entrar de novo.",
+  "No subscriptions yet. One is your Claude plan (for the Claude Agent SDK), your ChatGPT plan (for Codex) or your Gemini plan (for Antigravity).":
+    "Nenhuma assinatura ainda. É o seu plano do Claude (pro Claude Agent SDK), do ChatGPT (pro Codex) ou do Gemini (pro Antigravity).",
+  "Gemini subscription":
+    "Assinatura Gemini",
+  "Your Google AI plan (Pro, Ultra). Only the Antigravity engine uses it, which runs Google's own Antigravity CLI (agy), unchanged, as Google allows. There is no key: you click Sign in with Google, open Google's page, sign in to your account and paste here the code the page ends on (or its address). What proves the sign-in stays in the motor, in this provider's folder, and never goes through Nexus. Usage comes out of your plan's quota, the same as your Antigravity's.":
+    "O seu plano do Google AI (Pro, Ultra). Só o motor Antigravity usa, que roda o próprio Antigravity CLI do Google (agy), sem mudança, como o Google permite. Não tem chave: você clica em Entrar com Google, abre a página do Google, entra na sua conta e cola aqui o código em que a página termina (ou o endereço dela). O que prova o login fica no motor, na pasta desse provider, e nunca passa pelo Nexus. O consumo sai da cota do seu plano, a mesma do seu Antigravity.",
+  "Gemini subscription limits":
+    "Limites da assinatura Gemini",
+  "It is for your own subscription, for your own agents: Google forbids sharing or pooling a plan among people and using it as a model proxy, so it is not for serving other people. Google's FAQ allows calling agy from another program, as a tool or a subagent, which is what Nexus does: this is my reading of the terms as of Dec 20, 2026, not a guarantee. If the motor's disk is lost, you have to sign in again.":
+    "Vale pra sua própria assinatura, pros seus próprios agentes: o Google proíbe dividir ou juntar um plano entre pessoas e usar ele como proxy de modelo, então não é pra servir outras pessoas. O FAQ do Google permite chamar o agy de outro programa, como ferramenta ou subagente, que é o que o Nexus faz: é a minha leitura dos termos de 20/12/2026, não uma garantia. Se o disco do motor for perdido, tem que entrar de novo.",
+  "Your Claude, ChatGPT or Gemini plan. Only the engine made for it uses it.":
+    "O seu plano do Claude, do ChatGPT ou do Gemini. Só o motor feito pra ele usa.",
+  "No key goes here. After saving, click Sign in with {account} in the list.":
+    "Aqui não vai chave. Depois de salvar, clica em Entrar com {account} na lista.",
+  "Sign in with {account} on {name}":
+    "Entrar com {account} em {name}",
+  "Starting the sign-in...":
+    "Começando o login...",
+  "The sign-in ended without signing in. The engine said: {status}. Close and try again.":
+    "O login terminou sem entrar. O motor disse: {status}. Fecha e tenta de novo.",
+  "1. Open this page and sign in to your account: {link}":
+    "1. Abre esta página e entra na sua conta: {link}",
+  "2. Copy the code the page ends on (or, if it shows none, the address of the page) and paste it here.":
+    "2. Copia o código em que a página termina (ou, se ela não mostrar nenhum, o endereço da página) e cola aqui.",
+  "The sign-in didn't take it: {error}. Close and try again.":
+    "O login não aceitou: {error}. Fecha e tenta de novo.",
+  "Only go on if you are the one who started this sign-in. The page is valid for a few minutes.":
+    "Só continua se foi você que começou este login. A página vale por poucos minutos.",
 }

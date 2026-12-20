@@ -34,16 +34,19 @@ func (m *fakeMotor) Health(context.Context) (claude.Versions, error) {
 	return claude.Versions{SDK: "0.0.1", Claude: "2.1.346"}, nil
 }
 
-func (m *fakeMotor) CodexSignIn(context.Context, string) (claude.CodexCode, error) {
-	return claude.CodexCode{}, nil
+func (m *fakeMotor) SignIn(context.Context, string, string) (claude.SignInCode, error) {
+	return claude.SignInCode{}, nil
 }
-func (m *fakeMotor) CodexAccount(context.Context, string) (claude.CodexAccount, error) {
-	return claude.CodexAccount{}, nil
+func (m *fakeMotor) PasteCode(context.Context, string, string, string) (claude.Account, error) {
+	return claude.Account{}, nil
 }
-func (m *fakeMotor) CodexSignOut(context.Context, string) error { return nil }
+func (m *fakeMotor) Account(context.Context, string, string) (claude.Account, error) {
+	return claude.Account{}, nil
+}
+func (m *fakeMotor) SignOut(context.Context, string, string) error { return nil }
 
-func (m *fakeMotor) CodexModels(context.Context) ([]claude.CodexModel, error) {
-	return []claude.CodexModel{{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Default: true, Efforts: []string{"low", "high"}}}, nil
+func (m *fakeMotor) Models(context.Context, string, string) ([]claude.Model, error) {
+	return []claude.Model{{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Default: true, Efforts: []string{"low", "high"}}}, nil
 }
 
 func (m *fakeMotor) Run(_ context.Context, start claude.Start, _ claude.Shell) (SDKRun, error) {
@@ -697,6 +700,50 @@ func TestDriveCodexOnAPlan(t *testing.T) {
 	starts := motor.started()
 	if len(starts) != 1 || starts[0].Kind != "codex" || starts[0].Home != "gpt" || len(starts[0].Auth) != 0 {
 		t.Fatalf("the runs: %+v", starts)
+	}
+	if status, reason := lastTurn(t, pool, "ana"); status != "done" {
+		t.Errorf("the turn is %s (%s)", status, reason)
+	}
+}
+
+// On a Google AI plan, Antigravity runs in the motor, like Codex on a
+// ChatGPT plan: no key from Nexus, the sign-in in the provider's home, the
+// engine's instructions given along, and Nexus's tools by their prefix.
+func TestDriveAntigravity(t *testing.T) {
+	r, q, pool, motor := onSDK(t, func(_ int, run *fakeRun) {
+		run.heard()
+		run.assistant("a1_t1", textBlock("Oi."))
+		run.result("Oi.")
+	})
+	if err := q.CreateProvider(ctx, db.CreateProviderParams{Slug: "google", Kind: "gemini", Name: "Gemini"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateEngine(ctx, db.CreateEngineParams{Slug: "agy", Kind: "antigravity", Name: "Antigravity", ProviderSlug: "google", Model: "gemini-4-neon", Effort: "high", Instructions: "Seja breve."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE agents SET engine_slug = 'agy'"); err != nil {
+		t.Fatal(err)
+	}
+	tell(t, q, "ana", "oi")
+	if _, err := r.Turn(ctx, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if status, reason := lastTurn(t, pool, "ana"); status != "failed" || !strings.Contains(reason, "isn't signed in") {
+		t.Errorf("without a sign-in the turn is %s (%s)", status, reason)
+	}
+	mark := "signed in"
+	if err := q.SetProviderKey(ctx, db.SetProviderKeyParams{Slug: "google", ApiKey: &mark}); err != nil {
+		t.Fatal(err)
+	}
+	tell(t, q, "ana", "de novo")
+	turn1(t, r, "ana")
+	starts := motor.started()
+	if len(starts) != 1 {
+		t.Fatalf("the runs: %+v", starts)
+	}
+	if s := starts[0]; s.Kind != "antigravity" || s.Home != "google" || len(s.Auth) != 0 || s.Model != "gemini-4-neon" || s.Effort != "high" ||
+		s.Place != nil || s.Instructions != "Seja breve." || !strings.Contains(s.System, "mcp__nexus__emit") {
+		t.Errorf("the run started with %+v", s)
 	}
 	if status, reason := lastTurn(t, pool, "ana"); status != "done" {
 		t.Errorf("the turn is %s (%s)", status, reason)

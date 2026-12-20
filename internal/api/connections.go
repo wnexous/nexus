@@ -177,7 +177,7 @@ func (s *Server) installEngine(_ http.ResponseWriter, r *http.Request) (any, err
 	switch kind := r.PathValue("kind"); {
 	case kind == "nexus":
 		return nil, fail(http.StatusBadRequest, "an engine of kind nexus runs in Nexus: it needs nothing installed in an environment")
-	case kind == "codex", kind == "opencode":
+	case kind == "codex", kind == "opencode", kind == "antigravity":
 		return nil, fail(http.StatusBadRequest, "an engine of kind "+kind+" runs in the motor: it needs nothing installed in an environment")
 	case kind != "claude":
 		return nil, fail(http.StatusBadRequest, "unknown kind of engine")

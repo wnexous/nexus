@@ -233,10 +233,14 @@ export type Provider = {
 // for it may.
 // engines: the names of the kinds of engine that run on it.
 // sign_in: a plan with no key, which a person signs in to by a code.
-export type ProviderKind = { kind: string; name: string; need_key: boolean; auth: 'token' | 'subscription'; engines: string[]; sign_in: boolean }
+export type ProviderKind = { kind: string; name: string; need_key: boolean; auth: 'token' | 'subscription'; engines: string[]; sign_in: boolean; sign_in_with: string }
 
 // SignIn is whether a provider's plan is signed in, as the motor says.
 export type SignIn = { signed_in: boolean; status: string; signing: boolean }
+
+// SignInStart is how a sign-in goes on: a code to type on the page at url
+// (ChatGPT's), or, with paste, a page whose code comes back here (Google's).
+export type SignInStart = { url: string; code: string; paste: boolean }
 
 export type Model = { id: string; name?: string }
 
