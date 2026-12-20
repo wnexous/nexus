@@ -169,7 +169,6 @@ func (h *Host) routes() http.Handler {
 	mux.HandleFunc("POST /v1/browsers/{slug}/stop", h.stop)
 	mux.HandleFunc("GET /v1/browsers/{slug}/cdp", h.relay)
 	mux.HandleFunc("DELETE /v1/browsers/{slug}", h.remove)
-	mux.HandleFunc("POST /v1/browsers/{slug}/rename", h.rename)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(given), []byte(h.cfg.Token)) != 1 {
@@ -589,45 +588,6 @@ func (c *chrome) stop() {
 		syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
 		<-c.exited
 	}
-}
-
-// rename moves what a browser saved, its logins above all, to another slug.
-// Neither may be running, and the new one must have nothing saved.
-func (h *Host) rename(w http.ResponseWriter, r *http.Request) {
-	from, to := r.PathValue("slug"), r.URL.Query().Get("to")
-	if !slugs.MatchString(to) {
-		answer(w, http.StatusBadRequest, map[string]string{"error": "invalid slug to rename to"})
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.running[from] != nil || h.running[to] != nil {
-		answer(w, http.StatusConflict, map[string]string{"error": "the browser is running: stop it first"})
-		return
-	}
-	for _, dir := range []string{"profiles", "cache"} {
-		if _, err := os.Stat(filepath.Join(h.cfg.Data, dir, to)); err == nil {
-			answer(w, http.StatusConflict, map[string]string{"error": "there is already a browser saved as " + to})
-			return
-		}
-	}
-	moved := false
-	for _, dir := range []string{"profiles", "cache"} {
-		err := os.Rename(filepath.Join(h.cfg.Data, dir, from), filepath.Join(h.cfg.Data, dir, to))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		moved = true
-	}
-	if size, ok := h.sizes[from]; ok {
-		h.sizes[to] = size
-		delete(h.sizes, from)
-	}
-	answer(w, http.StatusOK, map[string]bool{"renamed": moved})
 }
 
 // remove stops a browser and deletes what it saved: its logins are lost.

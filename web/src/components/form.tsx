@@ -36,10 +36,9 @@ export function NameSlug(props: {
   nameMax?: number
   slugMax?: number
   onSlug?: (slug: string) => void
-  slug?: string // the saved slug, of a thing whose slug can change: then the field shows for it too
 }) {
   const [name, setName] = useState(props.name ?? '')
-  const [slug, setSlug] = useState(() => (props.isNew ? slugify(props.name ?? '', props.slugMax) : (props.slug ?? '')))
+  const [slug, setSlug] = useState(() => (props.isNew ? slugify(props.name ?? '', props.slugMax) : ''))
   const [own, setOwn] = useState(false) // changed by hand
   const changeSlug = (to: string) => {
     setSlug(to)
@@ -61,8 +60,8 @@ export function NameSlug(props: {
           }}
         />
       </Field>
-      {(props.isNew || props.slug !== undefined) && (
-        <Field label="Slug" hint={props.isNew ? `${props.slugHint} ${t('It fills in from the name; change it if you want.')}` : props.slugHint}>
+      {props.isNew && (
+        <Field label="Slug" hint={`${props.slugHint} ${t('It fills in from the name; change it if you want.')}`}>
           <Input
             name="slug"
             className="font-mono"

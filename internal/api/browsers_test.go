@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,44 +90,6 @@ func TestBrowsersNotSetUp(t *testing.T) {
 	if b := kept.Browsers[0]; !b.KeepOpen || len(b.Watchers) != 1 || b.Watchers[0].Enabled || b.Watchers[0].MaxPerHour != 3 || len(b.Watchers[0].Agents) != 0 {
 		t.Fatalf("the browser and its watcher: %+v", b)
 	}
-	// Another slug: the browser moves, with its watcher and the subscriptions
-	// to its events; not onto a browser that exists, nor to a bad slug.
-	c.do("POST", "/api/agents", agentBody(object{"slug": "bia", "event_types": []string{"browser.compras.*", "browser.comprasx.help"}}), 200, nil)
-	c.do("POST", "/api/browsers", object{"slug": "banco", "name": "Banco"}, 204, nil)
-	moved := object{"name": "Compras", "all_agents": true, "keep_open": true, "enabled": true}
-	moved["slug"] = "banco"
-	c.do("PUT", "/api/browsers/compras", moved, 409, nil)
-	moved["slug"] = "Loja X"
-	c.do("PUT", "/api/browsers/compras", moved, 400, nil)
-	moved["slug"] = "loja"
-	c.do("PUT", "/api/browsers/compras", moved, 204, nil)
-	var renamed struct {
-		Browsers []struct {
-			Slug     string
-			Watchers []struct{ Slug string }
-		}
-	}
-	c.do("GET", "/api/browsers", nil, 200, &renamed)
-	got := map[string]int{}
-	for _, b := range renamed.Browsers {
-		got[b.Slug] = len(b.Watchers)
-	}
-	if len(got) != 2 || got["loja"] != 1 || got["banco"] != 0 {
-		t.Fatalf("after the rename: %+v", renamed)
-	}
-	var agents []struct {
-		Slug       string
-		EventTypes []string `json:"event_types"`
-	}
-	c.do("GET", "/api/agents", nil, 200, &agents)
-	for _, a := range agents {
-		if a.Slug == "bia" && !slices.Equal(a.EventTypes, []string{"browser.comprasx.help", "browser.loja.*"}) {
-			t.Fatalf("bia listens to %v", a.EventTypes)
-		}
-	}
-	moved["slug"] = "compras"
-	c.do("PUT", "/api/browsers/loja", moved, 204, nil)
-	c.do("DELETE", "/api/browsers/banco", nil, 204, nil)
 	c.do("DELETE", "/api/browsers/compras/watchers/avisos", nil, 204, nil)
 	c.do("DELETE", "/api/browsers/compras/watchers/avisos", nil, 404, nil)
 	c.do("GET", "/api/browsers/compras/actions", nil, 200, nil)
