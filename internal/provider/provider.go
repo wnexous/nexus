@@ -73,7 +73,7 @@ const SignedIn = "signed in"
 
 // Kinds are the kinds of provider, by slug. Before adding one, check in its
 // docs that chat completions with tools work as package llm uses them.
-// OpenCode Go and DeepSeek were checked on 2026-12-01, SubQ on 2026-12-04. Google (thought
+// OpenCode Go and DeepSeek were checked on 2026-12-01, SubQ on 2026-12-04, Abliteration on 2026-12-20. Google (thought
 // signatures) and OpenAI (its newest models have no tools in chat
 // completions) were left out. Anthropic has its own client, since its
 // OpenAI compatibility isn't for production.
@@ -91,6 +91,10 @@ var Kinds = map[string]Kind{
 	// 2026-12-04). It always reasons: its effort is low, high or max, and
 	// it refuses a temperature other than 1, which Nexus never sends.
 	"subq": {Name: "SubQ", BaseURL: "https://api.subq.ai/v1"},
+	// Abliteration serves open models with their refusals taken out, by chat
+	// completions with tools and reasoning_effort, and lists them at /models;
+	// its prompt cache needs nothing (docs read on 2026-12-20).
+	"abliteration": {Name: "Abliteration", BaseURL: "https://api.abliteration.ai/v1"},
 	// Groq transcribes audio with Whisper, and also serves chat models.
 	"groq": {Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", Transcribes: true},
 	// A Claude plan (Pro, Max, Team...), by the token that "claude

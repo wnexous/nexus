@@ -158,7 +158,7 @@ function About() {
     [
       t('OpenCode engine'),
       t(
-        "OpenCode is an open agent, free, running in the same separate container (the motor), with its own official SDK. It runs on key providers: Anthropic and those that speak like OpenAI (DeepSeek, Groq, OpenCode Go, SubQ). OpenCode itself calls the provider, with the key, which stays only in memory during the turn. The agent has only Nexus's tools, and the only instructions the model gets are Nexus's text. With an environment, it works there through Nexus's ssh tools. OpenCode keeps and summarizes the conversation.",
+        "OpenCode is an open agent, free, running in the same separate container (the motor), with its own official SDK. It runs on key providers: Anthropic and those that speak like OpenAI (DeepSeek, Groq, OpenCode Go, SubQ, Abliteration). OpenCode itself calls the provider, with the key, which stays only in memory during the turn. The agent has only Nexus's tools, and the only instructions the model gets are Nexus's text. With an environment, it works there through Nexus's ssh tools. OpenCode keeps and summarizes the conversation.",
       ),
     ],
     [
@@ -299,7 +299,7 @@ export function EngineForm(props: {
             ? antigravity
               ? t('This engine runs on your Gemini subscription, signed in with Google. Create one in Providers.')
               : opencode
-              ? t('This engine runs on a key provider (Anthropic, DeepSeek, Groq, OpenCode Go, SubQ). Create one in Providers.')
+              ? t('This engine runs on a key provider (Anthropic, DeepSeek, Groq, OpenCode Go, SubQ, Abliteration). Create one in Providers.')
               : codex
               ? t('This engine runs on an OpenAI API key or your ChatGPT subscription. Create one in Providers.')
               : sdk

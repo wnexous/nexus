@@ -33,7 +33,7 @@ An engine is the loop that makes an agent think, on a model of a provider. Engin
 
 | Kind | What runs | Providers |
 |---|---|---|
-| Nexus | Nexus's own loop (`internal/agent`) | Any with an API key: Anthropic, OpenAI, DeepSeek, Groq, OpenCode Go, SubQ, or OpenAI-compatible |
+| Nexus | Nexus's own loop (`internal/agent`) | Any with an API key: Anthropic, OpenAI, DeepSeek, Groq, OpenCode Go, SubQ, Abliteration, or OpenAI-compatible |
 | Claude Agent SDK | Claude Code, in the motor (`deploy/motor`) or on an environment | An Anthropic API key, or a Claude subscription |
 | Codex | OpenAI's Codex, in the motor | An OpenAI API key, or a ChatGPT plan Codex signs in to |
 | OpenCode | OpenCode, in the motor | The providers with a key |

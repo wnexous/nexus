@@ -1078,7 +1078,7 @@ func TestOpenCodeEngines(t *testing.T) {
 		Ready      bool
 	}
 	c.do("GET", "/api/engine-kinds", nil, 200, &kinds)
-	if k := kinds[4]; k.Kind != "opencode" || !k.Ready || k.Note != "OpenCode 2.5.1" || !slices.Equal(k.Providers, []string{"anthropic", "deepseek", "groq", "opencode", "subq"}) {
+	if k := kinds[4]; k.Kind != "opencode" || !k.Ready || k.Note != "OpenCode 2.5.1" || !slices.Equal(k.Providers, []string{"abliteration", "anthropic", "deepseek", "groq", "opencode", "subq"}) {
 		t.Errorf("kinds = %+v", kinds)
 	}
 	engine := object{"slug": "oc", "kind": "opencode", "name": "OpenCode", "provider_slug": "deep", "model": "deepseek-v4", "effort": "high", "summary_at": 0}

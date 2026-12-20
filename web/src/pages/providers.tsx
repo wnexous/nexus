@@ -173,7 +173,7 @@ function About() {
     [
       t('API token'),
       t(
-        "An API key (Anthropic, OpenAI, OpenCode, DeepSeek, SubQ, Groq). Use is billed by the provider, per token. The Nexus engine and OpenCode run on all of them except OpenAI's; the Claude Agent SDK only on Anthropic's; Codex only on OpenAI's. When creating one, the page says which engines run on each kind.",
+        "An API key (Anthropic, OpenAI, OpenCode, DeepSeek, SubQ, Groq, Abliteration). Use is billed by the provider, per token. The Nexus engine and OpenCode run on all of them except OpenAI's; the Claude Agent SDK only on Anthropic's; Codex only on OpenAI's. When creating one, the page says which engines run on each kind.",
       ),
     ],
     [
