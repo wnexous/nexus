@@ -171,6 +171,7 @@ func (h *Host) routes() http.Handler {
 	mux.HandleFunc("GET /v1/browsers/{slug}/cdp", h.relay)
 	mux.HandleFunc("DELETE /v1/browsers/{slug}", h.remove)
 	mux.HandleFunc("POST /v1/browsers/{slug}/copy", h.copy)
+	mux.HandleFunc("PUT /v1/browsers/{slug}/upload", h.upload)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(given), []byte(h.cfg.Token)) != 1 {
@@ -590,6 +591,60 @@ func (c *chrome) stop() {
 		syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
 		<-c.exited
 	}
+}
+
+// MaxUpload is the most a file put in a page may have.
+const MaxUpload = 20 << 20
+
+// uploadsKept is how long a file put in a page stays in the host: a page
+// reads it when the form is sent, which is soon after.
+const uploadsKept = time.Hour
+
+// upload keeps a file that a page of a browser is about to get, in a folder
+// of its own, and answers where it is, for Chrome to read.
+func (h *Host) upload(w http.ResponseWriter, r *http.Request) {
+	slug, name := r.PathValue("slug"), r.URL.Query().Get("name")
+	if name == "" || name != filepath.Base(name) || name == "." || name == ".." || len(name) > 200 || strings.ContainsAny(name, "\x00") {
+		answer(w, http.StatusBadRequest, map[string]string{"error": "invalid file name"})
+		return
+	}
+	root := filepath.Join(h.cfg.Data, "tmp", "uploads", slug)
+	if old, err := os.ReadDir(root); err == nil {
+		for _, e := range old {
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > uploadsKept {
+				os.RemoveAll(filepath.Join(root, e.Name()))
+			}
+		}
+	}
+	dir, err := os.MkdirTemp(mkdir(root), "")
+	if err != nil {
+		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	path := filepath.Join(dir, name)
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err == nil {
+		var n int64
+		n, err = io.Copy(out, io.LimitReader(r.Body, MaxUpload+1))
+		err = errors.Join(err, out.Close())
+		if err == nil && n > MaxUpload {
+			os.RemoveAll(dir)
+			answer(w, http.StatusRequestEntityTooLarge, map[string]string{"error": fmt.Sprintf("a file has up to %d MB", MaxUpload>>20)})
+			return
+		}
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	answer(w, http.StatusOK, map[string]string{"path": path})
+}
+
+// mkdir makes a folder and its parents, and returns it.
+func mkdir(dir string) string {
+	os.MkdirAll(dir, 0o700)
+	return dir
 }
 
 // copy makes another browser out of what one saved, its logins above all.

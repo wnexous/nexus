@@ -87,7 +87,12 @@ func (m *Manager) AllowLocal() { m.local = true }
 
 // host calls the browsers' host.
 func (m *Manager) host(ctx context.Context, method, path string, into any) error {
-	req, err := http.NewRequestWithContext(ctx, method, m.url+path, nil)
+	return m.send(ctx, method, path, nil, into)
+}
+
+// send calls the browsers' host with a body.
+func (m *Manager) send(ctx context.Context, method, path string, body io.Reader, into any) error {
+	req, err := http.NewRequestWithContext(ctx, method, m.url+path, body)
 	if err != nil {
 		return err
 	}
@@ -101,14 +106,14 @@ func (m *Manager) host(ctx context.Context, method, path string, into any) error
 		return ErrDown
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		var e struct{ Error string }
-		json.Unmarshal(body, &e)
+		json.Unmarshal(answer, &e)
 		return fmt.Errorf("the browsers' host answered %d: %s", resp.StatusCode, e.Error)
 	}
 	if into != nil {
-		return json.Unmarshal(body, into)
+		return json.Unmarshal(answer, into)
 	}
 	return nil
 }

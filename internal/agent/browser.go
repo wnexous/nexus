@@ -38,6 +38,11 @@ type (
 		Text    string `json:"text"`
 		Enter   bool   `json:"enter"`
 	}
+	browserUploadArgs struct {
+		Browser string `json:"browser"`
+		Ref     int    `json:"ref"`
+		File    string `json:"file"`
+	}
 	browserKeyArgs struct {
 		Browser string `json:"browser"`
 		Key     string `json:"key"`
@@ -107,6 +112,14 @@ func init() {
 			def:   `{"type":"function","function":{"name":"browser_type","description":"Fill a field of the page by its number, replacing what it had. For a list of choices, text is the choice to pick. With enter, it presses Enter afterwards, to send a search or a form. Never type a password or a code you were not given: to have the owner type one, use browser_ask. It answers with the page as it is then.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"ref":{"type":"integer","description":"the field's number"},"text":{"type":"string"},"enter":{"type":"boolean","description":"press Enter afterwards (optional)"}},"required":["browser","ref","text"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserTypeArgs) (string, error) {
 				return t.browserAct(ctx, a.Browser, browser.Action{Kind: "type", Ref: a.Ref, Text: a.Text, Enter: a.Enter})
+			}),
+		},
+		tool{
+			name: "browser_upload", effect: outside, needs: "browser", args: browserUploadArgs{},
+			check: "browser_read shows the page as it is now: read it to see whether the page shows the file.",
+			def:   `{"type":"function","function":{"name":"browser_upload","description":"Put a file of the files in a file field of the page, as if it had been chosen on a computer: a résumé in a job application, a photo, a document. ref is the number of the field, or of the button or link that chooses the file, since pages often hide the field behind one. Up to 20 MB. It answers with the page as it is then.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"ref":{"type":"integer","description":"the number of the file field or of its button"},"file":{"type":"string","description":"the path of a file in the files, like files/cv/curriculo.pdf"}},"required":["browser","ref","file"]}}}`,
+			run: with(func(ctx context.Context, t *turn, a browserUploadArgs) (string, error) {
+				return t.browserUpload(ctx, a)
 			}),
 		},
 		tool{
@@ -249,6 +262,20 @@ func (t *turn) browserAct(ctx context.Context, slug string, a browser.Action) (s
 	}
 	result, err := t.browsers.Act(ctx, "agent:"+t.agent, slug, a)
 	return browsed(ctx, result, err)
+}
+
+func (t *turn) browserUpload(ctx context.Context, a browserUploadArgs) (string, error) {
+	if refused, err := t.mine(ctx, a.Browser); refused != "" || err != nil {
+		return refused, err
+	}
+	f, err := t.files.Media(ctx, a.File)
+	var mistake files.Mistake
+	if errors.As(err, &mistake) {
+		return "error: " + err.Error(), nil
+	} else if err != nil {
+		return "", err
+	}
+	return t.browserAct(ctx, a.Browser, browser.Action{Kind: "upload", Ref: a.Ref, File: a.File, Content: f.Content})
 }
 
 func (t *turn) browserSee(ctx context.Context, slug, save string) (string, error) {

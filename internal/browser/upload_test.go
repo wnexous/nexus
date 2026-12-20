@@ -1,0 +1,74 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"nexus/internal/db"
+	"nexus/internal/db/dbtest"
+)
+
+// An application form, its file field hidden behind a button of its own.
+const applyPage = `<!doctype html><html lang=pt><meta charset=utf-8><title>Vaga</title><body>
+<h1>Candidatura</h1>
+<div><input type=file id=cv accept=.pdf style=display:none><button type=button onclick="cv.click()">Anexar currículo</button></div>
+<p id=out>nada</p>
+<div><input type=file name=a><input type=file name=b></div><button type=button>Outros documentos</button>
+<script>cv.onchange = () => out.textContent = cv.files[0].name + ' ' + cv.files[0].size</script>
+</body></html>`
+
+// TestUpload puts a file in a page's file field through the button that
+// chooses it. It needs a browsers' host.
+func TestUpload(t *testing.T) {
+	where := os.Getenv("NEXUS_TEST_BROWSER_URL")
+	if where == "" {
+		t.Skip("NEXUS_TEST_BROWSER_URL is not set")
+	}
+	pool := dbtest.New(t)
+	q := db.New(pool)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := q.CreateBrowser(ctx, db.CreateBrowserParams{Slug: "vagas", Name: "Vagas", IdleMinutes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	m.AllowLocal()
+	m.Forget(ctx, "vagas", User)
+	defer m.Forget(context.Background(), "vagas", User)
+	text, err := m.Act(ctx, User, "vagas", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(applyPage)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := func(label string) int {
+		t.Helper()
+		found := regexp.MustCompile(`\[(\d+)\][^\n]*` + regexp.QuoteMeta(label)).FindStringSubmatch(text)
+		if found == nil {
+			t.Fatalf("no %q in the page:\n%s", label, text)
+		}
+		var n int
+		json.Unmarshal([]byte(found[1]), &n)
+		return n
+	}
+	cv := []byte("%PDF-1.4 curriculo da ana")
+	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Anexar currículo"), File: "files/cv/ana.pdf", Content: cv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "ana.pdf 25") {
+		t.Fatalf("the page didn't get the file:\n%s", text)
+	}
+	var mistake Mistake
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Outros documentos"), File: "files/cv/ana.pdf", Content: cv}); !errors.As(err, &mistake) {
+		t.Fatalf("with two file fields around, %v", err)
+	}
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Anexar currículo"), File: "files/cv/vazio.pdf"}); !errors.As(err, &mistake) {
+		t.Fatalf("with nothing to put, %v", err)
+	}
+}

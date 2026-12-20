@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,18 +9,21 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"nexus/internal/browser/host"
 	"nexus/internal/web"
 )
 
 // Action is something to do in a browser. Agents' tools and the API give
 // the same ones.
 type Action struct {
-	Kind    string `json:"action"` // open, read, click, type, key, mouse, size, close
+	Kind    string `json:"action"` // open, read, click, type, key, mouse, size, upload, close
 	URL     string `json:"url"`
 	NewTab  bool   `json:"new_tab"`
 	Ref     int    `json:"ref"`
@@ -37,6 +41,10 @@ type Action struct {
 	// Of a mouse: each stroke is x1, y1, x2, y2, ... in the page's picture.
 	Strokes [][]float64 `json:"strokes"`
 	Button  string      `json:"button"` // left, which is the default, right or none
+	// Of an upload: the path of a file of the files, and what it has, which
+	// whoever asks reads, since the files are theirs to read.
+	File    string `json:"file"`
+	Content []byte `json:"-"`
 }
 
 // Act does something in a browser as who, a person or an agent, and returns
@@ -85,6 +93,8 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 	case "size":
 		err = b.resize(ctx, who, t, a.Width, a.Height, a.Mobile)
 		wait = loadTime
+	case "upload":
+		err = b.upload(ctx, who, t, a)
 	case "close":
 		if t = b.tab(a.Tab); t == nil {
 			return "", Mistake(fmt.Sprintf("there is no tab %d", a.Tab))
@@ -96,7 +106,7 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 		}
 		wait = 0
 	default:
-		return "", Mistake("action is one of: open, read, click, type, key, mouse, size, close")
+		return "", Mistake("action is one of: open, read, click, type, key, mouse, size, upload, close")
 	}
 	var stale staleRef
 	switch {
@@ -624,6 +634,77 @@ func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]flo
 			}
 		}
 		return nil
+	})
+}
+
+// fileField finds the file field an element stands for: the field itself,
+// the one of a label, or the only one around a button that opens it, as
+// pages hide the field behind a button of their own.
+const fileField = `function() {
+	const field = (e) => e instanceof HTMLInputElement && e.type === 'file'
+	if (field(this)) return this
+	if (this.control && field(this.control)) return this.control
+	for (let e = this; e; e = e.parentElement) {
+		const found = e.querySelectorAll('input[type=file]')
+		if (found.length === 1) return found[0]
+		if (found.length > 1) return null
+	}
+	return null
+}`
+
+// upload puts a file of the files in a file field of the page, as if the
+// person had chosen it on their computer.
+func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) error {
+	b.acting.Lock()
+	defer b.acting.Unlock()
+	if err := b.answered(t); err != nil {
+		return err
+	}
+	e, err := b.element(t, a.Ref)
+	if err != nil {
+		return err
+	}
+	what := fmt.Sprintf("[%d] %s %q", a.Ref, e.label(), e.name)
+	if e.disabled {
+		return Mistake(what + " is disabled.")
+	}
+	name := path.Base(strings.TrimSpace(a.File))
+	if a.File == "" || len(a.Content) == 0 {
+		return Mistake("give file, the path of a file of the files that has something in it")
+	}
+	if len(a.Content) > host.MaxUpload {
+		return Mistake(fmt.Sprintf("%s has %d MB; a page gets files of up to %d MB", a.File, len(a.Content)>>20, host.MaxUpload>>20))
+	}
+	var resolved struct {
+		Object struct {
+			ObjectID string `json:"objectId"`
+		} `json:"object"`
+	}
+	if err := b.call(ctx, t.session, "DOM.resolveNode", map[string]any{"backendNodeId": e.backend}, &resolved); err != nil {
+		return staleRef(a.Ref)
+	}
+	var found struct {
+		Result struct {
+			Subtype  string `json:"subtype"`
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+	}
+	err = b.call(ctx, t.session, "Runtime.callFunctionOn", map[string]any{"objectId": resolved.Object.ObjectID, "functionDeclaration": fileField}, &found)
+	if err != nil {
+		return err
+	}
+	if found.Result.ObjectID == "" || found.Result.Subtype == "null" {
+		return Mistake(what + " isn't a file field, and there isn't one file field around it: give the number of the field, or of the button that chooses the file.")
+	}
+	var kept struct {
+		Path string `json:"path"`
+	}
+	if err := b.m.send(ctx, http.MethodPut, "/v1/browsers/"+b.slug+"/upload?name="+url.QueryEscape(name), bytes.NewReader(a.Content), &kept); err != nil {
+		return err
+	}
+	b.m.record(b.slug, who, "upload", t.url, what+" "+name)
+	return b.unless(ctx, t, func() error {
+		return b.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": []string{kept.Path}, "objectId": found.Result.ObjectID}, nil)
 	})
 }
 

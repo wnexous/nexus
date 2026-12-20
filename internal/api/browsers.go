@@ -310,6 +310,13 @@ func (s *Server) actBrowser(_ http.ResponseWriter, r *http.Request) (any, error)
 	if err := s.allowed(r, slug); err != nil {
 		return nil, err
 	}
+	if in.Kind == "upload" && in.File != "" {
+		f, err := s.filesFor(r).Media(r.Context(), in.File)
+		if err != nil {
+			return nil, err
+		}
+		in.Content = f.Content
+	}
 	text, err := m.Act(r.Context(), who(r), slug, in)
 	if err != nil {
 		return nil, err

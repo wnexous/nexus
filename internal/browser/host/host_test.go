@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,29 @@ func TestRelay(t *testing.T) {
 
 	if status := call(t, "POST", base+"/v1/browsers/compras/copy?to=loja", nil); status != http.StatusConflict {
 		t.Fatalf("copy while running: %d", status)
+	}
+	// A file for a page: kept where Chrome reads it, under a name that
+	// can't leave its folder.
+	put := func(name, body string) (int, string) {
+		req, _ := http.NewRequest("PUT", base+"/v1/browsers/compras/upload?name="+url.QueryEscape(name), strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct{ Path string }
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out.Path
+	}
+	status, path := put("currículo.pdf", "%PDF-1.4 ana")
+	if got, err := os.ReadFile(path); status != http.StatusOK || err != nil || string(got) != "%PDF-1.4 ana" || filepath.Base(path) != "currículo.pdf" {
+		t.Fatalf("upload: %d %q %q %v", status, path, got, err)
+	}
+	for _, bad := range []string{"", "../x", "a/b", ".."} {
+		if status, _ := put(bad, "x"); status != http.StatusBadRequest {
+			t.Errorf("upload as %q: %d", bad, status)
+		}
 	}
 	if status := call(t, "POST", base+"/v1/browsers/compras/stop", nil); status != http.StatusOK {
 		t.Fatalf("stop: %d", status)
