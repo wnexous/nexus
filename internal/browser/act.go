@@ -748,6 +748,18 @@ const fileField = `function() {
 	return null
 }`
 
+// pageFileField finds the one file field of the page, in open shadow roots
+// too, or says how many there are.
+const pageFileField = `(() => {
+	const found = []
+	const walk = (root) => root.querySelectorAll('*').forEach((e) => {
+		if (e instanceof HTMLInputElement && e.type === 'file') found.push(e)
+		if (e.shadowRoot) walk(e.shadowRoot)
+	})
+	walk(document)
+	return found.length === 1 ? found[0] : found.length
+})()`
+
 // upload puts a file of the files in a file field of the page, as if the
 // person had chosen it on their computer.
 func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) error {
@@ -756,14 +768,6 @@ func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) erro
 	if err := b.answered(t); err != nil {
 		return err
 	}
-	e, err := b.element(t, a.Ref)
-	if err != nil {
-		return err
-	}
-	what := fmt.Sprintf("[%d] %s %q", a.Ref, e.label(), e.name)
-	if e.disabled {
-		return Mistake(what + " is disabled.")
-	}
 	name := path.Base(strings.TrimSpace(a.File))
 	if a.File == "" || len(a.Content) == 0 {
 		return Mistake("give file, the path of a file of the files that has something in it")
@@ -771,26 +775,51 @@ func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) erro
 	if len(a.Content) > host.MaxUpload {
 		return Mistake(fmt.Sprintf("%s has %d MB; a page gets files of up to %d MB", a.File, len(a.Content)>>20, host.MaxUpload>>20))
 	}
-	var resolved struct {
-		Object struct {
-			ObjectID string `json:"objectId"`
-		} `json:"object"`
-	}
-	if err := b.call(ctx, t.session, "DOM.resolveNode", map[string]any{"backendNodeId": e.backend}, &resolved); err != nil {
-		return staleRef(a.Ref)
-	}
 	var found struct {
 		Result struct {
-			Subtype  string `json:"subtype"`
-			ObjectID string `json:"objectId"`
+			Type     string  `json:"type"`
+			Subtype  string  `json:"subtype"`
+			ObjectID string  `json:"objectId"`
+			Value    float64 `json:"value"`
 		} `json:"result"`
 	}
-	err = b.call(ctx, t.session, "Runtime.callFunctionOn", map[string]any{"objectId": resolved.Object.ObjectID, "functionDeclaration": fileField}, &found)
-	if err != nil {
-		return err
+	what := "the file field of the page"
+	if a.Ref == 0 {
+		// Without a number: the one file field of the page, even a hidden
+		// one, as a drop zone hides it and has no number of its own.
+		if err := b.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": pageFileField}, &found); err != nil {
+			return err
+		}
+		if found.Result.Type == "number" {
+			if found.Result.Value == 0 {
+				return Mistake("the page has no file field: click what chooses the file first, or give its number")
+			}
+			return Mistake(fmt.Sprintf("the page has %d file fields: give the number of the one, or of its button", int(found.Result.Value)))
+		}
+	} else {
+		e, err := b.element(t, a.Ref)
+		if err != nil {
+			return err
+		}
+		what = fmt.Sprintf("[%d] %s %q", a.Ref, e.label(), e.name)
+		if e.disabled {
+			return Mistake(what + " is disabled.")
+		}
+		var resolved struct {
+			Object struct {
+				ObjectID string `json:"objectId"`
+			} `json:"object"`
+		}
+		if err := b.call(ctx, t.session, "DOM.resolveNode", map[string]any{"backendNodeId": e.backend}, &resolved); err != nil {
+			return staleRef(a.Ref)
+		}
+		err = b.call(ctx, t.session, "Runtime.callFunctionOn", map[string]any{"objectId": resolved.Object.ObjectID, "functionDeclaration": fileField}, &found)
+		if err != nil {
+			return err
+		}
 	}
 	if found.Result.ObjectID == "" || found.Result.Subtype == "null" {
-		return Mistake(what + " isn't a file field, and there isn't one file field around it: give the number of the field, or of the button that chooses the file.")
+		return Mistake(what + " isn't a file field, and there isn't one file field around it: give the number of the field, or of the button that chooses the file, or no number for the one file field of the page.")
 	}
 	var kept struct {
 		Path string `json:"path"`

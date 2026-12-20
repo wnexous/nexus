@@ -71,4 +71,27 @@ func TestUpload(t *testing.T) {
 	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Anexar currículo"), File: "files/cv/vazio.pdf"}); !errors.As(err, &mistake) {
 		t.Fatalf("with nothing to put, %v", err)
 	}
+	// Without a number, it goes in the one file field of the page, hidden
+	// behind a drop zone that has no number; with three, it asks which.
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: cv}); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "3 file fields") {
+		t.Fatalf("with three file fields on the page, %v", err)
+	}
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(dropPage)}); err != nil {
+		t.Fatal(err)
+	}
+	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: cv})
+	if err != nil || !strings.Contains(text, "got ana.pdf") {
+		t.Fatalf("the drop zone didn't get the file: %v\n%s", err, text)
+	}
 }
+
+// A drop zone: a box of text, its file field hidden inside a shadow root.
+const dropPage = `<!doctype html><html lang=en><meta charset=utf-8><title>Apply</title><body>
+<div id=zone>Drag and drop your PDF resume here or click to browse for a file.</div>
+<p id=out>nothing</p>
+<script>
+const root = zone.attachShadow({mode: 'open'})
+root.innerHTML = '<slot></slot><input type=file accept=.pdf hidden>'
+root.querySelector('input').addEventListener('change', (e) => out.textContent = 'got ' + e.target.files[0].name)
+</script>
+</body></html>`
