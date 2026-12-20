@@ -9,8 +9,10 @@ import (
 
 func TestHandler(t *testing.T) {
 	app := fstest.MapFS{
-		"index.html":    {Data: []byte("the app")},
-		"assets/app.js": {Data: []byte("the script")},
+		"index.html":           {Data: []byte("the app")},
+		"assets/app.js":        {Data: []byte("the script")},
+		"favicon.svg":          {Data: []byte("<svg/>")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"Nexus"}`)},
 	}
 	for _, tt := range []struct {
 		files       fstest.MapFS
@@ -24,6 +26,10 @@ func TestHandler(t *testing.T) {
 		{app, "/assets/app.js", 200, "the script", "immutable"},
 		{app, "/assets/old.js", 404, "not found", ""},
 		{app, "/assets/", 200, "the app", "no-cache"},
+		{app, "/favicon.svg", 200, "<svg/>", "no-cache"},
+		{app, "/manifest.webmanifest", 200, `"Nexus"`, "no-cache"},
+		{app, "/nothing.png", 200, "the app", "no-cache"},
+		{app, "/agents/favicon.svg", 200, "the app", "no-cache"},
 		{fstest.MapFS{}, "/", 404, "isn't built", "no-cache"},
 	} {
 		w := httptest.NewRecorder()
@@ -32,6 +38,9 @@ func TestHandler(t *testing.T) {
 		if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.body) ||
 			!strings.Contains(cache, tt.cache) || (tt.cache == "") != (cache == "") {
 			t.Errorf("%s = %d %q, cache %q; want %+v", tt.path, w.Code, w.Body, cache, tt)
+		}
+		if tt.path == "/manifest.webmanifest" && w.Header().Get("Content-Type") != "application/manifest+json" {
+			t.Errorf("manifest served as %q", w.Header().Get("Content-Type"))
 		}
 		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 			t.Errorf("%s: no Content-Security-Policy", tt.path)

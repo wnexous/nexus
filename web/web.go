@@ -51,6 +51,17 @@ func handler(files fs.FS) http.Handler {
 			return
 		}
 		h.Set("Cache-Control", "no-cache")
+		// The files at the top, as the icons and the manifest that let a
+		// phone install the app: as they are, but asked again each time.
+		if name != "" && name != "index.html" && !strings.Contains(name, "/") {
+			if info, err := fs.Stat(files, name); err == nil && !info.IsDir() {
+				if path.Ext(name) == ".webmanifest" {
+					h.Set("Content-Type", "application/manifest+json")
+				}
+				server.ServeHTTP(w, r)
+				return
+			}
+		}
 		index, err := fs.ReadFile(files, "index.html")
 		if err != nil {
 			http.Error(w, `the web app isn't built: run "npm run build" in web/`, http.StatusNotFound)
