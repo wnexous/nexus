@@ -529,6 +529,9 @@ func TestSendMedia(t *testing.T) {
 		!strings.Contains(c.Body, video) {
 		t.Errorf("video: %q, %v, %s %.300q", reason, err, c.Path, c.Body)
 	}
+	if c.Length != int64(len(c.Body)) { // a proxy like Cloudflare may hold a body sent in chunks
+		t.Errorf("video went with length %d, not %d", c.Length, len(c.Body))
+	}
 	if _, err := send(`{"to": "5511977776666", "file": "files/nota.pdf", "text": "sua nota"}`); err != nil {
 		t.Fatal(err)
 	}

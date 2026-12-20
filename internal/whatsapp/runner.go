@@ -504,7 +504,7 @@ func (r *Runner) send(ctx context.Context, q *db.Queries, d db.DueWhatsappSendsR
 		status, answer, err = e.Upload(ctx, "/send/media", d.Token, map[string]string{
 			"number": to, "type": cmp.Or(out.Type, sendAs(f.Type)), "caption": cmp.Or(out.Caption, out.Text),
 			"filename": cmp.Or(out.Filename, pathpkg.Base(out.File)),
-		}, pathpkg.Base(out.File), f)
+		}, pathpkg.Base(out.File), f, f.Size)
 		if err != nil {
 			return "", err
 		}

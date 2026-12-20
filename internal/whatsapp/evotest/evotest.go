@@ -46,6 +46,8 @@ type Instance struct {
 // Call is a request the server got.
 type Call struct {
 	Method, Path, Key, Body string
+	// Length is the length the request told, -1 when it came in chunks.
+	Length int64
 }
 
 func New(t *testing.T) *Server {
@@ -90,7 +92,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	key := r.Header.Get("apikey")
 	s.mu.Lock()
-	s.calls = append(s.calls, Call{r.Method, r.URL.Path, key, string(body)})
+	s.calls = append(s.calls, Call{r.Method, r.URL.Path, key, string(body), r.ContentLength})
 	var in *Instance
 	for _, i := range s.instances {
 		if i.Token == key {

@@ -65,33 +65,29 @@ func (e Evolution) Do(ctx context.Context, method, path, key string, body json.R
 
 // Upload sends a file to a route, like /send/media, as multipart/form-data
 // with the other fields. Big files take longer, so it waits up to 5 minutes.
-func (e Evolution) Upload(ctx context.Context, path, key string, fields map[string]string, fileName string, file io.Reader) (int, []byte, error) {
-	// The form goes as it is written: a long video isn't held whole.
-	body, w := io.Pipe()
-	form := multipart.NewWriter(w)
-	go func() {
-		for k, v := range fields {
-			form.WriteField(k, v)
-		}
-		part, err := form.CreateFormFile("file", fileName)
-		if err == nil {
-			_, err = io.Copy(part, file)
-		}
-		if err == nil {
-			err = form.Close()
-		}
-		w.CloseWithError(err)
-	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.URL, "/")+path, body)
-	if err != nil {
-		body.Close()
+func (e Evolution) Upload(ctx context.Context, path, key string, fields map[string]string, fileName string, file io.Reader, size int64) (int, []byte, error) {
+	// The form goes as the file is read, so a long video isn't held whole,
+	// but with its length told: a proxy in front of Evolution Go, like
+	// Cloudflare, may hold a body sent in chunks until it times out.
+	var head bytes.Buffer
+	form := multipart.NewWriter(&head)
+	for k, v := range fields {
+		form.WriteField(k, v)
+	}
+	if _, err := form.CreateFormFile("file", fileName); err != nil {
 		return 0, nil, err
 	}
+	tail := "\r\n--" + form.Boundary() + "--\r\n"
+	body := io.MultiReader(&head, io.LimitReader(file, size), strings.NewReader(tail))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.URL, "/")+path, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.ContentLength = int64(head.Len()) + size + int64(len(tail))
 	req.Header.Set("apikey", key)
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	resp, err := (&http.Client{Timeout: 15 * time.Minute}).Do(req)
 	if err != nil {
-		body.CloseWithError(err)
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
