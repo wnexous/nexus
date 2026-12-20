@@ -321,7 +321,14 @@ export class MapScene {
     // First, so that what the page puts over the stage stays over them.
     stage.prepend(this.canvas, this.layer)
 
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true })
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true })
+    } catch (err) {
+      // The browser can't draw in 3D: the page says so instead of the map.
+      this.canvas.remove()
+      this.layer.remove()
+      throw err
+    }
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap

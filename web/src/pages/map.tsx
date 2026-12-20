@@ -133,13 +133,21 @@ function Floor({ agents }: { agents: Agent[] }) {
       .then((now) => client.setQueryData(['map-places'], now))
       .catch(() => client.invalidateQueries({ queryKey: ['map-places'] }))
   })
+  const [no3D, setNo3D] = useState(false)
   useEffect(() => {
-    const s = new MapScene(stage.current!, {
-      select: choose,
-      items: setItems,
-      link: { can: (from, to) => choices(from, to, dataRef.current).length > 0, drop: (from, to) => connectRef.current(from, to), dragging: setDragging },
-      place: (places) => placeRef.current(places),
-    })
+    let s: MapScene
+    try {
+      s = new MapScene(stage.current!, {
+        select: choose,
+        items: setItems,
+        link: { can: (from, to) => choices(from, to, dataRef.current).length > 0, drop: (from, to) => connectRef.current(from, to), dragging: setDragging },
+        place: (places) => placeRef.current(places),
+      })
+    } catch (err) {
+      console.error(err)
+      setNo3D(true)
+      return
+    }
     setScene(s)
     return () => s.dispose()
   }, [])
@@ -311,6 +319,18 @@ function Floor({ agents }: { agents: Agent[] }) {
   return (
     <div ref={stage} className="absolute inset-0 overflow-hidden">
       {items.map((it) => createPortal(<Label item={it} data={data} />, it.el, it.id))}
+      {no3D && (
+        <div className="absolute inset-0 grid place-items-center p-6">
+          <div className="glass-float grid max-w-sm gap-3 rounded-3xl p-5 text-sm">
+            <p className="font-medium">{t("This browser couldn't draw the map in 3D.")}</p>
+            <p className="text-muted-foreground">{t('Reload the page. If it goes on, turn on hardware acceleration in the browser settings, or open the map in another browser.')}</p>
+            <Button className="justify-self-start" onClick={() => location.reload()}>
+              <RotateCcw />
+              {t('Reload')}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="glass-pill pointer-events-auto absolute top-16 right-3 left-3 z-10 flex items-center gap-3 py-1.5 pr-1.5 pl-1.5 sm:right-auto sm:left-4 sm:max-w-[calc(100%-2rem)]">
         <Logo size={36} />

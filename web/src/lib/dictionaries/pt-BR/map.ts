@@ -142,4 +142,8 @@ export default {
   'Edit in Memories': 'Editar em Memórias',
   'none: it waits, with what comes for it': 'nenhum: ele espera, com o que chegar pra ele',
   'no provider': 'sem provider',
+  "This browser couldn't draw the map in 3D.": 'Este navegador não conseguiu desenhar o mapa em 3D.',
+  'Reload the page. If it goes on, turn on hardware acceleration in the browser settings, or open the map in another browser.':
+    'Recarregue a página. Se continuar, ligue a aceleração por hardware nas configurações do navegador, ou abra o mapa em outro navegador.',
+  Reload: 'Recarregar',
 }
