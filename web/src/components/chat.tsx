@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ListFilter, MessageSquare, Minus, Paperclip, SendHorizontal, Users } from 'lucide-react'
+import { ListFilter, MessageSquare, Minus, PanelRight, Paperclip, PictureInPicture2, SendHorizontal, Users } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, Navigate } from 'react-router'
 import { toast } from 'sonner'
@@ -65,19 +65,111 @@ const write = (key: string, value: string) => {
     // Then it is only kept until the page is closed.
   }
 }
+const tell = () => {
+  for (const watch of watchers) watch()
+}
+const watch = (w: () => void) => {
+  watchers.add(w)
+  return () => watchers.delete(w)
+}
 let opened = read('chat-open') === '1'
 export function openChat(open = true) {
   opened = open
   write('chat-open', open ? '1' : '0')
-  for (const watch of watchers) watch()
+  tell()
 }
 function useOpened() {
-  return useSyncExternalStore(
-    (watch) => {
-      watchers.add(watch)
-      return () => watchers.delete(watch)
-    },
-    () => opened,
+  return useSyncExternalStore(watch, () => opened)
+}
+
+// Layout is how the chat sits on a computer: a window floating at the bottom
+// right, of a size the person drags, or a bar docked at the right that the
+// page makes room for. A phone always has it from the bottom.
+type Layout = { docked: boolean; width: number; height: number; bar: number }
+const layoutDefaults: Layout = { docked: false, width: 420, height: 640, bar: 400 }
+let layout: Layout = (() => {
+  try {
+    return { ...layoutDefaults, ...JSON.parse(read('chat-layout') ?? '{}') }
+  } catch {
+    return layoutDefaults
+  }
+})()
+function setLayout(changes: Partial<Layout>) {
+  layout = { ...layout, ...changes }
+  write('chat-layout', JSON.stringify(layout))
+  tell()
+}
+function useLayout() {
+  return useSyncExternalStore(watch, () => layout)
+}
+
+// The width of the bar, as CSS: what was dragged, but never so wide that the
+// page has no room, nor so narrow that the chat has none.
+const barWidth = (bar: number) => `clamp(20rem, ${bar}px, calc(100vw - 26rem))`
+
+// useChatRoom is the room the page leaves at its right for the chat, while it
+// is docked and open: a CSS length, or undefined.
+export function useChatRoom() {
+  const open = useOpened()
+  const { docked, bar } = useLayout()
+  const mobile = useIsMobile()
+  return open && docked && !mobile ? `calc(${barWidth(bar)} + 0.5rem)` : undefined
+}
+
+// Drafts are what was written in the chat and not sent yet, for each one it
+// is with: the text is kept in this browser, the files while the page is open.
+type Draft = { text: string; files: Pending[] }
+const drafts = new Map<string, Draft>()
+const draftTexts = (): Record<string, string> => {
+  try {
+    return JSON.parse(read('chat-drafts') ?? '{}')
+  } catch {
+    return {}
+  }
+}
+function draftOf(focus: string): Draft {
+  return drafts.get(focus) ?? { text: draftTexts()[focus] ?? '', files: [] }
+}
+function keepDraft(focus: string, draft: Draft) {
+  drafts.set(focus, draft)
+  const texts = draftTexts()
+  if (draft.text) texts[focus] = draft.text
+  else delete texts[focus]
+  write('chat-drafts', JSON.stringify(texts))
+}
+
+// Resize lets a person drag the chat's edge or corner to change its size.
+// The chat is held at its bottom right, so dragging left or up makes it
+// bigger. A double click gives the size it had at first.
+function Resize(props: { edge: 'left' | 'top' | 'corner'; onResize: (dx: number, dy: number, done: boolean) => void; onReset: () => void }) {
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const place = {
+    left: 'top-6 bottom-6 -left-1 w-2 cursor-ew-resize',
+    top: '-top-1 right-6 left-6 h-2 cursor-ns-resize',
+    corner: '-top-1 -left-1 size-5 cursor-nwse-resize',
+  }[props.edge]
+  return (
+    <div
+      aria-hidden
+      title={t('Drag to resize; double click to go back to the first size')}
+      className={cn('absolute z-10 touch-none select-none', place)}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        start.current = { x: e.clientX, y: e.clientY }
+      }}
+      onPointerMove={(e) => {
+        if (start.current) props.onResize(start.current.x - e.clientX, start.current.y - e.clientY, false)
+      }}
+      onPointerUp={(e) => {
+        if (!start.current) return
+        props.onResize(start.current.x - e.clientX, start.current.y - e.clientY, true)
+        start.current = null
+      }}
+      onPointerCancel={() => (start.current = null)}
+      onDoubleClick={props.onReset}
+    />
   )
 }
 
@@ -116,6 +208,24 @@ export function FloatingChat() {
     }, 180)
   }
   const unread = open ? 0 : latest.filter((e) => e.source !== 'user' && Date.parse(e.created_at) > seen).length
+  // The size while it is dragged; it is kept when the drag ends.
+  const saved = useLayout()
+  const [dragged, setDragged] = useState<Partial<Layout> | null>(null)
+  const { docked, width, height, bar } = { ...saved, ...dragged }
+  const resize = (changes: (from: Layout) => Partial<Layout>) => (dx: number, dy: number, done: boolean) => {
+    const next = changes(saved)
+    const within = (n: number, low: number, high: number) => Math.round(Math.max(low, Math.min(n, high)))
+    const sized = {
+      ...next,
+      ...(next.width !== undefined && { width: within(next.width + dx, 340, window.innerWidth - 40) }),
+      ...(next.height !== undefined && { height: within(next.height + dy, 420, window.innerHeight - 40) }),
+      ...(next.bar !== undefined && { bar: within(next.bar + dx, 320, window.innerWidth - 416) }),
+    }
+    if (done) {
+      setLayout(sized)
+      setDragged(null)
+    } else setDragged(sized)
+  }
   if (!open) {
     return (
       <button
@@ -133,21 +243,46 @@ export function FloatingChat() {
       </button>
     )
   }
+  const bare = mobile || docked
+  const motion = leaving
+    ? 'animate-out fill-mode-forwards fade-out-0 ' + (mobile ? 'slide-out-to-bottom' : docked ? 'slide-out-to-right-8' : 'zoom-out-90 slide-out-to-bottom-4')
+    : 'animate-in fade-in-0 ' + (mobile ? 'slide-in-from-bottom' : docked ? 'slide-in-from-right-8' : 'zoom-in-90 slide-in-from-bottom-4')
   return (
     <section
       aria-label="Chat"
       onKeyDown={(e) => e.key === 'Escape' && minimise()}
+      style={mobile ? undefined : docked ? { width: barWidth(bar) } : { width: `min(${width}px, calc(100vw - 2.5rem))`, height: `min(${height}px, calc(100svh - 2.5rem))` }}
       className={cn(
         mobile
           ? 'glass-float fixed inset-x-0 bottom-0 z-50 flex h-[88svh] flex-col rounded-t-[28px] pb-[env(safe-area-inset-bottom)]'
-          : 'glass-float fixed right-5 bottom-5 z-50 flex h-[min(640px,calc(100svh-6rem))] w-[420px] origin-bottom-right flex-col rounded-[28px]',
+          : docked
+            ? 'glass-float fixed top-2 right-2 bottom-2 z-30 flex flex-col rounded-[28px]'
+            : 'glass-float fixed right-5 bottom-5 z-50 flex origin-bottom-right flex-col rounded-[28px]',
         'duration-200 ease-[cubic-bezier(.2,.8,.2,1)]',
-        leaving
-          ? 'animate-out fill-mode-forwards fade-out-0 ' + (mobile ? 'slide-out-to-bottom' : 'zoom-out-90 slide-out-to-bottom-4')
-          : 'animate-in fade-in-0 ' + (mobile ? 'slide-in-from-bottom' : 'zoom-in-90 slide-in-from-bottom-4'),
+        motion,
       )}
     >
-      <Chat settings={settings} change={change} list={list} focus={focus} onMinimise={minimise} />
+      {!mobile && docked && <Resize edge="left" onResize={resize((l) => ({ bar: l.bar }))} onReset={() => setLayout({ bar: layoutDefaults.bar })} />}
+      {!bare && (
+        <>
+          <Resize edge="left" onResize={resize((l) => ({ width: l.width }))} onReset={() => setLayout({ width: layoutDefaults.width })} />
+          <Resize edge="top" onResize={resize((l) => ({ height: l.height }))} onReset={() => setLayout({ height: layoutDefaults.height })} />
+          <Resize
+            edge="corner"
+            onResize={resize((l) => ({ width: l.width, height: l.height }))}
+            onReset={() => setLayout({ width: layoutDefaults.width, height: layoutDefaults.height })}
+          />
+        </>
+      )}
+      <Chat
+        key={focus}
+        settings={settings}
+        change={change}
+        list={list}
+        focus={focus}
+        onMinimise={minimise}
+        docked={mobile ? undefined : docked}
+      />
     </section>
   )
 }
@@ -158,12 +293,16 @@ function Chat(props: {
   list: ReturnType<typeof useEvents>
   focus: string
   onMinimise: () => void
+  docked?: boolean // undefined where it can't be docked, on a phone
 }) {
   const { settings, change, list, focus } = props
   const [filtering, setFiltering] = useState(false)
-  const [text, setText] = useState('')
+  // What is written and not sent yet stays when the chat is minimised, the
+  // page is closed or another agent is chosen, and comes back with it.
+  const [text, setText] = useState(() => draftOf(focus).text)
   // Files to go with the text: chosen, pasted, dropped or recorded.
-  const [files, setFiles] = useState<Pending[]>([])
+  const [files, setFiles] = useState<Pending[]>(() => draftOf(focus).files)
+  useEffect(() => keepDraft(focus, { text, files }), [focus, text, files])
   const picker = useRef<HTMLInputElement>(null)
   const add = (list: Iterable<File>) => {
     const more = [...list].map((f) => pending(f, f.name)).filter((p): p is Pending => !!p)
@@ -206,6 +345,7 @@ function Chat(props: {
       return api<Event>('POST', '/events', { event_type: settings.type, agents: focus ? [focus] : [], context })
     },
     onSuccess: (e) => {
+      keepDraft(focus, { text: '', files: [] }) // even if the chat was minimised meanwhile
       setText('')
       for (const p of files) URL.revokeObjectURL(p.preview)
       setFiles([])
@@ -242,6 +382,13 @@ function Chat(props: {
           aria-pressed={filtering}
           onClick={() => setFiltering(!filtering)}
         />
+        {props.docked !== undefined && (
+          <IconButton
+            label={props.docked ? t('Float the chat') : t('Dock the chat at the right')}
+            icon={props.docked ? PictureInPicture2 : PanelRight}
+            onClick={() => setLayout({ docked: !props.docked })}
+          />
+        )}
         <IconButton label={t('Minimize')} icon={Minus} onClick={props.onMinimise} />
       </header>
       {filtering && (

@@ -3,7 +3,7 @@ import { ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, H
 import { Fragment, lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Logo, Mark, Sign, Wordmark } from '@/components/brand'
-import { ChatRoute, FloatingChat } from '@/components/chat'
+import { ChatRoute, FloatingChat, useChatRoom } from '@/components/chat'
 import { Asker } from '@/components/confirm'
 import { PersonDialog } from '@/components/profile'
 import {
@@ -161,13 +161,15 @@ function Main({ user }: { user: User }) {
   if (lang !== language()) setLanguage(lang)
   // The map takes the whole stage, under the header's glass.
   const map = pathname === '/map' || pathname.startsWith('/map/')
+  // The chat docked at the right takes its room from the page.
+  const room = useChatRoom()
   return (
     <Fragment key={lang}>
     <Looks value={looks}>
     <TooltipProvider>
       <SidebarProvider>
         <Menu user={user} agents={agents.data ?? []} />
-        <SidebarInset className="min-w-0 bg-transparent">
+        <SidebarInset className="min-w-0 bg-transparent transition-[margin] duration-200" style={{ marginRight: room }}>
           <header className="pointer-events-none sticky top-0 z-20 flex h-12 items-end justify-between px-3 sm:px-4">
             <span className="glass-pill pointer-events-auto flex h-9 items-center gap-2 px-3 md:hidden">
               <Logo size={18} />
