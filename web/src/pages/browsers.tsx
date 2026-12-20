@@ -42,8 +42,8 @@ function condition(b: Browser, agents: Agent[]): { sign: SignKind; text: string;
 
 // body is what saving a browser sends.
 function body(b: Browser, changes: Partial<Browser>) {
-  const { name, description, agents, all_agents, idle_minutes, keep_open, enabled } = { ...b, ...changes }
-  return { name, description, agents, all_agents, idle_minutes, keep_open, enabled }
+  const { name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled } = { ...b, ...changes }
+  return { name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled }
 }
 
 export default function BrowsersPage() {
@@ -146,9 +146,10 @@ export default function BrowsersPage() {
                   <Link to={'/browsers/' + b.slug} className="font-medium hover:underline">
                     {b.name}
                   </Link>
-                  {(b.keep_open || b.watchers.length > 0) && (
+                  {(b.keep_open || b.notifications || b.watchers.length > 0) && (
                     <p className="flex flex-wrap gap-x-3 text-xs text-paper-dim">
                       {b.keep_open && <span>{t('always open')}</span>}
+                      {b.notifications && <span>{t('notifications become events')}</span>}
                       {b.watchers.length > 0 && <span>{tn(b.watchers.length, '1 watcher', '{n} watchers')}</span>}
                     </p>
                   )}
@@ -258,6 +259,7 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
   const [agents, setAgents] = useState(browser?.agents ?? [])
   const [all, setAll] = useState(browser?.all_agents ?? false)
   const [keep, setKeep] = useState(browser?.keep_open ?? false)
+  const [notifications, setNotifications] = useState(browser?.notifications ?? false)
   const save = useMutation({
     mutationFn: (fields: Record<string, string>) => {
       const common = {
@@ -267,6 +269,7 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
         all_agents: all,
         idle_minutes: Number(fields.idle_minutes) || browser?.idle_minutes || 15,
         keep_open: keep,
+        notifications,
       }
       return browser
         ? api('PUT', '/browsers/' + browser.slug, { ...common, enabled: browser.enabled })
@@ -295,6 +298,25 @@ export function BrowserForm(props: { browser?: Browser; agents: Agent[]; onSaved
             {t(
               "It doesn't close for lack of use, and Nexus reopens it within 30 seconds if it crashes, if the container restarts or if someone closes it. It takes one of the open browser slots, and its memory, all the time.",
             )}
+          </p>
+        )}
+      </div>
+      <div className="grid gap-1.5">
+        <span className="text-sm leading-none font-medium">{t("Sites' notifications")}</span>
+        <div role="group" aria-label={t("Sites' notifications")} className="flex flex-wrap gap-2">
+          <Choice selected={!notifications} onClick={() => setNotifications(false)}>
+            {t('Blocked')}
+          </Choice>
+          <Choice selected={notifications} onClick={() => setNotifications(true)}>
+            {t('They become events')}
+          </Choice>
+        </div>
+        {notifications && (
+          <p className="max-w-[68ch] text-xs text-muted-foreground">
+            <T
+              text="Sites may show notifications without asking, and each becomes an event {type}, with the site, the title and the text, for whoever subscribes to it. A push that comes with no tab of the site open only comes while the browser is open: keep it always open. Changing this opens the browser again, if it is open."
+              nodes={{ type: <code className="mono">{'browser.' + (browser?.slug ?? '<slug>') + '.notificacao'}</code> }}
+            />
           </p>
         )}
       </div>

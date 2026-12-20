@@ -6,7 +6,7 @@ This page is for people who run Nexus, or work on it, and want to know what happ
 
 Nexus has one table of events, and everything else hangs off it.
 
-- **Who creates events.** People, agents, crons, sentinels, webhooks, WhatsApp numbers, browsers' watchers and Nexus itself all create them. An event has a type (like `chat`, `order.paid` or `whatsapp.sales.message`), a context (text or JSON) and a source (`user`, `agent:<slug>`, `cron:<slug>`, `sentinel:<slug>`, `whatsapp:<slug>`, `nexus`).
+- **Who creates events.** People, agents, crons, sentinels, webhooks, WhatsApp numbers, browsers' watchers and notifications, and Nexus itself all create them. An event has a type (like `chat`, `order.paid` or `whatsapp.sales.message`), a context (text or JSON) and a source (`user`, `agent:<slug>`, `cron:<slug>`, `sentinel:<slug>`, `whatsapp:<slug>`, `nexus`).
 - **Who gets an event.** It goes to the agents it is directed to, and to every agent subscribed to its type, or to a pattern like `order.*`, or to `*`.
 - **How agents speak.** Agents speak only by emitting events. What a model writes as plain text is shown live to whoever watches it work, and reaches nobody else. An agent that emits nothing stays silent.
 - **No limits on chains.** A chain of events may go as long as it goes, and an agent may create as many events as it needs. An agent that loops is stopped by turning it off.
@@ -87,6 +87,7 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
 - **Asking for help.** An agent that needs you asks (`browser_ask`) and ends its turn. An event wakes it when you are done.
 - **Logins stay.** Each browser keeps its own saved data, so a login made once stays.
 - **Watchers.** Scripts run in the pages of a site and call `nexus.emit(data)` when something happens there. That becomes an event `browser.<browser>.vigia.<watcher>`, so an agent is woken by a page instead of checking it again and again.
+- **Notifications.** With notifications on, a browser's sites may show notifications, and each becomes an event `browser.<browser>.notificacao` with the site, the title and the text: a push that a site's service worker shows with no tab open (Chrome tells it, so the browser must stay open), or one a page shows while it is open.
 - **Network and sandbox.** Browsers reach the internet through a proxy that refuses the local network. Chrome's own sandbox can't start in a container, so the container is the sandbox: keep nothing else in it.
 
 ## Crons, sentinels and integrations

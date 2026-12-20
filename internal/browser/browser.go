@@ -179,7 +179,11 @@ func (m *Manager) Open(ctx context.Context, slug, who string) (*Browser, error) 
 	if len(others) >= MaxOpen {
 		return nil, Mistake(fmt.Sprintf("%d browsers are open, the most at a time. Close one with browser_close: %s", MaxOpen, strings.Join(others, ", ")))
 	}
-	if err := m.host(ctx, http.MethodPost, "/v1/browsers/"+slug+"/start", nil); err != nil {
+	start := "/v1/browsers/" + slug + "/start"
+	if row.Notifications {
+		start += "?notifications=1"
+	}
+	if err := m.host(ctx, http.MethodPost, start, nil); err != nil {
 		return nil, err
 	}
 	b, err := m.connect(ctx, row)
@@ -202,7 +206,7 @@ func (m *Manager) connect(ctx context.Context, row db.Browser) (*Browser, error)
 		return nil, ErrDown
 	}
 	b := &Browser{m: m, slug: row.Slug, name: row.Name, idle: time.Duration(row.IdleMinutes) * time.Minute, keep: row.KeepOpen,
-		used: time.Now(), viewers: map[*Viewer]bool{}}
+		used: time.Now(), viewers: map[*Viewer]bool{}, notifications: row.Notifications, notifiedAt: row.NotifiedAt}
 	if err := b.loadWatchers(ctx); err != nil {
 		ws.CloseNow()
 		return nil, err

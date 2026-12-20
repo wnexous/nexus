@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -276,4 +277,27 @@ func TestChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("tabs after a restart: %+v", targets.TargetInfos)
+}
+
+func TestAllowNotifications(t *testing.T) {
+	profile := t.TempDir()
+	// A new profile: the file is made with only the setting.
+	if err := allowNotifications(profile, false); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(profile, "Default", "Preferences")
+	if raw, _ := os.ReadFile(file); string(raw) != `{"profile":{"default_content_setting_values":{"notifications":2}}}` {
+		t.Errorf("new profile: %s", raw)
+	}
+	// One Chrome wrote: the rest stays as it was, its numbers too.
+	os.WriteFile(file, []byte(`{"browser":{"window_placement":{"left":12}},"profile":{"exit_type":"Normal","last_engagement_time":"13379999999999999","default_content_setting_values":{"geolocation":2,"notifications":2}},"big":9007199254740993}`), 0o600)
+	if err := allowNotifications(profile, true); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(file)
+	for _, want := range []string{`"notifications":1`, `"geolocation":2`, `"exit_type":"Normal"`, `"left":12`, `"big":9007199254740993`, `"13379999999999999"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("no %s in %s", want, raw)
+		}
+	}
 }

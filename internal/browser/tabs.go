@@ -42,6 +42,10 @@ type Browser struct {
 	watchers []db.BrowserWatcher    // the scripts that watch its pages, the ones that are on
 	told     map[string][]time.Time // when each of them last became events, to hold a runaway one
 	closing  bool                   // it is being closed on purpose
+
+	notifications bool        // its sites' notifications become events
+	notifiedAt    float64     // Chrome's time of the last service worker's one that did
+	noticed       []time.Time // when they last did, to hold a flood
 }
 
 // did counts what a person did in a browser: what they typed is never kept.
@@ -252,6 +256,8 @@ func (b *Browser) on(e cdp.Event) {
 		b.frame(e)
 	case "Runtime.bindingCalled":
 		b.heard(e)
+	case "BackgroundService.backgroundServiceEventReceived":
+		b.pushed(e)
 	}
 }
 
@@ -303,6 +309,7 @@ func (b *Browser) attach(info targetInfo) {
 		b.show(t)
 	}
 	b.listen(ctx, t)
+	b.hearNotices(ctx, t)
 	b.startWatchers(ctx, t, "")
 }
 

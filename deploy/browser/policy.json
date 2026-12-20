@@ -5,7 +5,6 @@
   "AutofillCreditCardEnabled": false,
   "AutofillAddressEnabled": false,
   "TranslateEnabled": false,
-  "DefaultNotificationsSetting": 2,
   "DefaultGeolocationSetting": 2,
   "BrowserSignin": 0,
   "SyncDisabled": true,

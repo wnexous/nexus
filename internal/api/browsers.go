@@ -133,6 +133,9 @@ type browserInput struct {
 	All         bool     `json:"all_agents"`   // every agent may, the new ones too
 	IdleMinutes int32    `json:"idle_minutes"` // without use, it closes by itself; 15 if 0
 	KeepOpen    bool     `json:"keep_open"`    // it never closes by itself, and Nexus opens it again when it finds it closed
+	// Its sites may show notifications, and each becomes an event
+	// browser.<slug>.notificacao.
+	Notifications bool `json:"notifications"`
 }
 
 func (s *Server) createBrowser(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -147,7 +150,7 @@ func (s *Server) createBrowser(_ http.ResponseWriter, r *http.Request) (any, err
 		in.IdleMinutes = 15
 	}
 	return nil, s.inTx(r.Context(), func(q *db.Queries) error {
-		err := q.CreateBrowser(r.Context(), db.CreateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen})
+		err := q.CreateBrowser(r.Context(), db.CreateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen, Notifications: in.Notifications})
 		if err != nil {
 			return err
 		}
@@ -186,7 +189,7 @@ func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, err
 		}
 	}
 	err := s.inTx(r.Context(), func(q *db.Queries) error {
-		err := found(q.UpdateBrowser(r.Context(), db.UpdateBrowserParams{Slug: slug, Name: in.Name, Description: in.Description, Enabled: in.Enabled, AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen}))
+		err := found(q.UpdateBrowser(r.Context(), db.UpdateBrowserParams{Slug: slug, Name: in.Name, Description: in.Description, Enabled: in.Enabled, AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen, Notifications: in.Notifications}))
 		if err != nil {
 			return err
 		}

@@ -70,7 +70,7 @@ func (q *Queries) AddBrowserMemory(ctx context.Context, arg AddBrowserMemoryPara
 }
 
 const agentBrowsers = `-- name: AgentBrowsers :many
-SELECT b.slug, b.name, b.description, b.enabled, b.all_agents, b.idle_minutes, b.tabs, b.created_at, b.updated_at, b.keep_open FROM browsers b
+SELECT b.slug, b.name, b.description, b.enabled, b.all_agents, b.idle_minutes, b.tabs, b.created_at, b.updated_at, b.keep_open, b.notifications, b.notified_at FROM browsers b
 WHERE b.enabled AND (b.all_agents OR EXISTS (
     SELECT 1 FROM browser_agents a WHERE a.browser_slug = b.slug AND a.agent_slug = $1))
 ORDER BY b.slug
@@ -97,6 +97,8 @@ func (q *Queries) AgentBrowsers(ctx context.Context, agent string) ([]Browser, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.KeepOpen,
+			&i.Notifications,
+			&i.NotifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -285,17 +287,18 @@ func (q *Queries) CloseBrowserRequest(ctx context.Context, arg CloseBrowserReque
 }
 
 const createBrowser = `-- name: CreateBrowser :exec
-INSERT INTO browsers (slug, name, description, all_agents, idle_minutes, keep_open)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO browsers (slug, name, description, all_agents, idle_minutes, keep_open, notifications)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateBrowserParams struct {
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	AllAgents   bool   `json:"all_agents"`
-	IdleMinutes int32  `json:"idle_minutes"`
-	KeepOpen    bool   `json:"keep_open"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	AllAgents     bool   `json:"all_agents"`
+	IdleMinutes   int32  `json:"idle_minutes"`
+	KeepOpen      bool   `json:"keep_open"`
+	Notifications bool   `json:"notifications"`
 }
 
 func (q *Queries) CreateBrowser(ctx context.Context, arg CreateBrowserParams) error {
@@ -306,6 +309,7 @@ func (q *Queries) CreateBrowser(ctx context.Context, arg CreateBrowserParams) er
 		arg.AllAgents,
 		arg.IdleMinutes,
 		arg.KeepOpen,
+		arg.Notifications,
 	)
 	return err
 }
@@ -460,7 +464,7 @@ func (q *Queries) ExpireBrowserRequests(ctx context.Context) ([]BrowserRequest, 
 }
 
 const getBrowser = `-- name: GetBrowser :one
-SELECT slug, name, description, enabled, all_agents, idle_minutes, tabs, created_at, updated_at, keep_open FROM browsers WHERE slug = $1
+SELECT slug, name, description, enabled, all_agents, idle_minutes, tabs, created_at, updated_at, keep_open, notifications, notified_at FROM browsers WHERE slug = $1
 `
 
 func (q *Queries) GetBrowser(ctx context.Context, slug string) (Browser, error) {
@@ -477,12 +481,14 @@ func (q *Queries) GetBrowser(ctx context.Context, slug string) (Browser, error) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.KeepOpen,
+		&i.Notifications,
+		&i.NotifiedAt,
 	)
 	return i, err
 }
 
 const keptOpenBrowsers = `-- name: KeptOpenBrowsers :many
-SELECT slug, name, description, enabled, all_agents, idle_minutes, tabs, created_at, updated_at, keep_open FROM browsers WHERE enabled AND keep_open ORDER BY slug
+SELECT slug, name, description, enabled, all_agents, idle_minutes, tabs, created_at, updated_at, keep_open, notifications, notified_at FROM browsers WHERE enabled AND keep_open ORDER BY slug
 `
 
 // The browsers that stay open.
@@ -506,6 +512,8 @@ func (q *Queries) KeptOpenBrowsers(ctx context.Context) ([]Browser, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.KeepOpen,
+			&i.Notifications,
+			&i.NotifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -593,24 +601,26 @@ func (q *Queries) ListBrowserWatchers(ctx context.Context) ([]BrowserWatcher, er
 }
 
 const listBrowsers = `-- name: ListBrowsers :many
-SELECT b.slug, b.name, b.description, b.enabled, b.all_agents, b.idle_minutes, b.tabs, b.created_at, b.updated_at, b.keep_open,
+SELECT b.slug, b.name, b.description, b.enabled, b.all_agents, b.idle_minutes, b.tabs, b.created_at, b.updated_at, b.keep_open, b.notifications, b.notified_at,
     (SELECT coalesce(array_agg(agent_slug ORDER BY agent_slug), '{}')
      FROM browser_agents a WHERE a.browser_slug = b.slug)::text[] AS agents
 FROM browsers b ORDER BY slug
 `
 
 type ListBrowsersRow struct {
-	Slug        string          `json:"slug"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Enabled     bool            `json:"enabled"`
-	AllAgents   bool            `json:"all_agents"`
-	IdleMinutes int32           `json:"idle_minutes"`
-	Tabs        json.RawMessage `json:"tabs"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	KeepOpen    bool            `json:"keep_open"`
-	Agents      []string        `json:"agents"`
+	Slug          string          `json:"slug"`
+	Name          string          `json:"name"`
+	Description   string          `json:"description"`
+	Enabled       bool            `json:"enabled"`
+	AllAgents     bool            `json:"all_agents"`
+	IdleMinutes   int32           `json:"idle_minutes"`
+	Tabs          json.RawMessage `json:"tabs"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+	KeepOpen      bool            `json:"keep_open"`
+	Notifications bool            `json:"notifications"`
+	NotifiedAt    float64         `json:"notified_at"`
+	Agents        []string        `json:"agents"`
 }
 
 func (q *Queries) ListBrowsers(ctx context.Context) ([]ListBrowsersRow, error) {
@@ -633,6 +643,8 @@ func (q *Queries) ListBrowsers(ctx context.Context) ([]ListBrowsersRow, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.KeepOpen,
+			&i.Notifications,
+			&i.NotifiedAt,
 			&i.Agents,
 		); err != nil {
 			return nil, err
@@ -682,6 +694,21 @@ func (q *Queries) RemoveOtherBrowserAgents(ctx context.Context, arg RemoveOtherB
 	return err
 }
 
+const setBrowserNotified = `-- name: SetBrowserNotified :exec
+UPDATE browsers SET notified_at = greatest(notified_at, $1) WHERE slug = $2
+`
+
+type SetBrowserNotifiedParams struct {
+	NotifiedAt float64 `json:"notified_at"`
+	Slug       string  `json:"slug"`
+}
+
+// The time of the last notification of a service worker that became an event.
+func (q *Queries) SetBrowserNotified(ctx context.Context, arg SetBrowserNotifiedParams) error {
+	_, err := q.db.Exec(ctx, setBrowserNotified, arg.NotifiedAt, arg.Slug)
+	return err
+}
+
 const setBrowserTabs = `-- name: SetBrowserTabs :exec
 UPDATE browsers SET tabs = $1 WHERE slug = $2
 `
@@ -700,18 +727,19 @@ func (q *Queries) SetBrowserTabs(ctx context.Context, arg SetBrowserTabsParams) 
 const updateBrowser = `-- name: UpdateBrowser :execrows
 UPDATE browsers
 SET name = $1, description = $2, enabled = $3, all_agents = $4,
-    idle_minutes = $5, keep_open = $6, updated_at = now()
-WHERE slug = $7
+    idle_minutes = $5, keep_open = $6, notifications = $7, updated_at = now()
+WHERE slug = $8
 `
 
 type UpdateBrowserParams struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Enabled     bool   `json:"enabled"`
-	AllAgents   bool   `json:"all_agents"`
-	IdleMinutes int32  `json:"idle_minutes"`
-	KeepOpen    bool   `json:"keep_open"`
-	Slug        string `json:"slug"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	Enabled       bool   `json:"enabled"`
+	AllAgents     bool   `json:"all_agents"`
+	IdleMinutes   int32  `json:"idle_minutes"`
+	KeepOpen      bool   `json:"keep_open"`
+	Notifications bool   `json:"notifications"`
+	Slug          string `json:"slug"`
 }
 
 func (q *Queries) UpdateBrowser(ctx context.Context, arg UpdateBrowserParams) (int64, error) {
@@ -722,6 +750,7 @@ func (q *Queries) UpdateBrowser(ctx context.Context, arg UpdateBrowserParams) (i
 		arg.AllAgents,
 		arg.IdleMinutes,
 		arg.KeepOpen,
+		arg.Notifications,
 		arg.Slug,
 	)
 	if err != nil {

@@ -518,6 +518,15 @@ while the browser is open, and a watcher only runs while it is: give the browser
 error in the script, and events past max_per_hour, which are left out, are told in last_error;
 an error inside a timer or a listener isn't seen, so catch your own.
 
+A browser with notifications lets its sites show notifications without asking, and each one becomes
+an event browser.<slug>.notificacao, with the source browser:<slug> and the context {browser, from,
+site, url, title, body, tag}, for who subscribes to it. from is "service worker" for the ones a
+site's service worker shows, as a push that comes with no tab of the site open (Chrome tells
+these itself, and keeps them for Nexus while it is away; the browser must be open, so give it
+keep_open), or "page" for the ones a page shows while it is open, which a few lines that Nexus puts
+in each page tell. Past 60 in an hour, the rest are left out until the hour passes. Without
+notifications, no site may show one. Turning it on or off opens the browser again, if it is open.
+
 GET /api/browsers
 : {browsers, host, setup, max_open, max_tabs}. Each browser has slug, name, description (for
   agents: what it is for), enabled, agents (who may use it), all_agents, idle_minutes, tabs (the
@@ -525,7 +534,7 @@ GET /api/browsers
   person to do in it and waits: {id, agent_slug, reason, created_at}, or null) and state, null if
   it is closed: {open, driver ("", user or agent:<slug>), waiting (the agent that is told when the
   person gives it back), tabs: [{n, url, title, current, loading, width, height, mobile}], dialog,
-  cursor, viewers}. Each also has keep_open and watchers: [{slug, name, url, script, agents,
+  cursor, viewers}. Each also has keep_open, notifications and watchers: [{slug, name, url, script, agents,
   only_changes, max_per_hour, enabled, last_payload (what it last told), last_event_at,
   last_error}]. host
   is how the browsers' container is: {chrome (its version), sandbox (whether Chrome's own sandbox
@@ -533,10 +542,12 @@ GET /api/browsers
   Nexus has no browsers' container.
 
 POST /api/browsers
-: {slug, name, description, agents, all_agents, idle_minutes (15 if not given), keep_open}.
+: {slug, name, description, agents, all_agents, idle_minutes (15 if not given), keep_open,
+  notifications}.
 
 PUT /api/browsers/{slug}
-: {name, description, agents, all_agents, idle_minutes, keep_open, enabled}. Turned off, it closes.
+: {name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled}. Turned
+  off, it closes.
 
 POST /api/browsers/{slug}/watchers
 : {slug, name, url, script, agents, only_changes (true if not given), max_per_hour (20 if not

@@ -328,7 +328,7 @@ func (h *Host) start(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("%d browsers are running, the most at a time", MaxRunning)})
 		return
 	}
-	c, err := h.launch(slug)
+	c, err := h.launch(slug, r.URL.Query().Get("notifications") == "1")
 	if err != nil {
 		log.Printf("browser %s: %v", slug, err)
 		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -346,10 +346,14 @@ func (h *Host) start(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, map[string]bool{"started": true})
 }
 
-// launch starts the Chrome of a browser, with its saved data.
-func (h *Host) launch(slug string) (*chrome, error) {
+// launch starts the Chrome of a browser, with its saved data. With
+// notifications, its sites may show them without asking; else none may.
+func (h *Host) launch(slug string, notifications bool) (*chrome, error) {
 	profile := filepath.Join(h.cfg.Data, "profiles", slug)
 	if err := os.MkdirAll(profile, 0o700); err != nil {
+		return nil, err
+	}
+	if err := allowNotifications(profile, notifications); err != nil {
 		return nil, err
 	}
 	// Chrome's own lock names the container that held it, which is gone.
@@ -411,6 +415,46 @@ func (h *Host) launch(slug string) (*chrome, error) {
 	}()
 	log.Printf("browser %s: Chrome started", slug)
 	return c, nil
+}
+
+// allowNotifications writes in a profile's preferences whether its sites may
+// show notifications: 1 lets every site, without the question nobody would
+// be there to answer, and 2 lets none. Chrome reads it when it starts, and
+// keeps it while Nexus is away.
+func allowNotifications(profile string, allow bool) error {
+	dir := filepath.Join(profile, "Default")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	file := filepath.Join(dir, "Preferences")
+	prefs := map[string]any{}
+	if raw, err := os.ReadFile(file); err == nil {
+		read := json.NewDecoder(bytes.NewReader(raw))
+		read.UseNumber() // Chrome's numbers stay as they were written
+		if read.Decode(&prefs) != nil {
+			prefs = map[string]any{} // Chrome makes it again from what it can
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	inner := func(m map[string]any, key string) map[string]any {
+		next, ok := m[key].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[key] = next
+		}
+		return next
+	}
+	setting := 2
+	if allow {
+		setting = 1
+	}
+	inner(inner(prefs, "profile"), "default_content_setting_values")["notifications"] = setting
+	raw, err := json.Marshal(prefs)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, raw, 0o600)
 }
 
 // read passes what Chrome says on to Nexus, when it is listening.

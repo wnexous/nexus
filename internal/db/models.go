@@ -76,16 +76,18 @@ type Approval struct {
 }
 
 type Browser struct {
-	Slug        string          `json:"slug"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Enabled     bool            `json:"enabled"`
-	AllAgents   bool            `json:"all_agents"`
-	IdleMinutes int32           `json:"idle_minutes"`
-	Tabs        json.RawMessage `json:"tabs"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	KeepOpen    bool            `json:"keep_open"`
+	Slug          string          `json:"slug"`
+	Name          string          `json:"name"`
+	Description   string          `json:"description"`
+	Enabled       bool            `json:"enabled"`
+	AllAgents     bool            `json:"all_agents"`
+	IdleMinutes   int32           `json:"idle_minutes"`
+	Tabs          json.RawMessage `json:"tabs"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+	KeepOpen      bool            `json:"keep_open"`
+	Notifications bool            `json:"notifications"`
+	NotifiedAt    float64         `json:"notified_at"`
 }
 
 type BrowserAction struct {

@@ -8,18 +8,22 @@ FROM browsers b ORDER BY slug;
 SELECT * FROM browsers WHERE slug = @slug;
 
 -- name: CreateBrowser :exec
-INSERT INTO browsers (slug, name, description, all_agents, idle_minutes, keep_open)
-VALUES (@slug, @name, @description, @all_agents, @idle_minutes, @keep_open);
+INSERT INTO browsers (slug, name, description, all_agents, idle_minutes, keep_open, notifications)
+VALUES (@slug, @name, @description, @all_agents, @idle_minutes, @keep_open, @notifications);
 
 -- name: UpdateBrowser :execrows
 UPDATE browsers
 SET name = @name, description = @description, enabled = @enabled, all_agents = @all_agents,
-    idle_minutes = @idle_minutes, keep_open = @keep_open, updated_at = now()
+    idle_minutes = @idle_minutes, keep_open = @keep_open, notifications = @notifications, updated_at = now()
 WHERE slug = @slug;
 
 -- name: SetBrowserTabs :exec
 -- The URLs that are open, to open them again when it next starts.
 UPDATE browsers SET tabs = @tabs WHERE slug = @slug;
+
+-- name: SetBrowserNotified :exec
+-- The time of the last notification of a service worker that became an event.
+UPDATE browsers SET notified_at = greatest(notified_at, @notified_at) WHERE slug = @slug;
 
 -- name: DeleteBrowser :execrows
 DELETE FROM browsers WHERE slug = @slug;

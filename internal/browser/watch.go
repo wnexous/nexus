@@ -118,7 +118,31 @@ func (m *Manager) Refresh(ctx context.Context, slug string) {
 	}
 	b.mu.Lock()
 	b.name, b.idle, b.keep = row.Name, time.Duration(row.IdleMinutes)*time.Minute, row.KeepOpen
+	changed := b.notifications != row.Notifications
 	b.mu.Unlock()
+	if changed {
+		// Chrome reads whether sites may notify when it starts.
+		go m.restart(slug)
+	}
+}
+
+// restart closes a browser and opens it again, with its tabs.
+func (m *Manager) restart(slug string) {
+	ctx := context.Background()
+	if err := m.Close(ctx, slug, "nexus"); err != nil {
+		log.Printf("browser %s: closing it to open it again: %v", slug, err)
+		return
+	}
+	for range 100 { // Chrome and Nexus take a moment to let it go
+		stored, err := m.Stored(ctx)
+		if err == nil && !stored[slug].Running && m.Get(slug) == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if _, err := m.Open(ctx, slug, "nexus"); err != nil {
+		log.Printf("browser %s: opening it again: %v", slug, err)
+	}
 }
 
 func (b *Browser) loadWatchers(ctx context.Context) error {
@@ -215,7 +239,14 @@ func (b *Browser) heard(e cdp.Event) {
 		Name    string `json:"name"`
 		Payload string `json:"payload"`
 	}
-	if json.Unmarshal(e.Params, &called) != nil || called.Name != binding {
+	if json.Unmarshal(e.Params, &called) != nil {
+		return
+	}
+	if called.Name == noticeBinding {
+		b.shown(e, called.Payload)
+		return
+	}
+	if called.Name != binding {
 		return
 	}
 	var said struct {

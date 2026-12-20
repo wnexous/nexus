@@ -22,6 +22,12 @@ export default {
   Agents: 'Agentes',
   Active: 'Ativo',
   'always open': 'sempre aberto',
+  'notifications become events': 'notificações viram eventos',
+  "Sites' notifications": 'Notificações dos sites',
+  Blocked: 'Bloqueadas',
+  'They become events': 'Viram eventos',
+  'Sites may show notifications without asking, and each becomes an event {type}, with the site, the title and the text, for whoever subscribes to it. A push that comes with no tab of the site open only comes while the browser is open: keep it always open. Changing this opens the browser again, if it is open.':
+    'Os sites podem mostrar notificações sem perguntar, e cada uma vira um evento {type}, com o site, o título e o texto, para quem assina esse tipo. Um push que chega sem aba do site aberta só chega com o navegador aberto: deixe-o sempre aberto. Mudar isto reabre o navegador, se ele estiver aberto.',
   '1 watcher': '1 vigia',
   '{n} watchers': '{n} vigias',
   '{size} on disk': '{size} em disco',

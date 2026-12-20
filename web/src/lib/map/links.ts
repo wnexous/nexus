@@ -40,8 +40,8 @@ function environmentBody(e: Environment, changes: Partial<Environment>) {
 }
 
 function browserBody(b: Browser, changes: Partial<Browser>) {
-  const { name, description, agents, all_agents, idle_minutes, keep_open, enabled } = { ...b, ...changes }
-  return { name, description, agents, all_agents, idle_minutes, keep_open, enabled }
+  const { name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled } = { ...b, ...changes }
+  return { name, description, agents, all_agents, idle_minutes, keep_open, notifications, enabled }
 }
 
 // An agent's memories change whole: read them, change, write them back.
