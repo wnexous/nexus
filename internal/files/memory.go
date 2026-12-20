@@ -1,8 +1,10 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strings"
@@ -61,6 +63,14 @@ func (m *Memory) Get(_ context.Context, path string) (File, error) {
 		return File{}, ErrNotFound
 	}
 	return f, nil
+}
+
+func (m *Memory) Open(ctx context.Context, path string) (Reader, error) {
+	f, err := m.Get(ctx, path)
+	if err != nil {
+		return Reader{}, err
+	}
+	return Reader{ReadCloser: io.NopCloser(bytes.NewReader(f.Content)), Size: int64(len(f.Content)), Type: f.Type}, nil
 }
 
 func (m *Memory) Put(_ context.Context, path string, f File) (string, error) {

@@ -100,10 +100,20 @@ func (s *S3) Get(ctx context.Context, path string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if len(content) > MaxMedia { // not written by Nexus
-		return File{}, mistake("%s is larger than the limit of %d bytes", path, MaxMedia)
+	if len(content) > MaxMedia { // a long video that arrived, or not written by Nexus
+		return File{}, mistake("%s is larger than %d bytes, the most that can be read whole: ssh_upload takes it to a server, and a public link serves it", path, MaxMedia)
 	}
 	return File{Content: content, Version: aws.ToString(out.ETag), Author: out.Metadata["author"], Type: aws.ToString(out.ContentType)}, nil
+}
+
+func (s *S3) Open(ctx context.Context, path string) (Reader, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &path})
+	if code(err) == "NoSuchKey" {
+		return Reader{}, ErrNotFound
+	} else if err != nil {
+		return Reader{}, err
+	}
+	return Reader{ReadCloser: out.Body, Size: aws.ToInt64(out.ContentLength), Type: aws.ToString(out.ContentType)}, nil
 }
 
 func (s *S3) Put(ctx context.Context, path string, f File) (string, error) {

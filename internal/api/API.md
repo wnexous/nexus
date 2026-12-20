@@ -651,7 +651,8 @@ GET /api/files
 
 GET /api/files/{path}
 : {content, author, version}, for a text file. With ?raw, the file as it is, of any kind, like the
-  media that arrives on WhatsApp: agents look at images and PDFs with the fs_look tool instead.
+  media that arrives on WhatsApp, of any size: one larger than 20 MB, like a long video, goes as it
+  comes, without ranges. Agents look at images and PDFs with the fs_look tool instead.
 
 PUT /api/files/{path}
 : {content, version}: creates the file with an empty version, or replaces it with the version that

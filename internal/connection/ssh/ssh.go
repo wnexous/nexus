@@ -163,6 +163,13 @@ func RunFor(ctx context.Context, c db.Connection, command string, timeout time.D
 // Upload writes a file on the server, creating its folder, and replacing it
 // if it exists. A path that isn't absolute is in the user's home.
 func Upload(ctx context.Context, c db.Connection, path string, data []byte) (Result, error) {
+	return UploadFrom(ctx, c, path, bytes.NewReader(data), int64(len(data)))
+}
+
+// UploadFrom writes on the server what a reader of size bytes gives, as it
+// comes: a file too big to hold whole. A big one has more time, about a
+// second for each megabyte more than a command's time would carry.
+func UploadFrom(ctx context.Context, c db.Connection, path string, r io.Reader, size int64) (Result, error) {
 	path, err := remote(path)
 	if err != nil {
 		return Result{}, err
@@ -171,7 +178,7 @@ func Upload(ctx context.Context, c db.Connection, path string, data []byte) (Res
 	if dir := pathpkg.Dir(path); dir != "." && dir != "/" {
 		command = "mkdir -p -- " + quote(dir) + " && " + command
 	}
-	return run(ctx, c, command, bytes.NewReader(data), nil, Timeout)
+	return run(ctx, c, command, r, nil, Timeout+time.Duration(size>>20)*time.Second)
 }
 
 // ErrTooBig is a file of the server larger than what Download takes.

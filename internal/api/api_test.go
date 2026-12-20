@@ -64,7 +64,16 @@ func setup(t *testing.T, more ...any) (*client, *pgxpool.Pool) {
 	}
 	dbtest.Engine(t, db.New(pool), "echo", "") // the engine "fake-echo", which agentBody names
 	hub := NewHub(pool)
-	var store files.Memory
+	store := &files.Memory{}
+	options := more[:0:0]
+	for _, o := range more {
+		if given, ok := o.(*files.Memory); ok {
+			store = given // a test's own files
+		} else {
+			options = append(options, o)
+		}
+	}
+	more = options
 	for path, text := range map[string]string{"files/a b.md": "olá", "memory/velha/x": "<b>", "files/binary": "\xff"} {
 		if _, err := store.Put(ctx, path, files.File{Content: []byte(text), Author: "ana"}); err != nil {
 			t.Fatal(err)
@@ -73,7 +82,7 @@ func setup(t *testing.T, more ...any) (*client, *pgxpool.Pool) {
 	hubCtx, stop := context.WithCancel(ctx)
 	stopped := make(chan error, 1)
 	go func() { stopped <- hub.Run(hubCtx) }()
-	srv := httptest.NewServer(New(pool, hub, &store, testDeno, more...))
+	srv := httptest.NewServer(New(pool, hub, store, testDeno, more...))
 	t.Cleanup(func() {
 		srv.Close()
 		stop()
@@ -2658,6 +2667,30 @@ func TestPublicFiles(t *testing.T) {
 	c.do("DELETE", "/api/public/"+page.Token, nil, 204, nil)
 	c.do("DELETE", "/api/public/"+page.Token, nil, 404, nil)
 	anyone.do("GET", "/p/"+page.Token+"/pagina.html", nil, 404, nil)
+}
+
+// A file larger than what is read whole, like a long video that arrived,
+// is served as it comes, by its public link and to a person.
+func TestBigFiles(t *testing.T) {
+	store := &files.Memory{}
+	video := bytes.Repeat([]byte("v"), files.MaxMedia+7)
+	store.Put(ctx, "files/whatsapp/zap/longo.mov", files.File{Content: video, Type: "video/quicktime"})
+	c, _ := setup(t, store, PublicURL("https://nexus.example.com/"))
+	c.login()
+	if got := c.do("GET", "/api/files/files/whatsapp/zap/longo.mov?raw", nil, 200, nil); len(got) != len(video) {
+		t.Errorf("raw: %d bytes", len(got))
+	}
+	var p struct{ Token string }
+	c.do("POST", "/api/public", object{"path": "files/whatsapp/zap/longo.mov"}, 200, &p)
+	resp, err := http.Get(c.url + "/p/" + p.Token + "/longo.mov")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !bytes.Equal(got, video) || resp.Header.Get("Content-Type") != "video/quicktime" || resp.ContentLength != int64(len(video)) {
+		t.Errorf("public: %d, %d bytes, %v", resp.StatusCode, len(got), resp.Header)
+	}
 }
 
 func TestFolderRoutes(t *testing.T) {

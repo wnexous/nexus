@@ -6,9 +6,11 @@ package files
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -71,6 +73,13 @@ type File struct {
 	Type    string // the media type; empty for text
 }
 
+// Reader is a file read as it comes. Close it.
+type Reader struct {
+	io.ReadCloser
+	Size int64
+	Type string // the media type, as written
+}
+
 // User is the author of what people write.
 const User = "user"
 
@@ -96,6 +105,9 @@ type Store interface {
 	// limit folders and files in all, in order.
 	Dir(ctx context.Context, dir string, limit int) (Dir, error)
 	Get(ctx context.Context, path string) (File, error)
+	// Open reads a file as it comes, of any size: one larger than MaxMedia,
+	// like a long video that arrived, can't be held whole.
+	Open(ctx context.Context, path string) (Reader, error)
 	// Put writes the file only if it still has that version or, when the
 	// version is empty, only if it doesn't exist. If not, it is ErrChanged.
 	// It checks and writes at once, and returns the new version.
@@ -199,6 +211,26 @@ func (f Files) Media(ctx context.Context, name string) (File, error) {
 	}
 	file.Type = mediaType(file)
 	return file, nil
+}
+
+// Open reads a file of any kind and size as it comes, to pass it on: to a
+// server, or to a person who downloads it.
+func (f Files) Open(ctx context.Context, name string) (Reader, error) {
+	if f.Store == nil {
+		return Reader{}, errNoStore
+	}
+	name, err := clean(name)
+	if err != nil {
+		return Reader{}, err
+	}
+	r, err := f.Store.Open(ctx, name)
+	if err != nil {
+		return Reader{}, knownAt(name, err)
+	}
+	if r.Type == "" || strings.HasPrefix(r.Type, "text/plain") {
+		r.Type = cmp.Or(mime.TypeByExtension(path.Ext(name)), r.Type, "application/octet-stream")
+	}
+	return r, nil
 }
 
 // mediaType is a file's type, as written or as its content looks.

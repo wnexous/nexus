@@ -180,11 +180,12 @@ func (t *turn) sshUpload(ctx context.Context, slug, file, path string) (string, 
 	if err != nil || s == nil {
 		return fmt.Sprintf("error: there is no SSH server %q that you may use", slug), err
 	}
-	f, err := t.files.Media(ctx, file)
+	f, err := t.files.Open(ctx, file)
 	if err != nil {
 		return t.file("", err)
 	}
-	r, err := ssh.Upload(ctx, *s, path, f.Content)
+	defer f.Close()
+	r, err := ssh.UploadFrom(ctx, *s, path, f, f.Size)
 	if err := t.learned(s, r.Info); err != nil {
 		return "", err
 	}
@@ -196,7 +197,7 @@ func (t *turn) sshUpload(ctx context.Context, slug, file, path string) (string, 
 	case r.ExitCode != 0:
 		return "error: the copy failed: " + string(llm.JSON(r)), nil
 	}
-	return fmt.Sprintf("ok, %d bytes copied to %s on %s", len(f.Content), path, slug), nil
+	return fmt.Sprintf("ok, %d bytes copied to %s on %s", f.Size, path, slug), nil
 }
 
 func (t *turn) sshDownload(ctx context.Context, slug, path, file string) (string, error) {

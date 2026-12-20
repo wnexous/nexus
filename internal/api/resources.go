@@ -623,14 +623,14 @@ func (s *Server) listFiles(_ http.ResponseWriter, r *http.Request) (any, error) 
 func (s *Server) readFile(w http.ResponseWriter, r *http.Request) (any, error) {
 	if r.URL.Query().Has("raw") {
 		// The file as it is, like an image, to see or download.
-		f, err := s.filesFor(r).Media(r.Context(), r.PathValue("path"))
+		f, err := s.filesFor(r).Open(r.Context(), r.PathValue("path"))
 		if err != nil {
 			return nil, err
 		}
 		w.Header().Set("Content-Type", f.Type)
 		w.Header().Set("Content-Security-Policy", "sandbox") // a file can't act as a page of Nexus
 		w.Header().Set("Cache-Control", "private, max-age=60")
-		w.Write(f.Content)
+		serve(w, r, f)
 		return nil, errWritten
 	}
 	f, err := s.filesFor(r).Read(r.Context(), r.PathValue("path"))

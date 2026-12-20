@@ -1708,6 +1708,7 @@ func TestSSHFiles(t *testing.T) {
 			llm.Call("ssh_download", map[string]any{"connection": "box", "path": "huge.bin", "file": "files/huge.bin"}),
 			llm.Call("ssh_upload", map[string]any{"connection": "box", "file": "nothing.mp4", "path": "x"}),
 			llm.Call("ssh_upload", map[string]any{"connection": "other", "file": "files/whatsapp/zap/v.mp4", "path": "x"}),
+			llm.Call("ssh_upload", map[string]any{"connection": "box", "file": "files/whatsapp/zap/longo.mov", "path": "in/longo.mov"}),
 		),
 		llm.Text(""),
 	}}
@@ -1715,6 +1716,9 @@ func TestSSHFiles(t *testing.T) {
 	store := &files.Memory{}
 	r.Files = store
 	store.Put(ctx, "files/whatsapp/zap/v.mp4", files.File{Content: video[:1000], Type: "video/mp4"})
+	long := make([]byte, files.MaxMedia+3) // more than is read whole
+	long[len(long)-1] = 'z'
+	store.Put(ctx, "files/whatsapp/zap/longo.mov", files.File{Content: long, Type: "video/quicktime"})
 	addAgent(t, q, "ana")
 	config, _ := json.Marshal(ssh.Config{Host: server.Host, Port: server.Port, User: "ana", Auth: "password"})
 	saved, err := ssh.Kind{}.Setup(nil, config, "pw")
@@ -1730,7 +1734,7 @@ func TestSSHFiles(t *testing.T) {
 	send(t, q, "ana", "edit it")
 	turn1(t, r, "ana")
 	got := results(t, fake.Requests()[1].Messages[3:])
-	if len(got) != 7 || got[0] != "ok, 1000 bytes copied to ~/in/it's.mp4 on box" ||
+	if len(got) != 8 || got[7] != fmt.Sprintf("ok, %d bytes copied to in/longo.mov on box", len(long)) || got[0] != "ok, 1000 bytes copied to ~/in/it's.mp4 on box" ||
 		!strings.HasPrefix(got[1], "ok, 200012 bytes in files/corte.mp4, version ") || !strings.HasPrefix(got[2], "ok, 200012 bytes") ||
 		!strings.Contains(got[3], "error: the copy failed") || !strings.Contains(got[3], "No such file") ||
 		!strings.Contains(got[4], "too big") || !strings.Contains(got[5], "no such file") || !strings.Contains(got[6], `no SSH server "other"`) {
@@ -1738,6 +1742,9 @@ func TestSSHFiles(t *testing.T) {
 	}
 	if up := server.File(`in/it'\''s.mp4`); !slices.Equal(up, video[:1000]) {
 		t.Errorf("uploaded %d bytes; commands %q", len(up), server.Commands()[:1])
+	}
+	if up := server.File("in/longo.mov"); !slices.Equal(up, long) {
+		t.Errorf("the long video: %d bytes on the server", len(up))
 	}
 	if f, err := store.Get(ctx, "files/corte.mp4"); err != nil || !slices.Equal(f.Content, video) || f.Type != "video/mp4" || f.Author != "ana" {
 		t.Errorf("downloaded: %v, %d bytes, %q %q", err, len(f.Content), f.Type, f.Author)
@@ -2018,7 +2025,7 @@ func TestSkillsInPrompt(t *testing.T) {
 // that open sessions keep their cache.
 func TestRegistry(t *testing.T) {
 	sum := sha256.Sum256([]byte(allTools.defs))
-	if got := hex.EncodeToString(sum[:]); got != "ff3b9fe75f2c871a5df41c8a6dcf0d46f16258aee8699c7488020393cf6e6798" {
+	if got := hex.EncodeToString(sum[:]); got != "adef9c77500c0cf005a0d32541096517a3925256301ecd7feab4bedfef381983" {
 		t.Errorf("the definitions changed (%s): every open session misses its cache once. If that is meant, update this hash", got)
 	}
 	seen := map[string]bool{}

@@ -216,7 +216,7 @@ var registry = []tool{
 	},
 	{
 		name: "ssh_upload", effect: repeats, needs: "ssh", args: copyArgs{},
-		def: `{"type":"function","function":{"name":"ssh_upload","description":"Copy a file of the files, of any kind and up to 20 MB, like media that arrived on WhatsApp, to an SSH server. It creates the folder, and replaces a file there with that path.","parameters":{"type":"object","properties":{"connection":{"type":"string","description":"the server's slug, from ssh_list"},"file":{"type":"string","description":"its path in the files"},"path":{"type":"string","description":"where on the server; a relative path is in the home folder"}},"required":["connection","file","path"]}}}`,
+		def: `{"type":"function","function":{"name":"ssh_upload","description":"Copy a file of the files, of any kind and size, like a video that arrived on WhatsApp, to an SSH server. It creates the folder, and replaces a file there with that path.","parameters":{"type":"object","properties":{"connection":{"type":"string","description":"the server's slug, from ssh_list"},"file":{"type":"string","description":"its path in the files"},"path":{"type":"string","description":"where on the server; a relative path is in the home folder"}},"required":["connection","file","path"]}}}`,
 		run: with(func(ctx context.Context, t *turn, a copyArgs) (string, error) {
 			return t.sshUpload(ctx, a.Connection, a.File, a.Path)
 		}),
