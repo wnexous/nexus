@@ -21,9 +21,16 @@ import { doingText, span, turnState, useNow } from '@/lib/turns'
 import { cn, matchesType, toggle } from '@/lib/utils'
 
 type Settings = {
-  listen: string[] // event types or patterns, like order.*; empty for all
+  listen: string[] // event types or patterns, like order.*; ["*"] for all; empty for the type it sends
   type: string
   agents: string[] // to direct to
+}
+
+// heard is what the chat shows: the types it listens to, [] for all of them.
+// Unless the person chose, it is the type it sends: the conversation.
+function heard(settings: Settings) {
+  if (settings.listen.includes('*')) return []
+  return settings.listen.length ? settings.listen : [settings.type]
 }
 
 // The settings are remembered in this browser.
@@ -190,7 +197,7 @@ export function FloatingChat() {
   // The agent the chat is with, if it still exists: the conversation is its.
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const focus = settings.agents.find((slug) => agents.data?.some((a) => a.slug === slug)) ?? ''
-  const list = useEvents({ types: settings.listen, agent: focus, status: '' })
+  const list = useEvents({ types: heard(settings), agent: focus, status: '' })
   const latest = list.data?.pages[0]?.events ?? []
   const [seen, setSeen] = useState(() => Number(read('chat-seen')) || Date.now())
   const newest = latest[0] ? Date.parse(latest[0].created_at) : 0
@@ -349,8 +356,9 @@ function Chat(props: {
       setText('')
       for (const p of files) URL.revokeObjectURL(p.preview)
       setFiles([])
-      if (settings.listen.length > 0 && !settings.listen.some((p) => matchesType(e.event_type, p))) {
-        change({ listen: [...settings.listen, e.event_type] }) // or it wouldn't show up
+      const shown = heard(settings)
+      if (shown.length > 0 && !shown.some((p) => matchesType(e.event_type, p))) {
+        change({ listen: [...shown, e.event_type] }) // or it wouldn't show up
       }
       if (Object.keys(e.deliveries).length === 0) toast.warning(t('No agent receives this event'))
       messages.current?.scrollTo({ top: 0 }) // the bottom, as it is reversed
@@ -376,9 +384,9 @@ function Chat(props: {
       <header className="flex min-w-0 items-center gap-1 border-b px-4 py-2.5">
         {agent ? <Heading agent={agent} /> : <h2 className="flex-1 text-base font-semibold">Chat</h2>}
         <IconButton
-          label={settings.listen.length ? t('Listening to {types}', { types: settings.listen.join(', ') }) : t('Listening to all events')}
+          label={heard(settings).length ? t('Listening to {types}', { types: heard(settings).join(', ') }) : t('Listening to all events')}
           icon={ListFilter}
-          className={settings.listen.length ? 'text-paper' : 'text-muted-foreground'}
+          className={settings.listen.length && !settings.listen.includes('*') ? 'text-paper' : 'text-muted-foreground'}
           aria-pressed={filtering}
           onClick={() => setFiltering(!filtering)}
         />
@@ -393,7 +401,7 @@ function Chat(props: {
       </header>
       {filtering && (
         <div className="border-b px-4 py-3">
-          <Listen types={settings.listen} onChange={(listen) => change({ listen })} />
+          <Listen types={settings.listen} sends={settings.type} onChange={(listen) => change({ listen })} />
         </div>
       )}
       <Rail agents={agents.data ?? []} focus={focus} onChoose={choose} />
@@ -641,9 +649,11 @@ function TypeList() {
   )
 }
 
-function Listen({ types, onChange }: { types: string[]; onChange: (types: string[]) => void }) {
+function Listen({ types, sends, onChange }: { types: string[]; sends: string; onChange: (types: string[]) => void }) {
   const known = useEventTypes()
-  const options = [...new Set([...(known.data ?? []), ...types])].sort()
+  const all = types.includes('*')
+  const chosen = all ? [] : types
+  const options = [...new Set([...(known.data ?? []), ...chosen])].filter((type) => type !== '*').sort()
   return (
     <div
       className="flex max-h-24 flex-wrap items-center gap-2 overflow-y-auto"
@@ -652,10 +662,13 @@ function Listen({ types, onChange }: { types: string[]; onChange: (types: string
     >
       <span className="text-sm text-muted-foreground">{t('Listening to:')}</span>
       <Choice selected={types.length === 0} onClick={() => onChange([])}>
+        {t('The conversation ({type})', { type: sends })}
+      </Choice>
+      <Choice selected={all} onClick={() => onChange(['*'])}>
         {t('All')}
       </Choice>
       {options.map((type) => (
-        <Choice key={type} selected={types.includes(type)} onClick={() => onChange(toggle(types, type))}>
+        <Choice key={type} selected={chosen.includes(type)} onClick={() => onChange(toggle(chosen, type))}>
           {type}
         </Choice>
       ))}
@@ -663,8 +676,8 @@ function Listen({ types, onChange }: { types: string[]; onChange: (types: string
         onSubmit={(e) => {
           e.preventDefault()
           const pattern = String(new FormData(e.currentTarget).get('pattern')).trim()
-          if (pattern === '*') onChange([])
-          else if (pattern && !types.includes(pattern)) onChange([...types, pattern])
+          if (pattern === '*') onChange(['*'])
+          else if (pattern && !chosen.includes(pattern)) onChange([...chosen, pattern])
           e.currentTarget.reset()
         }}
       >

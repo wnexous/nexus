@@ -18,6 +18,7 @@ export default {
   'Events to listen to': 'Eventos para ouvir',
   'Listening to:': 'Ouvindo:',
   All: 'Todos',
+  'The conversation ({type})': 'A conversa ({type})',
   'Listen to a pattern': 'Ouvir um padrão',
   'for {time}': 'há {time}',
   '{name} working': '{name} trabalhando',
