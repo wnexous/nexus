@@ -494,16 +494,17 @@ func (r *Runner) send(ctx context.Context, q *db.Queries, d db.DueWhatsappSendsR
 	var answer []byte
 	switch {
 	case out.File != "":
-		f, err := (files.Files{Store: r.Files}).Media(ctx, out.File)
+		f, err := (files.Files{Store: r.Files}).Open(ctx, out.File)
 		if errors.Is(err, files.ErrNotFound) {
 			return "", Mistake(out.File + ": " + err.Error())
 		} else if err != nil {
 			return "", fmt.Errorf("reading %s: %w", out.File, err)
 		}
+		defer f.Close()
 		status, answer, err = e.Upload(ctx, "/send/media", d.Token, map[string]string{
 			"number": to, "type": cmp.Or(out.Type, sendAs(f.Type)), "caption": cmp.Or(out.Caption, out.Text),
 			"filename": cmp.Or(out.Filename, pathpkg.Base(out.File)),
-		}, pathpkg.Base(out.File), f.Content)
+		}, pathpkg.Base(out.File), f)
 		if err != nil {
 			return "", err
 		}

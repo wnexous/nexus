@@ -116,6 +116,18 @@ func (s *S3) Open(ctx context.Context, path string) (Reader, error) {
 	return Reader{ReadCloser: out.Body, Size: aws.ToInt64(out.ContentLength), Type: aws.ToString(out.ContentType)}, nil
 }
 
+func (s *S3) Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f File) (string, error) {
+	out, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: &s.bucket, Key: &path, Body: body, ContentLength: aws.Int64(size),
+		ContentType: aws.String(cmp.Or(f.Type, "text/plain; charset=utf-8")), // as Put
+		Metadata:    map[string]string{"author": f.Author},
+	})
+	if err != nil {
+		return "", err
+	}
+	return aws.ToString(out.ETag), nil
+}
+
 func (s *S3) Put(ctx context.Context, path string, f File) (string, error) {
 	in := &s3.PutObjectInput{
 		Bucket: &s.bucket, Key: &path, Body: bytes.NewReader(f.Content),

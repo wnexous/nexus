@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -200,12 +202,22 @@ func (t *turn) sshUpload(ctx context.Context, slug, file, path string) (string, 
 	return fmt.Sprintf("ok, %d bytes copied to %s on %s", f.Size, path, slug), nil
 }
 
+// downloadMost is the largest file ssh_download brings: a test lowers it.
+var downloadMost int64 = files.MaxLarge
+
 func (t *turn) sshDownload(ctx context.Context, slug, path, file string) (string, error) {
 	s, err := t.server(ctx, slug)
 	if err != nil || s == nil {
 		return fmt.Sprintf("error: there is no SSH server %q that you may use", slug), err
 	}
-	data, r, err := ssh.Download(ctx, *s, path, files.MaxMedia)
+	// Through a file of this machine: a long video isn't held whole.
+	kept, err := os.CreateTemp("", "nexus-download-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(kept.Name())
+	defer kept.Close()
+	size, r, err := ssh.DownloadTo(ctx, *s, path, kept, downloadMost)
 	if err := t.learned(s, r.Info); err != nil {
 		return "", err
 	}
@@ -217,6 +229,11 @@ func (t *turn) sshDownload(ctx context.Context, slug, path, file string) (string
 	case r.ExitCode != 0:
 		return "error: the copy failed: " + string(llm.JSON(r)), nil
 	}
-	version, err := t.files.Save(ctx, file, data, files.TypeOf(file, data))
-	return t.file(fmt.Sprintf("ok, %d bytes in %s, version %s", len(data), file, version), err)
+	head := make([]byte, 512)
+	n, _ := kept.ReadAt(head, 0)
+	if _, err := kept.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	version, err := t.files.Keep(ctx, file, kept, size, files.TypeOf(file, head[:n]))
+	return t.file(fmt.Sprintf("ok, %d bytes in %s, version %s", size, file, version), err)
 }

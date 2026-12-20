@@ -513,7 +513,7 @@ func TestSendMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &files.Memory{}
-	video := strings.Repeat("v", 3<<20) // more than a text file may have
+	video := strings.Repeat("v", files.MaxMedia+5) // more than is read whole: it goes as it comes
 	store.Put(ctx, "files/corte.mp4", files.File{Content: []byte(video), Type: "video/mp4"})
 	store.Put(ctx, "files/nota.pdf", files.File{Content: []byte("%PDF-1.4 nota")})
 	r := &Runner{Pool: pool, Files: store}

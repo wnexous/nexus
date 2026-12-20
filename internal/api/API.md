@@ -642,7 +642,8 @@ agent, plugged into agents. files/ has
 the rest, Arquivos: work, deliverables, files/skills/, files/perfis/ (the profiles' photos) and
 files/whatsapp/<slug>/ (the media that arrives on WhatsApp). Nothing is written outside the two
 folders. Everyone reads and writes everywhere else, except an agent in a memory plugged into it to
-read only. A text file has up to 100,000 bytes, and media up to 20 MB. Until 2026-12-15 the folders
+read only. A text file has up to 100,000 bytes, and media up to 20 MB, except what an agent brings
+from a server with ssh_download, up to 200 MB. Until 2026-12-15 the folders
 were agents/, cards/, shared/, skills/ and whatsapp/: Nexus moved them when it started, and an old
 path that isn't found says where it went.
 
@@ -847,7 +848,8 @@ follows from, also through a command's result, a wake-up or another agent's even
 {"file": "<path in the files>", "caption": "..."} or {"url": "https://...", "caption": "..."}, with
 to if it answers no message (text works as the caption too). It goes as a photo (JPEG, PNG, WebP),
 video (MP4), audio (any, as a voice note) or else a document, by its type; "type" (image, video,
-audio or document) chooses, and "filename" names a document. A file of the files has up to 20 MB.
+audio or document) chooses, and "filename" names a document. A file of the files of any size goes
+as it comes; WhatsApp may still refuse a big one.
 Every message that arrives says so in its reply field. Its delivery to whatsapp:<slug> is done when sent, with the chat and the id
 of the message in its reason; one that fails is tried again after 1 and 2 minutes, and then is
 pending; one that can't go as it is (no chat to answer, no such file, a wrong type) is pending at

@@ -223,7 +223,7 @@ var registry = []tool{
 	},
 	{
 		name: "ssh_download", effect: repeats, needs: "ssh", args: copyArgs{},
-		def: `{"type":"function","function":{"name":"ssh_download","description":"Copy a file of an SSH server, of any kind and up to 20 MB, to the files, replacing the one with that path: from there you can send it, like on WhatsApp.","parameters":{"type":"object","properties":{"connection":{"type":"string","description":"the server's slug, from ssh_list"},"path":{"type":"string","description":"where on the server; a relative path is in the home folder"},"file":{"type":"string","description":"its path in the files"}},"required":["connection","path","file"]}}}`,
+		def: `{"type":"function","function":{"name":"ssh_download","description":"Copy a file of an SSH server, of any kind and up to 200 MB, to the files, replacing the one with that path: from there you can send it, like on WhatsApp.","parameters":{"type":"object","properties":{"connection":{"type":"string","description":"the server's slug, from ssh_list"},"path":{"type":"string","description":"where on the server; a relative path is in the home folder"},"file":{"type":"string","description":"its path in the files"}},"required":["connection","path","file"]}}}`,
 		run: with(func(ctx context.Context, t *turn, a copyArgs) (string, error) {
 			return t.sshDownload(ctx, a.Connection, a.Path, a.File)
 		}),

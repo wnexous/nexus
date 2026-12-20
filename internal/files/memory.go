@@ -73,6 +73,21 @@ func (m *Memory) Open(ctx context.Context, path string) (Reader, error) {
 	return Reader{ReadCloser: io.NopCloser(bytes.NewReader(f.Content)), Size: int64(len(f.Content)), Type: f.Type}, nil
 }
 
+func (m *Memory) Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f File) (string, error) {
+	content, err := io.ReadAll(io.LimitReader(body, size+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(content)) != size {
+		return "", fmt.Errorf("%s: %d bytes, not %d", path, len(content), size)
+	}
+	m.mu.Lock()
+	old := m.files[path].Version
+	m.mu.Unlock()
+	f.Content, f.Version = content, old
+	return m.Put(ctx, path, f)
+}
+
 func (m *Memory) Put(_ context.Context, path string, f File) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

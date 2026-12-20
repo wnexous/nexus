@@ -23,9 +23,12 @@ import (
 const (
 	// MaxSize is the largest text file, in bytes: agents read files whole.
 	MaxSize = 100_000
-	// MaxMedia is the largest file of any kind, like an image that arrived
-	// on WhatsApp.
+	// MaxMedia is the largest file of any kind that is read whole, like an
+	// image that arrived on WhatsApp.
 	MaxMedia = 20 << 20
+	// MaxLarge is the largest file kept as it comes, without holding it
+	// whole: a long video brought from a server.
+	MaxLarge = 200 << 20
 	// MaxList is the most files a list shows.
 	MaxList = 500
 	// appendTries is how many times to append while others change the file.
@@ -108,6 +111,9 @@ type Store interface {
 	// Open reads a file as it comes, of any size: one larger than MaxMedia,
 	// like a long video that arrived, can't be held whole.
 	Open(ctx context.Context, path string) (Reader, error)
+	// Write keeps a file of size bytes as it comes, replacing the one there,
+	// whatever its version, and returns the new version.
+	Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f File) (string, error)
 	// Put writes the file only if it still has that version or, when the
 	// version is empty, only if it doesn't exist. If not, it is ErrChanged.
 	// It checks and writes at once, and returns the new version.
@@ -276,6 +282,20 @@ func (f Files) Save(ctx context.Context, name string, data []byte, mediaType str
 		}
 	}
 	return "", mistake("others are changing the file: try again")
+}
+
+// Keep writes a file of any kind and up to MaxLarge bytes as it comes,
+// replacing the one there: one too big to hold whole, like a long video.
+func (f Files) Keep(ctx context.Context, name string, body io.ReadSeeker, size int64, mediaType string) (string, error) {
+	name, err := f.writable(name)
+	if err != nil {
+		return "", err
+	}
+	if size > MaxLarge {
+		return "", mistake("the file has %d bytes, and the limit is %d", size, MaxLarge)
+	}
+	version, err := f.Store.Write(ctx, name, body, size, File{Author: f.author(), Type: mediaType})
+	return version, known(err)
 }
 
 // TypeOf is the media type of a file, by its name's extension or else by its

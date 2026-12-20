@@ -199,6 +199,40 @@ func Download(ctx context.Context, c db.Connection, path string, max int) ([]byt
 	return out.data, r, err
 }
 
+// DownloadTo writes a file of the server, of up to max bytes, into w as it
+// comes, and tells how many bytes it wrote. A big one has more time, as an
+// upload does.
+func DownloadTo(ctx context.Context, c db.Connection, path string, w io.Writer, max int64) (int64, Result, error) {
+	path, err := remote(path)
+	if err != nil {
+		return 0, Result{}, err
+	}
+	out := &capped{w: w, max: max}
+	r, err := run(ctx, c, "cat -- "+quote(path), nil, out, Timeout+time.Duration(max>>20)*time.Second)
+	if out.over {
+		return 0, r, fmt.Errorf("%w: it has more than %d bytes", ErrTooBig, max)
+	}
+	return out.n, r, err
+}
+
+// capped passes on up to max bytes, and fails past them.
+type capped struct {
+	w    io.Writer
+	max  int64
+	n    int64
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.n+int64(len(p)) > c.max {
+		c.over = true
+		return 0, ErrTooBig
+	}
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
 // remote checks a path on the server; ~/ is the home, as a relative path.
 func remote(path string) (string, error) {
 	path = strings.TrimPrefix(path, "~/")

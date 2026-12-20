@@ -65,26 +65,33 @@ func (e Evolution) Do(ctx context.Context, method, path, key string, body json.R
 
 // Upload sends a file to a route, like /send/media, as multipart/form-data
 // with the other fields. Big files take longer, so it waits up to 5 minutes.
-func (e Evolution) Upload(ctx context.Context, path, key string, fields map[string]string, fileName string, data []byte) (int, []byte, error) {
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	for k, v := range fields {
-		form.WriteField(k, v)
-	}
-	part, err := form.CreateFormFile("file", fileName)
+func (e Evolution) Upload(ctx context.Context, path, key string, fields map[string]string, fileName string, file io.Reader) (int, []byte, error) {
+	// The form goes as it is written: a long video isn't held whole.
+	body, w := io.Pipe()
+	form := multipart.NewWriter(w)
+	go func() {
+		for k, v := range fields {
+			form.WriteField(k, v)
+		}
+		part, err := form.CreateFormFile("file", fileName)
+		if err == nil {
+			_, err = io.Copy(part, file)
+		}
+		if err == nil {
+			err = form.Close()
+		}
+		w.CloseWithError(err)
+	}()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.URL, "/")+path, body)
 	if err != nil {
-		return 0, nil, err
-	}
-	part.Write(data)
-	form.Close()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.URL, "/")+path, &body)
-	if err != nil {
+		body.Close()
 		return 0, nil, err
 	}
 	req.Header.Set("apikey", key)
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Timeout: 15 * time.Minute}).Do(req)
 	if err != nil {
+		body.CloseWithError(err)
 		return 0, nil, err
 	}
 	defer resp.Body.Close()

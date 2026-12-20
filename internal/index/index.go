@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"strings"
@@ -65,6 +66,14 @@ func (w *watched) Put(ctx context.Context, path string, f files.File) (string, e
 	if err == nil {
 		// Not the size and time the sweep sees: only something else, so that it is stale.
 		w.x.changed(ctx, path, "written "+version, int64(len(f.Content)))
+	}
+	return version, err
+}
+
+func (w *watched) Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f files.File) (string, error) {
+	version, err := w.Store.Write(ctx, path, body, size, f)
+	if err == nil {
+		w.x.changed(ctx, path, "written "+version, size)
 	}
 	return version, err
 }
