@@ -303,6 +303,18 @@ export class MapScene {
   private now = 0
   private down: [number, number] | null = null
   private stopped = false
+  // The map is drawn only when something changed or moves: dirty asks for
+  // the next frame, and shade for its shadows too, which the camera alone
+  // never changes.
+  private dirty = true
+  private shade = true
+  private drawn = 0 // when it was last drawn
+  private shaded = 0 // and its shadows
+  private warm = false // its shaders are compiled: before, it is not drawn
+  private ratio = Math.min(devicePixelRatio, 1.5) // pixels per point, lowered while frames come slow
+  private pace = 1 / 60 // how long a frame takes, while it moves
+  private slow = 0 // frames in a row that came slow
+  private streak = false // the last frame was drawn too
 
   constructor(
     stage: HTMLElement,
@@ -329,9 +341,10 @@ export class MapScene {
       this.layer.remove()
       throw err
     }
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setPixelRatio(this.ratio)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.shadowMap.autoUpdate = false // only when what casts them moves
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.2
     this.labels = new CSS2DRenderer({ element: this.layer })
@@ -342,6 +355,7 @@ export class MapScene {
     this.controls.maxPolarAngle = 1.38
     this.controls.minDistance = 30
     this.controls.maxDistance = 520
+    this.controls.addEventListener('change', () => (this.dirty = true))
 
     this.scene.add(new THREE.HemisphereLight(0xe6e8ee, 0x101014, 1.25))
     const key = this.key
@@ -811,14 +825,33 @@ export class MapScene {
       if (s) this.select(s)
     }
     this.paint()
+    this.invalidate()
+    // The shaders are compiled first, off the frames where they would stall
+    // it; only then is it drawn, and its cables fall.
+    if (!this.warm) {
+      const done = () => {
+        if (this.world !== world || this.warm) return
+        this.warm = true
+        this.invalidate()
+      }
+      this.renderer.compileAsync(this.scene, this.camera).then(done, done)
+      setTimeout(done, 4000)
+    }
+  }
+
+  // invalidate asks for the map to be drawn again, with its shadows.
+  private invalidate() {
+    this.dirty = this.shade = true
   }
 
   setLive(live: MapLive) {
     this.live = live
+    this.invalidate()
   }
 
   // setScreens tells each agent's monitor what to show.
   setScreens(screens: Record<string, AgentScreen>) {
+    this.invalidate()
     this.screenData = screens
     for (const s of this.screensOf) this.drawScreen(s.slug, s.tex)
   }
@@ -826,6 +859,7 @@ export class MapScene {
   // select lights a thing and what it is wired to, and flies to it, unless
   // move is false. A pipe is "pipe:<agent>", and the main one "pipe:*".
   select(id: string | null, move = true) {
+    this.invalidate()
     this.sel = id
     this.paint()
     if (!id || !move) return
@@ -846,6 +880,7 @@ export class MapScene {
   // sheet on the right, or one from the bottom.
   setInset(right: number, bottom: number, top = 0) {
     this.inset = { right, bottom, top }
+    this.dirty = true
   }
 
   // setScreen shows a picture of a browser's page on its monitor; null, a
@@ -861,6 +896,7 @@ export class MapScene {
         mat.map = this.closedScreen()
         mat.userData.url = null
         mat.needsUpdate = true
+        this.dirty = true
       }
       return
     }
@@ -872,6 +908,7 @@ export class MapScene {
       mat.map = tex
       mat.userData.url = url
       mat.needsUpdate = true
+      this.dirty = true
     })
   }
 
@@ -890,6 +927,7 @@ export class MapScene {
     this.world.add(mesh)
     // where it arrives flashes: the agent, or the events machine
     this.shots.push({ mesh, path, t0: this.now + delay, d: 0.6 + path.getLength() / 60, into: way === 'in' ? agent : '*' })
+    this.dirty = true
   }
 
   // home shows the whole floor.
@@ -917,6 +955,7 @@ export class MapScene {
     fog.near = Math.max(300, d * 0.9)
     fog.far = fog.near + 260 + d * 0.4
     this.controls.update()
+    this.dirty = true
   }
 
   private tall() {
@@ -1099,6 +1138,7 @@ export class MapScene {
     })
     g.textAlign = 'left'
     tex.needsUpdate = true
+    this.dirty = true
   }
 
   // An agent: a block, square and on the floor, made like a machine. Its mark lies on its top, in a frame; its front is its screen,
@@ -1249,6 +1289,7 @@ export class MapScene {
         c.drawImage(im, (256 - im.width * k) / 2, (256 - im.height * k) / 2, im.width * k, im.height * k)
         c.restore()
         img.needsUpdate = true
+        this.dirty = true
       }
       im.src = a.photo
       const mat = this.keep(new THREE.MeshBasicMaterial({ map: img, transparent: true }))
@@ -1408,6 +1449,7 @@ export class MapScene {
     this.fonts.then(() => {
       draw((face.image as HTMLCanvasElement).getContext('2d')!, 512, 256)
       face.needsUpdate = true
+      this.dirty = true
     })
     const mat = this.keep(new THREE.MeshBasicMaterial({ map: face, transparent: true }))
     for (const side of [1, -1]) {
@@ -1632,20 +1674,38 @@ export class MapScene {
   }
 
   // hoseGeo is the glass of a hose round its rope, as it lies now.
-  private hoseGeo(rope: number, r: number) {
-    const pts = this.ropes!.points(rope, 2)
-    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), Math.max(8, pts.length * 2), r, 14, false)
+  private hoseGeo(rope: number, r: number, curve = this.hoseCurve(rope)) {
+    return new THREE.TubeGeometry(curve, Math.max(8, curve.points.length * 2), r, 14, false)
   }
 
-  // redrawHoses follows the ropes of the hoses while they move.
+  private hoseCurve(rope: number) {
+    return new THREE.CatmullRomCurve3(this.ropes!.points(rope, 2), false, 'centripetal')
+  }
+
+  // redrawHoses follows the ropes of the hoses while they move: into the
+  // buffers the graphics card already has, not new ones each frame.
   private redrawHoses() {
     for (const h of this.hoses.values()) {
+      const curve = this.hoseCurve(h.rope)
       for (const [m, r] of [
         [h.glass, 1.25],
         [h.inner, 1.2],
       ] as const) {
-        m.geometry.dispose()
-        m.geometry = this.hoseGeo(h.rope, r)
+        const geo = this.hoseGeo(h.rope, r, curve)
+        const old = m.geometry
+        const same = ['position', 'normal'].every((k) => old.getAttribute(k)?.count === geo.getAttribute(k).count)
+        if (!same) {
+          old.dispose()
+          m.geometry = geo
+          continue
+        }
+        for (const k of ['position', 'normal']) {
+          const a = old.getAttribute(k) as THREE.BufferAttribute
+          ;(a.array as Float32Array).set(geo.getAttribute(k).array as Float32Array)
+          a.needsUpdate = true
+        }
+        old.boundingSphere = old.boundingBox = null
+        geo.dispose()
       }
     }
   }
@@ -1716,6 +1776,7 @@ export class MapScene {
   }
 
   private paint() {
+    this.dirty = true
     for (const t of this.things.values()) {
       t.el.toggleAttribute('data-sel', t.id === this.sel)
       t.el.toggleAttribute('data-hot', t.id === this.hot && t.id !== this.sel)
@@ -2152,6 +2213,20 @@ export class MapScene {
     this.labels.setSize(w, h)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    this.dirty = true
+  }
+
+  // gauge lowers the pixels a frame has, a quarter at a time down to one per
+  // point, while the frames of a moving map come slower than 35 a second.
+  private gauge(dt: number) {
+    this.pace += (dt - this.pace) * 0.1
+    this.slow = this.pace > 1 / 35 ? this.slow + 1 : 0
+    if (this.slow < 90 || this.ratio <= 1) return
+    this.ratio = Math.max(1, this.ratio - 0.25)
+    this.renderer.setPixelRatio(this.ratio)
+    this.resize()
+    this.slow = 0
+    this.pace = 1 / 60
   }
 
   private loop = (ms: number) => {
@@ -2172,7 +2247,13 @@ export class MapScene {
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, t - this.last))
     this.last = t
     this.now = t
+    if (!this.warm) return
     const live = this.live
+    // Whether anything moves this frame, and whether what casts a shadow
+    // does: the cables, a piece being moved, or an agent at work.
+    let moving = false
+    let shading = false
+    let working = false
     // What a light waits for: "run:<agent>", "think:<motor>",
     // "drive:<browser>:<agent>" or "busy:<environment>:<agent>".
     const on = (key: string) => {
@@ -2189,13 +2270,16 @@ export class MapScene {
     const levelOf = (key: string) => {
       let l = levels.get(key)
       if (l === undefined) {
-        l = this.level(key, on(key), dt)
+        const lit = on(key)
+        l = this.level(key, lit, dt)
         levels.set(key, l)
+        if (lit || l > 0.002) working = true
       }
       return l
     }
 
-    if (this.ropes?.tick()) this.redrawHoses()
+    const falling = !!this.ropes?.tick()
+    if (falling) this.redrawHoses()
     for (const f of this.flows) {
       const l = levelOf(f.on)
       f.u += (dt * (4 + 16 * l)) / f.len
@@ -2214,11 +2298,13 @@ export class MapScene {
     }
     for (const [slug, ring] of this.rings) {
       const flash = Math.max(0, (this.flashes.get(slug) ?? -9) + 0.9 - t)
+      if (flash > 0) moving = true
       ring.emissiveIntensity = 0.55 * levelOf('run:' + slug) + 0.9 * flash
     }
     const blink = Math.sin(t * 14) > 0
     for (const [slug, leds] of this.leds) {
       const busy = live.busy.some((b) => b.startsWith(slug + ':'))
+      if (busy) moving = true
       for (const led of leds) led.visible = !busy || blink
     }
     for (let i = this.shots.length - 1; i >= 0; i--) {
@@ -2248,9 +2334,14 @@ export class MapScene {
     }
     // The middle of the view moves out from under a sheet.
     const n = this.insetNow
-    n.right += (this.inset.right - n.right) * Math.min(1, dt * 6)
-    n.bottom += (this.inset.bottom - n.bottom) * Math.min(1, dt * 6)
-    n.top += (this.inset.top - n.top) * Math.min(1, dt * 6)
+    for (const k of ['right', 'bottom', 'top'] as const) {
+      const gap = this.inset[k] - n[k]
+      if (Math.abs(gap) < 0.05) n[k] = this.inset[k]
+      else {
+        n[k] += gap * Math.min(1, dt * 6)
+        moving = true
+      }
+    }
     const w = Math.max(1, this.stage.clientWidth)
     const h = Math.max(1, this.stage.clientHeight)
     if (n.right > 0.5 || n.bottom > 0.5 || n.top > 0.5) this.camera.setViewOffset(w, h, n.right / 2, (n.bottom - n.top) / 2, w, h)
@@ -2262,6 +2353,23 @@ export class MapScene {
       this.far = far
       this.layer.toggleAttribute('data-far', far)
     }
+    if (this.shots.length || this.markers.length || this.fly) moving = true
+    shading = falling || !!this.shift || !!this.drag
+    if (working || shading) moving = true
+    // Still, it is drawn only when something changed; once a second anyway.
+    if (!moving && !this.dirty && t - this.drawn < 1) {
+      this.streak = false
+      return
+    }
+    // An agent at work moves only small things: their shadows, ten times a
+    // second.
+    this.renderer.shadowMap.needsUpdate = this.shade || shading || (working && t - this.shaded > 0.1)
+    if (this.renderer.shadowMap.needsUpdate) this.shaded = t
+    // Frames drawn one after another tell how fast the map can go.
+    if (this.streak && !falling) this.gauge(t - this.drawn)
+    this.streak = true
+    this.dirty = this.shade = false
+    this.drawn = t
     this.renderer.render(this.scene, this.camera)
     this.labels.render(this.scene, this.camera)
   }
