@@ -965,7 +965,8 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
   }, [full])
   useEffect(() => {
     if (!full) return
-    const leave = (e: KeyboardEvent) => e.key === 'Escape' && go.current('/')
+    // An Escape that closed what is over the window isn't for it.
+    const leave = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && go.current('/')
     window.addEventListener('keydown', leave)
     return () => window.removeEventListener('keydown', leave)
   }, [full])

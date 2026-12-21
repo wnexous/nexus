@@ -9,7 +9,7 @@ import { preview } from '@/lib/attachments'
 import { locale, t } from '@/lib/i18n'
 import { openWindow } from '@/lib/places'
 import { useProfiles } from '@/lib/profiles'
-import { around, useLate, wordsOf } from '@/lib/words'
+import { around, sayingIn, useLate, wordsOf } from '@/lib/words'
 
 const least = 3 // letters: less finds almost everything
 const most = 5 // of each kind
@@ -64,7 +64,7 @@ export function useSaid(find: string): { groups: Group[]; searching: boolean } {
         </span>
       ),
       note: when(e.created_at),
-      text: text(preview(e.context)),
+      text: text(sayingIn(e.context, words) ?? preview(e.context)),
       go: () => openWindow('/events?' + new URLSearchParams({ q: asked, id: e.id })),
     }),
   )

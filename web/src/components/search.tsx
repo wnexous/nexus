@@ -1,5 +1,5 @@
 import { Search as SearchIcon } from 'lucide-react'
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Sign, type SignKind } from '@/components/brand'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useSaid } from '@/components/said'
@@ -33,12 +33,16 @@ export function Search({ groups, over, onClose }: { groups: Group[]; over: boole
   const [find, setFind] = useState('')
   const [at, setAt] = useState(0)
   const list = useRef<HTMLDivElement>(null)
-  const box = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (!over || !box.current) return
-    box.current.setAttribute('popover', 'manual')
-    box.current.showPopover()
-  }, [over])
+  // The dialog's box comes to the page after this is drawn, so it is shown
+  // over everything when it comes.
+  const box = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!over || !el) return
+      el.setAttribute('popover', 'manual')
+      el.showPopover()
+    },
+    [over],
+  )
   const said = useSaid(find)
   const shown = [...finding(groups, find), ...said.groups].filter((g) => g.things.length > 0)
   const things = shown.flatMap((g) => g.things)

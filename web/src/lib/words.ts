@@ -51,3 +51,30 @@ export function around(text: string, words: string[], before = 40, size = 180) {
   if (to < letters.length) pieces.push({ text: '…', found: false })
   return pieces
 }
+
+// sayingIn is what of an event's content has the words: of one in JSON, as a
+// message of WhatsApp, the text in it that has the most of them, for a person
+// to read; undefined if no text there has any.
+export function sayingIn(context: string, words: string[]) {
+  let data: unknown
+  try {
+    data = JSON.parse(context)
+  } catch {
+    return undefined
+  }
+  if (typeof data !== 'object' || data === null) return undefined
+  const texts: string[] = []
+  const gather = (x: unknown) => {
+    if (typeof x === 'string') texts.push(x)
+    else if (typeof x === 'object' && x !== null) Object.values(x).forEach(gather)
+  }
+  gather(data)
+  let best: string | undefined
+  let most = 0
+  for (const text of new Set(texts)) {
+    const n = words.filter((w) => around(text, [w], 0, text.length).some((piece) => piece.found)).length
+    // Of two with as many, the one that is a sentence, not a name or a path.
+    if (n > most || (n === most && n > 0 && best && !best.trim().includes(' ') && text.trim().includes(' '))) [best, most] = [text, n]
+  }
+  return best
+}
