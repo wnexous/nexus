@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
-import { Fragment, lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
+import { AppWindow, ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
+import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Logo, Mark, Sign, Wordmark } from '@/components/brand'
-import { ChatRoute, FloatingChat, useChatRoom } from '@/components/chat'
+import { ChatPage, ChatRoute, FloatingChat, useChatRoom } from '@/components/chat'
 import { Asker } from '@/components/confirm'
 import { PersonDialog } from '@/components/profile'
 import {
@@ -82,6 +82,7 @@ const groups: { name?: string; pages: Page[] }[] = [
       { path: '/home', name: 'Home', icon: House, element: <Home /> },
       { path: '/tasks', name: 'Tasks', icon: SquareKanban, element: <Tasks /> },
       { path: '/map', name: 'Map', icon: MapIcon, element: <MapPage /> },
+      { path: '/desk', name: 'Desk', icon: AppWindow, element: <DeskRoute /> },
     ],
   },
   {
@@ -152,9 +153,47 @@ function Renamed() {
   return <Navigate to={['', renamed[first] ?? first, ...rest].join('/') + search + hash} replace />
 }
 
+// A page in a window of the desk is shown alone: no menu, no bar, no chat
+// over it. It tells the desk where it went.
+const framed = window.self !== window.top
+
+// DeskRoute is the desk, with the pages it can open.
+const Desk = lazy(() => import('@/pages/desk'))
+function DeskRoute() {
+  return (
+    <Suspense fallback={null}>
+      <Desk pages={pages.map(({ path, name, icon }) => ({ path, name, icon }))} />
+    </Suspense>
+  )
+}
+
+// PageRoutes are the pages, by address.
+function PageRoutes() {
+  return (
+    <Routes>
+      {pages.map((page) => (
+        <Route key={page.path} path={page.path} element={page.element} />
+      ))}
+      <Route path="/browsers/:slug" element={<BrowsersPage />} />
+      <Route path="/phones/:slug" element={<PhonesPage />} />
+      <Route path="/integrations/:slug" element={<Integrations />} />
+      {Object.keys(renamed).map((old) => (
+        <Route key={old} path={`/${old}/*`} element={<Renamed />} />
+      ))}
+      <Route path="/chat" element={framed ? <ChatPage /> : <ChatRoute />} />
+      <Route path="/agents" element={<Agents />} />
+      <Route path="/agents/:slug" element={<AgentPage />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
+    </Routes>
+  )
+}
+
 function Main({ user }: { user: User }) {
   const connected = useLive()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    if (framed) window.parent.postMessage({ nexus: 'route', path: pathname + search }, location.origin)
+  }, [pathname, search])
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api<Profile[]>('GET', '/profiles') })
   const looks = useMemo(() => looksFor(profiles.data ?? []), [profiles.data])
@@ -166,6 +205,30 @@ function Main({ user }: { user: User }) {
   const map = pathname === '/map' || pathname.startsWith('/map/')
   // The chat docked at the right takes its room from the page.
   const room = useChatRoom()
+  if (framed) {
+    if (pathname === '/desk') return <Navigate to="/home" replace />
+    return (
+      <Fragment key={lang}>
+        <Looks value={looks}>
+          <TooltipProvider>
+            {map ? (
+              <Suspense fallback={null}>
+                <Routes>
+                  <Route path="/map" element={<MapPage />} />
+                  <Route path="/map/:slug" element={<MapPage />} />
+                </Routes>
+              </Suspense>
+            ) : (
+              <div className="page mx-auto w-full max-w-6xl px-4 pt-4 pb-10 sm:px-6">
+                <PageRoutes />
+              </div>
+            )}
+            <Asker />
+          </TooltipProvider>
+        </Looks>
+      </Fragment>
+    )
+  }
   return (
     <Fragment key={lang}>
     <Looks value={looks}>
@@ -187,7 +250,7 @@ function Main({ user }: { user: User }) {
               {connected ? t('live') : t('reconnecting')}
             </span>
           </header>
-          {pathname !== '/home' && !map && <NeedsYou agents={agents.data ?? []} />}
+          {pathname !== '/home' && pathname !== '/desk' && !map && <NeedsYou agents={agents.data ?? []} />}
           {map ? (
             <Suspense fallback={null}>
               <Routes>
@@ -195,23 +258,11 @@ function Main({ user }: { user: User }) {
                 <Route path="/map/:slug" element={<MapPage />} />
               </Routes>
             </Suspense>
+          ) : pathname === '/desk' ? (
+            <DeskRoute />
           ) : (
             <div className="page mx-auto w-full max-w-6xl px-4 pt-6 pb-40 sm:px-6 md:pb-24">
-              <Routes>
-                {pages.map((page) => (
-                  <Route key={page.path} path={page.path} element={page.element} />
-                ))}
-                <Route path="/browsers/:slug" element={<BrowsersPage />} />
-                <Route path="/phones/:slug" element={<PhonesPage />} />
-                <Route path="/integrations/:slug" element={<Integrations />} />
-                {Object.keys(renamed).map((old) => (
-                  <Route key={old} path={`/${old}/*`} element={<Renamed />} />
-                ))}
-                <Route path="/chat" element={<ChatRoute />} />
-                <Route path="/agents" element={<Agents />} />
-                <Route path="/agents/:slug" element={<AgentPage />} />
-                <Route path="*" element={<Navigate to="/home" replace />} />
-              </Routes>
+              <PageRoutes />
             </div>
           )}
           <TabBar />

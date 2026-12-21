@@ -489,3 +489,42 @@
     display: none;
   }
 }
+
+/* The desk: windows of Nexus's pages, in the glass of the rest. */
+.desk.dockview-theme-dark {
+  --dv-group-view-background-color: var(--ink-1);
+  --dv-tabs-and-actions-container-background-color: rgb(255 255 255 / 0.04);
+  --dv-activegroup-visiblepanel-tab-background-color: rgb(255 255 255 / 0.1);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: rgb(255 255 255 / 0.05);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-tab-divider-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--paper);
+  --dv-activegroup-hiddenpanel-tab-color: var(--ink-6);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--paper-dim);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--ink-6);
+  --dv-separator-border: transparent;
+  --dv-tabs-and-actions-container-height: 36px;
+  --dv-tabs-and-actions-container-font-size: 13px;
+  --dv-border-radius: 18px;
+  --dv-tab-border-radius: 12px;
+  --dv-tab-margin: 0 2px;
+  --dv-spacing-padding: 4px;
+  --dv-drag-over-background-color: rgb(255 255 255 / 0.08);
+  --dv-drag-over-border: 1px solid rgb(255 255 255 / 0.3);
+  --dv-active-sash-color: rgb(255 255 255 / 0.25);
+  --dv-floating-box-shadow: var(--shadow-float);
+  --dv-floating-border: 1px solid var(--glass-border);
+  --dv-icon-hover-background-color: rgb(255 255 255 / 0.1);
+  background: transparent;
+  font-family: inherit;
+}
+.desk .dv-groupview {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--dv-border-radius);
+  overflow: hidden;
+}
+/* While a window or a border moves, the pages in the windows don't take the mouse. */
+.desk-moving iframe {
+  pointer-events: none;
+}

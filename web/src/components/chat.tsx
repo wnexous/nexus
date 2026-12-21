@@ -181,6 +181,20 @@ function Resize(props: { edge: 'left' | 'top' | 'corner'; onResize: (dx: number,
 }
 
 // ChatRoute is where /chat used to be: it opens the chat over the start page.
+// ChatPage is the chat as a whole page, as in a window of the desk: it fills
+// it, and doesn't float, dock or minimise.
+export function ChatPage() {
+  const [settings, change] = useSettings()
+  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  const focus = settings.agents.find((slug) => agents.data?.some((a) => a.slug === slug)) ?? ''
+  const list = useEvents({ types: heard(settings), agent: focus, status: '' })
+  return (
+    <section aria-label="Chat" className="fixed inset-0 flex flex-col">
+      <Chat key={focus} settings={settings} change={change} list={list} focus={focus} />
+    </section>
+  )
+}
+
 export function ChatRoute() {
   useEffect(() => openChat(), [])
   return <Navigate to="/home" replace />
@@ -299,7 +313,7 @@ function Chat(props: {
   change: (c: Partial<Settings>) => void
   list: ReturnType<typeof useEvents>
   focus: string
-  onMinimise: () => void
+  onMinimise?: () => void // none where it can't be minimised, as in a window of the desk
   docked?: boolean // undefined where it can't be docked, on a phone
 }) {
   const { settings, change, list, focus } = props
@@ -397,7 +411,7 @@ function Chat(props: {
             onClick={() => setLayout({ docked: !props.docked })}
           />
         )}
-        <IconButton label={t('Minimize')} icon={Minus} onClick={props.onMinimise} />
+        {props.onMinimise && <IconButton label={t('Minimize')} icon={Minus} onClick={props.onMinimise} />}
       </header>
       {filtering && (
         <div className="border-b px-4 py-3">
