@@ -57,7 +57,8 @@ func run(m *testing.M) (int, error) {
 		Port(port).
 		RuntimePath(dir).
 		BinariesPath(binaries).
-		StartParameters(map[string]string{"listen_addresses": "127.0.0.1"}).
+		// Nothing here outlives the tests, so nothing waits for the disk.
+		StartParameters(map[string]string{"listen_addresses": "127.0.0.1", "fsync": "off", "synchronous_commit": "off", "full_page_writes": "off"}).
 		Logger(io.Discard))
 	if err := start(pg, binaries+".lock"); err != nil {
 		return 0, fmt.Errorf("start postgres: %w", err)
