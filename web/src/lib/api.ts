@@ -431,7 +431,6 @@ export type Browsers = {
   browsers: Browser[]
   host: { chrome: string; sandbox: boolean; memory: number; memory_limit: number; disk_free: number } | null
   setup: boolean // whether this Nexus has browsers at all
-  max_open: number
   max_tabs: number
 }
 

@@ -591,7 +591,8 @@ in each page tell. Past 60 in an hour, the rest are left out until the hour pass
 notifications, no site may show one. Turning it on or off opens the browser again, if it is open.
 
 GET /api/browsers
-: {browsers, host, setup, max_open, max_tabs}. Each browser has slug, name, description (for
+: {browsers, host, setup, max_tabs}. Any number may be open, while the host has memory: from 90% of
+  its limit, no other opens until one closes. Each browser has slug, name, description (for
   agents: what it is for), enabled, agents (who may use it), all_agents, idle_minutes, tabs (the
   addresses it had when it last closed), memory and disk (bytes), request (what an agent asked a
   person to do in it and waits: {id, agent_slug, reason, created_at}, or null) and state, null if

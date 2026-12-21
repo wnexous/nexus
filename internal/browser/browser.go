@@ -6,12 +6,14 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,7 +30,6 @@ import (
 
 // The limits, which the Navegadores page states.
 const (
-	MaxOpen = 3 // browsers open at once
 	MaxTabs = 4 // tabs in a browser
 	Width   = 1280
 	Height  = 800
@@ -178,14 +179,8 @@ func (m *Manager) Open(ctx context.Context, slug, who string) (*Browser, error) 
 	if err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
-	var others []string
-	for _, b := range m.open {
-		others = append(others, b.slug+" ("+b.doing()+")")
-	}
-	m.mu.Unlock()
-	if len(others) >= MaxOpen {
-		return nil, Mistake(fmt.Sprintf("%d browsers are open, the most at a time. Close one with browser_close: %s", MaxOpen, strings.Join(others, ", ")))
+	if err := m.room(ctx); err != nil {
+		return nil, err
 	}
 	start := "/v1/browsers/" + slug + "/start"
 	if row.Notifications {
@@ -202,6 +197,36 @@ func (m *Manager) Open(ctx context.Context, slug, who string) (*Browser, error) 
 	m.record(slug, who, "start", "", "")
 	m.changed(slug)
 	return b, nil
+}
+
+// fullAt is the part of the host's memory in use from which no other browser
+// opens: at the end of it, all that are open would fall together.
+const fullAt = 0.9
+
+// room tells why no other browser may open now, if so. How many are open
+// doesn't matter, only the memory they take.
+func (m *Manager) room(ctx context.Context) error {
+	h, err := m.Health(ctx)
+	if err != nil {
+		return err
+	}
+	if h.MemoryLimit <= 0 || float64(h.Memory) < fullAt*float64(h.MemoryLimit) {
+		return nil
+	}
+	stored, err := m.Stored(ctx)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	open := slices.Collect(maps.Values(m.open))
+	m.mu.Unlock()
+	slices.SortFunc(open, func(a, b *Browser) int { return cmp.Compare(stored[b.slug].Memory, stored[a.slug].Memory) })
+	var takes []string
+	for _, b := range open {
+		takes = append(takes, fmt.Sprintf("%s (%d MB, %s)", b.slug, stored[b.slug].Memory>>20, b.doing()))
+	}
+	return Mistake(fmt.Sprintf("the browsers' memory is full: %d of %d MB. Another would bring them all down. Close one that isn't needed with browser_close: %s",
+		h.Memory>>20, h.MemoryLimit>>20, strings.Join(takes, ", ")))
 }
 
 // connect starts the conversation with a browser that is running, and

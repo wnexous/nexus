@@ -348,3 +348,12 @@ func TestAllowNotifications(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleFiles(t *testing.T) {
+	if n := idleFiles("anon 5\ninactive_anon 6\ninactive_file 1234\nactive_file 7\n"); n != 1234 {
+		t.Errorf("inactive_file: %d", n)
+	}
+	if n := idleFiles(""); n != 0 {
+		t.Errorf("without a memory.stat: %d", n)
+	}
+}

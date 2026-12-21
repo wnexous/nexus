@@ -85,9 +85,8 @@ func (s *Server) listBrowsers(_ http.ResponseWriter, r *http.Request) (any, erro
 		Browsers []browserView   `json:"browsers"`
 		Host     *browser.Health `json:"host"`  // nil if it doesn't answer, or there is none
 		Setup    bool            `json:"setup"` // whether the browsers are set up here
-		MaxOpen  int             `json:"max_open"`
 		MaxTabs  int             `json:"max_tabs"`
-	}{Browsers: make([]browserView, len(rows)), Setup: s.browsers != nil, MaxOpen: browser.MaxOpen, MaxTabs: browser.MaxTabs}
+	}{Browsers: make([]browserView, len(rows)), Setup: s.browsers != nil, MaxTabs: browser.MaxTabs}
 	var stored map[string]browser.Stored
 	requests := map[string]db.BrowserRequest{}
 	if s.browsers != nil {

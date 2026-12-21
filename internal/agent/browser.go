@@ -251,8 +251,8 @@ func (t *turn) browserList(ctx context.Context) (string, error) {
 			fmt.Fprintf(&sb, "  tab %d%s: %s (%s)\n", tab.N, mark, oneLine(tab.Title), short(tab.URL, 120))
 		}
 	}
-	fmt.Fprintf(&sb, "At most %d browsers are open at once, each with %d tabs; one closes by itself when nobody uses it, unless it stays open always. "+
-		"To be told when something happens on a page, without looking again and again, give the browser a watcher: GET /api/docs, under Browsers, says how.\n", browser.MaxOpen, browser.MaxTabs)
+	fmt.Fprintf(&sb, "Each browser has at most %d tabs; one closes by itself when nobody uses it, unless it stays open always. "+
+		"To be told when something happens on a page, without looking again and again, give the browser a watcher: GET /api/docs, under Browsers, says how.\n", browser.MaxTabs)
 	return sb.String(), nil
 }
 

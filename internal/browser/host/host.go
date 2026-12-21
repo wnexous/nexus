@@ -33,8 +33,6 @@ import (
 )
 
 const (
-	// MaxRunning is the most browsers running at once, whatever Nexus asks.
-	MaxRunning = 4
 	// ownIDs is where the ids of the host's own calls start: Nexus counts
 	// from 1, and Chrome takes ids of 32 bits.
 	ownIDs    = 2_000_000_000
@@ -210,14 +208,27 @@ func answer(w http.ResponseWriter, status int, v any) {
 type Health struct {
 	Chrome      string `json:"chrome"`
 	Sandbox     bool   `json:"sandbox"`
-	Memory      int64  `json:"memory"`       // bytes the container uses
+	Memory      int64  `json:"memory"`       // bytes the container uses, without the files the system lets go when it needs room
 	MemoryLimit int64  `json:"memory_limit"` // 0: none
 	DiskFree    int64  `json:"disk_free"`
 }
 
+// idleFiles is, in a memory.stat, what is kept of files that nobody used
+// lately: it isn't in the way of anything.
+func idleFiles(stat string) int64 {
+	for line := range strings.Lines(stat) {
+		if of, ok := strings.CutPrefix(line, "inactive_file "); ok {
+			n, _ := strconv.ParseInt(strings.TrimSpace(of), 10, 64)
+			return n
+		}
+	}
+	return 0
+}
+
 func (h *Host) health(w http.ResponseWriter, _ *http.Request) {
 	out := Health{Chrome: h.version, Sandbox: h.sandbox}
-	out.Memory = number("/sys/fs/cgroup/memory.current")
+	stat, _ := os.ReadFile("/sys/fs/cgroup/memory.stat")
+	out.Memory = max(0, number("/sys/fs/cgroup/memory.current")-idleFiles(string(stat)))
 	out.MemoryLimit = number("/sys/fs/cgroup/memory.max")
 	var st syscall.Statfs_t
 	if syscall.Statfs(h.cfg.Data, &st) == nil {
@@ -325,10 +336,6 @@ func (h *Host) start(w http.ResponseWriter, r *http.Request) {
 	defer h.mu.Unlock()
 	if h.running[slug] != nil {
 		answer(w, http.StatusOK, map[string]bool{"started": false})
-		return
-	}
-	if len(h.running) >= MaxRunning {
-		answer(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("%d browsers are running, the most at a time", MaxRunning)})
 		return
 	}
 	c, err := h.launch(slug, r.URL.Query().Get("notifications") == "1")
