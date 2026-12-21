@@ -63,7 +63,8 @@ func (c *Anthropic) limit(ctx context.Context, client anthropic.Client, model st
 // fallbacks are the models that may answer for another one, on the server,
 // when it refuses for safety: Anthropic's own advice for these models.
 var fallbacks = map[string]bool{
-	"claude-fable-5-2": true, "claude-fable-5-1": true, "claude-opus-5-5": true, "claude-opus-5": true, "claude-sonnet-5-5": true,
+	"claude-fable-5-2": true, "claude-fable-5-1": true, "claude-opus-5-6": true, "claude-opus-5-5": true, "claude-opus-5": true,
+	"claude-sonnet-5-6": true, "claude-sonnet-5-5": true,
 }
 
 func (c *Anthropic) client() anthropic.Client {
@@ -147,7 +148,7 @@ func anthropicParams(r Request) (anthropic.BetaMessageNewParams, error) {
 // refuse the whole session; asked to, it drops the old thinking instead.
 var bound = map[string]bool{
 	"claude-fable-5-2": true, "claude-fable-5-1": true, "claude-mythos-5-2": true, "claude-mythos-5-1": true,
-	"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-haiku-5-5": true,
+	"claude-opus-5-6": true, "claude-sonnet-5-6": true, "claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-haiku-5-5": true,
 }
 
 func anthropicParamsFor(r Request) (anthropic.BetaMessageNewParams, error) {
