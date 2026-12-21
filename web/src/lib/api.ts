@@ -285,6 +285,27 @@ export type Environment = {
   homes: { agent: string; dir: string }[] // the agents that work there, each with the folder it starts in
 }
 
+// What an environment uses of its machine, in bytes, and what it told lately.
+export type Usage = {
+  at: string
+  now: {
+    host: string
+    system: string
+    kernel: string
+    uptime: number // seconds
+    cpus: number
+    cpu: number // percent of all of them
+    load: number[] // of 1, 5 and 15 minutes
+    memory: number
+    memory_of: number
+    swap: number
+    swap_of: number
+    disks: { mount: string; used: number; of: number }[]
+    processes: { name: string; count: number; memory: number }[]
+  }
+  history: { at: number; cpu: number; memory: number }[]
+}
+
 // A browser: a Chrome with its own saved logins, which agents drive and
 // people watch and drive.
 export type Browser = {

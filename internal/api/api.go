@@ -47,6 +47,7 @@ type Server struct {
 	browsers *browser.Manager  // the browsers; nil if there are none
 	phones   *phone.Manager    // the phones
 	canvas   *canvasRoom       // who has the canvas open
+	meters   meters            // what the environments use
 	motor    agent.Motor       // where the Claude Agent SDK runs; nil if there is none
 	update   *update.Checker   // whether a newer Nexus was released; nil in tests
 	mux      *http.ServeMux    // the routes, to run what a person approved
@@ -245,6 +246,7 @@ func (s *Server) routes() []route {
 		{"PUT /api/environments/{slug}", s.updateConnection, all},
 		{"DELETE /api/environments/{slug}", s.deleteConnection, all},
 		{"POST /api/environments/{slug}/test", s.testConnection, all},
+		{"GET /api/environments/{slug}/usage", s.environmentUsage, all},
 		{"POST /api/environments/{slug}/engines/{kind}", s.installEngine, all},
 
 		{"GET /api/search", s.search, all},

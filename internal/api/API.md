@@ -512,6 +512,15 @@ POST /api/environments/{slug}/test
   there is none, needs is the version the motor carries, and ok is whether what is there is that
   one or newer. It is [] where no such engine is set up.
 
+GET /api/environments/{slug}/usage
+: What the machine uses, read over SSH when it is asked, at most every 4 seconds: {at, now, history}.
+  now is {host, system, kernel, uptime (seconds), cpus, cpu (percent of all of them), load (of 1, 5
+  and 15 minutes), memory, memory_of, swap, swap_of, disks ([{mount, used, of}]: the root, and the
+  home if it is on another disk), processes ([{name, count, memory}]: the programs that take the most
+  memory)}, in bytes. history has the last 180 readings, {at (unix seconds), cpu, memory}, since Nexus
+  started: nothing is read while nobody asks. An environment that is off is a 409, and one that
+  doesn't answer, or is no Linux, a 502.
+
 POST /api/environments/{slug}/engines/{kind}
 : Installs on the machine what an engine of that kind needs to run there. For claude, the Claude
   Code of the version the motor carries, with Anthropic's own installer (curl -fsSL
@@ -730,8 +739,10 @@ GET /ws/phones/{slug}
 
 ## Canvas
 
-The desk of the web app: one endless canvas that everyone shares. On it are windows, each showing a
-page of Nexus (a path, like /agents/heitor), and notes of text, each at x and y, w wide and h high,
+The web app is one endless canvas that everyone shares. On it are windows, each showing a thing of
+Nexus by its path: /agents/{slug}, /browsers/{slug} and /phones/{slug} (live), /environments/{slug}
+(what its machine uses), /control (all of them, to turn on and off), /chat, /now, /tasks, /files,
+/events and /map. What is set, like /engines, opens in the settings, over it. And notes of text, each at x and y, w wide and h high,
 in the canvas's units (at zoom 1, pixels). z is the order in which they cover each other: the
 highest is in front. People see who else has it open and where each one's mouse is. An agent may
 see it only if it was given, and change it only if it was given that too.

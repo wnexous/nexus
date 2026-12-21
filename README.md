@@ -65,11 +65,11 @@ Open **http://localhost:8080** and log in. Then, in the app:
 1. **Providers:** add your API key.
 2. **Engines:** create an engine on that provider and pick a model.
 3. **Agents:** create an agent on that engine.
-4. **Home:** say hi in the chat.
+4. **Canvas:** say hi in the chat, at the bottom right.
 
 To stop it, run `docker compose down`. Your data stays in Docker volumes, and `docker compose down -v` erases it.
 
-**Updating.** When a newer release is out, the sidebar says so. Update with:
+**Updating.** When a newer release is out, the settings button and the settings say so. Update with:
 
 ```sh
 git pull

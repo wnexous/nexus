@@ -1,14 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Circle, Loader2, MonitorPlay, Pencil, Play, Plus, Send, Square, SquareStack, Trash2, Triangle } from 'lucide-react'
+import { Circle, Loader2, MonitorPlay, Pencil, Play, Plus, Power, Send, Smartphone, Square, SquareStack, Trash2, Triangle } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Sign, type SignKind } from '@/components/brand'
 import { Choice } from '@/components/choices'
 import { ask } from '@/components/confirm'
 import { Empty, Field, FormDialog, NameSlug, PageTitle } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
-import { Modal } from '@/components/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -16,7 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Environment, type Phone, type Phones, type PhoneState } from '@/lib/api'
 import { t } from '@/lib/i18n'
-import { cn, toggle } from '@/lib/utils'
+import { toggle } from '@/lib/utils'
 
 // who names a driver in the words of the page.
 function who(actor: string, agents: Agent[]) {
@@ -40,40 +39,38 @@ function body(p: Phone, changes: Partial<Phone>) {
   return { name, description, agents, all_agents, enabled }
 }
 
-export default function PhonesPage() {
+const usePhones = () => useQuery({ queryKey: ['phones'], queryFn: () => api<Phones>('GET', '/phones') })
+
+// usePower turns a phone on and off.
+function usePower() {
   const client = useQueryClient()
-  const navigate = useNavigate()
-  const { slug } = useParams()
+  const refresh = () => client.invalidateQueries({ queryKey: ['phones'] })
+  const start = useMutation({ mutationFn: (slug: string) => api('POST', `/phones/${slug}/start`), onSettled: refresh })
+  const stop = useMutation({ mutationFn: (slug: string) => api('POST', `/phones/${slug}/stop`), onSettled: refresh })
+  return { start, stop }
+}
+
+// PhoneList is every phone, with its picture, to turn on and off and to
+// change: a part of the control.
+export function PhoneList() {
+  const client = useQueryClient()
   const [editing, setEditing] = useState<Phone | 'new'>()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
-  const phones = useQuery({ queryKey: ['phones'], queryFn: () => api<Phones>('GET', '/phones') })
+  const phones = usePhones()
   const refresh = () => client.invalidateQueries({ queryKey: ['phones'] })
   const enable = useMutation({
     mutationFn: ({ p, enabled }: { p: Phone; enabled: boolean }) => api('PUT', '/phones/' + p.slug, body(p, { enabled })),
     onSettled: refresh,
   })
-  const start = useMutation({
-    mutationFn: (slug: string) => api('POST', `/phones/${slug}/start`),
-    onMutate: (slug) => navigate('/phones/' + slug),
-    onError: (e) => toast.error(e.message),
-    onSettled: refresh,
-  })
-  const stop = useMutation({
-    mutationFn: (slug: string) => api('POST', `/phones/${slug}/stop`),
-    onSettled: refresh,
-  })
+  const { start, stop } = usePower()
   const remove = useMutation({
     mutationFn: (slug: string) => api('DELETE', '/phones/' + slug),
-    onSuccess: () => {
-      toast.success(t('Phone deleted'))
-      navigate('/phones')
-    },
+    onSuccess: () => toast.success(t('Phone deleted')),
     onSettled: refresh,
   })
   const data = phones.data
   const names = agents.data ?? []
-  const chosen = data?.phones.find((p) => p.slug === slug)
 
   return (
     <>
@@ -108,7 +105,7 @@ export default function PhonesPage() {
         {data?.phones.map((p) => {
           const state = condition(p, names)
           return (
-            <article key={p.slug} className={cn('glass flex min-w-0 flex-col overflow-hidden rounded-3xl', p.slug === slug && 'outline-[1.5px] outline-paper outline-solid')}>
+            <article key={p.slug} className="glass flex min-w-0 flex-col overflow-hidden rounded-3xl">
               <Link to={'/phones/' + p.slug} className="block p-2 pb-0" aria-label={t('Watch live')}>
                 <Preview phone={p} />
               </Link>
@@ -150,11 +147,6 @@ export default function PhonesPage() {
         })}
       </div>
       {data?.phones.length === 0 && <Empty>{t('No phones yet. Create one, turn it on, install and sign in to what the agents will need, and say which agents can use it.')}</Empty>}
-      {slug && chosen && (
-        <Modal title={chosen.name} size="lg" onClose={() => navigate('/phones')}>
-          <Screen key={chosen.slug} phone={chosen} agents={names} starting={start.isPending} onStart={() => start.mutate(chosen.slug)} />
-        </Modal>
-      )}
       {editing && agents.data && environments.data && (
         <PhoneForm
           phone={editing === 'new' ? undefined : editing}
@@ -260,36 +252,44 @@ function PhoneForm(props: { phone?: Phone; agents: Agent[]; environments: Enviro
   )
 }
 
-// Screen is a phone seen closely: live, with its buttons, or a way to turn
-// it on.
-function Screen(props: { phone: Phone; agents: Agent[]; starting: boolean; onStart: () => void }) {
-  const { phone } = props
-  if (phone.state.booting) {
-    return (
-      <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> {t('Android is starting: it takes up to a minute.')}
-      </p>
-    )
+// PhoneWindow is one phone, live: the window is the phone.
+export function PhoneWindow() {
+  const { slug = '' } = useParams()
+  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  const phones = usePhones()
+  const { start, stop } = usePower()
+  const phone = phones.data?.phones.find((p) => p.slug === slug)
+  if (phones.isSuccess && !phone) return <div className="p-4"><Empty>{t('There is no phone {slug}.', { slug })}</Empty></div>
+  if (!phone) return null
+  if (phone.state.running && !phone.state.booting) {
+    return <Live key={slug} phone={phone} agents={agents.data ?? []} stopping={stop.isPending} onStop={() => stop.mutate(slug)} />
   }
-  if (!phone.state.running) {
-    return (
-      <div className="flex flex-wrap items-center gap-3 py-4 text-sm">
-        <Sign kind="off" />
-        <span>{t('Stopped. The apps and logins are kept.')}</span>
-        <Button size="sm" disabled={props.starting || !phone.enabled} onClick={props.onStart}>
-          <Play /> {t('Turn on')}
-        </Button>
-        {!phone.enabled && <span className="text-muted-foreground">{t('It is switched off: switch it on in the list to turn it on.')}</span>}
+  const starting = phone.state.booting || start.isPending
+  return (
+    <div className="grid h-dvh place-items-center p-6">
+      <div className="grid justify-items-center gap-4 text-center text-sm">
+        <Smartphone className="size-10 text-muted-foreground" strokeWidth={1.25} />
+        <p className="text-muted-foreground">
+          {starting ? t('Android is starting: it takes up to a minute.') : t('Stopped. The apps and logins are kept.')}
+        </p>
+        {phone.enabled ? (
+          <Button disabled={starting} onClick={() => start.mutate(slug)}>
+            {starting ? <Loader2 className="animate-spin" /> : <Play />} {t('Turn on')}
+          </Button>
+        ) : (
+          <Link to="/control" className="text-muted-foreground underline">
+            {t('It is switched off: switch it on in the control to turn it on.')}
+          </Link>
+        )}
       </div>
-    )
-  }
-  return <Live phone={phone} agents={props.agents} />
+    </div>
+  )
 }
 
 // Live shows a phone as it is now and passes on what the person does on its
 // picture: a click is a tap, holding is a long press, dragging is a swipe.
 // Touching it while an agent uses it asks first.
-function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
+function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent[]; stopping: boolean; onStop: () => void }) {
   const client = useQueryClient()
   const canvas = useRef<HTMLCanvasElement>(null)
   const socket = useRef<WebSocket>(null)
@@ -400,12 +400,10 @@ function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
     })
   }
 
-  // The phone fits the window's height, with its buttons and the field to type.
-  const fit = `min(22rem, calc((100dvh - 19rem) * ${phone.width / phone.height} + 1.25rem))`
-
   return (
-    <div className="grid gap-3">
-      <div className="flex min-h-8 items-center gap-2 text-sm" role="status">
+    <div className="flex h-dvh flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm">
+        <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2" role="status">
         {!connected ? (
           <>
             <Loader2 className="size-4 animate-spin" /> {t('connecting…')}
@@ -423,9 +421,15 @@ function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
             <Sign kind="new" /> <span className="text-muted-foreground">{t('No one is using it. Click the screen to touch it.')}</span>
           </>
         )}
+        </div>
+        <IconButton label={t('Stop (the apps stay)')} icon={Power} disabled={stopping} onClick={onStop} />
       </div>
-      <div className="mx-auto w-full rounded-[2.25rem] border border-[var(--glass-border)] bg-ink-0 p-2.5 shadow-lg" style={{ maxWidth: fit }}>
-        <div className="relative overflow-hidden rounded-[1.75rem] bg-ink-1" style={{ aspectRatio: `${phone.width} / ${phone.height}` }}>
+      {/* The screen is as large as it fits whole in the window. */}
+      <div className="grid min-h-0 flex-1 place-items-center p-2 [container-type:size]">
+        <div
+          className="relative overflow-hidden rounded-[1.5rem] border border-[var(--glass-border)] bg-ink-1"
+          style={{ width: `min(100cqw, calc(100cqh * ${phone.width / phone.height}))`, aspectRatio: `${phone.width} / ${phone.height}` }}
+        >
           <canvas
             ref={canvas}
             width={phone.width}
@@ -445,15 +449,14 @@ function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
             </div>
           )}
         </div>
-        <div className="flex items-center justify-around pt-2">
-          <IconButton label={t('Back')} icon={Triangle} className="-rotate-90" onClick={() => key('back')} />
-          <IconButton label={t('Home')} icon={Circle} onClick={() => key('home')} />
-          <IconButton label={t('Open apps')} icon={SquareStack} onClick={() => key('recents')} />
-        </div>
+      </div>
+      <div className="flex shrink-0 items-center justify-center gap-8 pb-1">
+        <IconButton label={t('Back')} icon={Triangle} className="-rotate-90" onClick={() => key('back')} />
+        <IconButton label={t('Home')} icon={Circle} onClick={() => key('home')} />
+        <IconButton label={t('Open apps')} icon={SquareStack} onClick={() => key('recents')} />
       </div>
       <form
-        className="mx-auto flex w-full items-center gap-1"
-        style={{ maxWidth: fit }}
+        className="mx-auto flex w-full max-w-sm shrink-0 items-center gap-1 px-3 pb-3"
         onSubmit={(e) => {
           e.preventDefault()
           type()

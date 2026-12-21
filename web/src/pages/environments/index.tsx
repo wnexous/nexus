@@ -1,17 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Choice } from '@/components/choices'
 import { Empty, Field, FormDialog, NameSlug, PageTitle } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Modal } from '@/components/modal'
 import { type Agent, api, type EngineKind, type EngineThere, type Environment, type EnvironmentCheck } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { toggle } from '@/lib/utils'
 import { kinds } from './kinds'
+import { Meters } from './usage'
 import { Cpu, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 import { ask } from '@/components/confirm'
@@ -22,26 +23,35 @@ function body(c: Environment, changes: Partial<Environment>) {
   return { name, enabled, config, agents, all_agents, secret: '' }
 }
 
-export default function Environments() {
+function useEnvironments() {
+  return useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
+}
+
+function useRefresh() {
   const client = useQueryClient()
-  const [editing, setEditing] = useState<Environment | 'new'>()
-  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
-  const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
-  const refresh = () => {
+  return () => {
     client.invalidateQueries({ queryKey: ['environments'] })
     client.invalidateQueries({ queryKey: ['agents'] })
+    client.invalidateQueries({ queryKey: ['usage'] })
   }
+}
+
+// EnvironmentControls are what is done to an environment, wherever it shows:
+// test it, install an engine, change it, delete it, and its switch.
+export function EnvironmentControls({ environment: c }: { environment: Environment }) {
+  const refresh = useRefresh()
+  const [editing, setEditing] = useState(false)
+  const [installing, setInstalling] = useState(false)
+  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  // The kinds of engine that need something installed where an agent works.
+  const engines = useQuery({ queryKey: ['engine-kinds'], queryFn: () => api<EngineKind[]>('GET', '/engine-kinds') })
+  const installable = engines.data?.filter((k) => k.ready && k.installs) ?? []
   const enable = useMutation({
-    mutationFn: ({ c, enabled }: { c: Environment; enabled: boolean }) =>
-      api('PUT', '/environments/' + c.slug, body(c, { enabled })),
+    mutationFn: (enabled: boolean) => api('PUT', '/environments/' + c.slug, body(c, { enabled })),
     onSettled: refresh,
   })
-  const [installing, setInstalling] = useState<Environment>()
-  // The kinds of engine that need something installed where an agent works.
-  const kinds_ = useQuery({ queryKey: ['engine-kinds'], queryFn: () => api<EngineKind[]>('GET', '/engine-kinds') })
-  const installable = kinds_.data?.filter((k) => k.ready && k.installs) ?? []
   const test = useMutation({
-    mutationFn: (slug: string) => api<EnvironmentCheck>('POST', `/environments/${slug}/test`),
+    mutationFn: () => api<EnvironmentCheck>('POST', `/environments/${c.slug}/test`),
     onSuccess: ({ ok, result, engines }) => {
       if (ok) toast.success([result || t('Connected'), ...engines.map(there)].join('\n'))
       else toast.error(t("Didn't connect: {result}", { result }))
@@ -49,106 +59,86 @@ export default function Environments() {
     },
   })
   const remove = useMutation({
-    mutationFn: (slug: string) => api('DELETE', '/environments/' + slug),
+    mutationFn: () => api('DELETE', '/environments/' + c.slug),
     onSuccess: () => {
       refresh()
       toast.success(t('Environment deleted'))
     },
   })
-  const nameOf = (slug: string) => agents.data?.find((a) => a.slug === slug)?.name ?? slug
-
   return (
-    <>
-      <PageTitle title={t('Environments')} info={<About />}>
-        <Button onClick={() => setEditing('new')} disabled={!agents.data}>
-          <Plus /> {t('New environment')}
-        </Button>
-      </PageTitle>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('Name')}</TableHead>
-            <TableHead>{t('Where')}</TableHead>
-            <TableHead>{t('Who works here')}</TableHead>
-            <TableHead>{t('Who can use it')}</TableHead>
-            <TableHead />
-            <TableHead>{t('Active')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {environments.data?.map((c) => {
-            const kind = kinds[c.kind]
-            return (
-              <TableRow key={c.slug}>
-                <TableCell className="space-y-1">
-                  <p>
-                    {c.name} <span className="mono text-muted-foreground">{c.slug}</span>
-                  </p>
-                  {kind && <kind.Info environment={c} />}
-                </TableCell>
-                <TableCell className="font-mono text-xs">{kind?.summary(c)}</TableCell>
-                <TableCell className="whitespace-normal">
-                  {c.homes.length === 0 ? (
-                    <span className="text-muted-foreground">-</span>
-                  ) : (
-                    <ul className="grid gap-0.5">
-                      {c.homes.map((h) => (
-                        <li key={h.agent} className="flex flex-wrap items-baseline gap-x-2">
-                          <span>{nameOf(h.agent)}</span>
-                          <span className="mono text-xs break-all text-muted-foreground">{h.dir || '~'}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  {c.all_agents ? t('All') : c.agents.map(nameOf).join(', ') || <span className="text-muted-foreground">-</span>}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <IconButton label={t('Test the connection')} icon={PlugZap} disabled={test.isPending} onClick={() => test.mutate(c.slug)} />
-                    {installable.length > 0 && <IconButton label={t('Install engine')} icon={Cpu} onClick={() => setInstalling(c)} />}
-                    <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data || !kind} onClick={() => setEditing(c)} />
-                    <IconButton
-                      label={t('Delete')}
-                      icon={Trash2}
-                      danger
-                      disabled={remove.isPending}
-                      onClick={() =>
-                        ask(t('Delete {name}? Whoever works in it is left with no environment. The server itself is not touched.', { name: c.name })).then(
-                          (yes) => yes && remove.mutate(c.slug),
-                        )
-                      }
-                    />
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <Switch
-                    aria-label={c.name}
-                    checked={c.enabled}
-                    disabled={enable.isPending}
-                    onCheckedChange={(enabled) => enable.mutate({ c, enabled })}
-                  />
-                </TableCell>
-              </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
-      {environments.data?.length === 0 && (
-        <Empty>{t('No environments yet. An environment is a Linux where agents run commands and keep their work.')}</Empty>
-      )}
-      {installing && <InstallEngine environment={installing} kinds={installable} onClose={() => setInstalling(undefined)} />}
+    <div className="flex items-center gap-1">
+      <IconButton label={t('Test the connection')} icon={PlugZap} disabled={test.isPending} onClick={() => test.mutate()} />
+      {installable.length > 0 && <IconButton label={t('Install engine')} icon={Cpu} onClick={() => setInstalling(true)} />}
+      <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data || !kinds[c.kind]} onClick={() => setEditing(true)} />
+      <IconButton
+        label={t('Delete')}
+        icon={Trash2}
+        danger
+        disabled={remove.isPending}
+        onClick={() =>
+          ask(t('Delete {name}? Whoever works in it is left with no environment. The server itself is not touched.', { name: c.name })).then(
+            (yes) => yes && remove.mutate(),
+          )
+        }
+      />
+      <Switch className="ml-2" aria-label={c.name} checked={c.enabled} disabled={enable.isPending} onCheckedChange={(enabled) => enable.mutate(enabled)} />
+      {installing && <InstallEngine environment={c} kinds={installable} onClose={() => setInstalling(false)} />}
       {editing && agents.data && (
         <EnvironmentForm
-          environment={editing === 'new' ? undefined : editing}
+          environment={c}
           agents={agents.data}
           onSaved={() => {
             refresh()
             toast.success(t('Environment saved'))
-            setEditing(undefined)
+            setEditing(false)
           }}
-          onClose={() => setEditing(undefined)}
+          onClose={() => setEditing(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+// EnvironmentList is every environment, with what it uses now: a part of
+// the control.
+export function EnvironmentList() {
+  const refresh = useRefresh()
+  const [adding, setAdding] = useState(false)
+  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  const environments = useEnvironments()
+  return (
+    <>
+      <PageTitle title={t('Environments')} info={<About />}>
+        <Button onClick={() => setAdding(true)} disabled={!agents.data}>
+          <Plus /> {t('New environment')}
+        </Button>
+      </PageTitle>
+      <div className="grid gap-4 md:grid-cols-2">
+        {environments.data?.map((c) => (
+          <article key={c.slug} className="glass grid min-w-0 content-start gap-4 p-5">
+            <div className="min-w-0">
+              <Link to={'/environments/' + c.slug} className="block truncate font-medium hover:underline">
+                {c.name}
+              </Link>
+              <p className="mono truncate text-muted-foreground">{kinds[c.kind]?.summary(c)}</p>
+            </div>
+            <Meters environment={c} />
+            <EnvironmentControls environment={c} />
+          </article>
+        ))}
+      </div>
+      {environments.data?.length === 0 && (
+        <Empty>{t('No environments yet. An environment is a Linux where agents run commands and keep their work.')}</Empty>
+      )}
+      {adding && agents.data && (
+        <EnvironmentForm
+          agents={agents.data}
+          onSaved={() => {
+            refresh()
+            toast.success(t('Environment saved'))
+            setAdding(false)
+          }}
+          onClose={() => setAdding(false)}
         />
       )}
     </>

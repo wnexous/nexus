@@ -141,7 +141,7 @@ function Limits() {
     ],
     [
       'Calls to the model',
-      "A turn has no limit on calls to the model, and Nexus doesn't warn when it gets long: how many calls the turn has made shows live on Home and on the agent's page. What stops an agent spinning in place is the same call with the same result 6 times in a row (on the 3rd it is warned). An agent that spins with different calls isn't stopped by itself: you stop it, with the square.",
+      "A turn has no limit on calls to the model, and Nexus doesn't warn when it gets long: how many calls the turn has made shows live in its window. What stops an agent spinning in place is the same call with the same result 6 times in a row (on the 3rd it is warned). An agent that spins with different calls isn't stopped by itself: you stop it, with the square.",
     ],
     [
       'Stop',
@@ -177,7 +177,7 @@ function Limits() {
     ],
     [
       'Approvals',
-      "The agent does in Nexus everything a person does, except three things, which wait for you to approve them on Home: creating an API token, changing another agent's rules (it changes its own) and creating, changing or testing a sentinel that reads secrets. When you approve, the call runs exactly as it wrote it and it is told the result; when you deny, it is told your reason. Only a person logged in on the web approves: agents and API tokens don't.",
+      "The agent does in Nexus everything a person does, except three things, which wait for you to approve them, over the canvas: creating an API token, changing another agent's rules (it changes its own) and creating, changing or testing a sentinel that reads secrets. When you approve, the call runs exactly as it wrote it and it is told the result; when you deny, it is told your reason. Only a person logged in on the web approves: agents and API tokens don't.",
     ],
     [
       'Changing the agent',

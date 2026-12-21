@@ -3,6 +3,7 @@
 // never ends, and anything else is answered with "ran: " and the command.
 // It answers the scripts of jobs (see package ssh) as a server would: a job
 // of "sleep" runs until Finish, and the others end at once in the same way.
+// Asked what it uses, it is a small Linux with 1000 kB of memory.
 // Files are kept, as Upload and Download copy them: "mkdir -p -- 'dir' &&
 // cat > 'path'" keeps the input, and "cat -- 'path'" writes it.
 package sshtest
@@ -266,6 +267,8 @@ func (s *Server) run(ch ssh.Channel, command string, closed <-chan struct{}) {
 		status = 3
 	case command == "big":
 		ch.Write([]byte(strings.Repeat("x", 30_000)))
+	case strings.HasPrefix(command, "echo '== host'"): // what it uses, see ssh.UsageCommand
+		ch.Write([]byte("== host\nbox\n== cpus\n4\n== memory\nMemTotal: 1000 kB\nMemAvailable: 400 kB\n"))
 	default:
 		ch.Write([]byte("ran: " + command))
 	}

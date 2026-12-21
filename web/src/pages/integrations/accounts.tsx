@@ -204,7 +204,7 @@ function Connect(props: { integration: Integration; account?: Account; services:
         integration: props.integration.slug,
         services: chosen,
         slug: props.account?.slug,
-        back: window.location.origin + window.location.pathname,
+        back: window.location.origin + '/integrations/' + props.integration.slug,
       }),
     onSuccess: ({ url }) => {
       window.location.href = url

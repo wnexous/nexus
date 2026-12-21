@@ -748,11 +748,33 @@ func TestConnections(t *testing.T) {
 		t.Errorf("test = %+v, connections = %+v", result, list())
 	}
 
+	// What it uses: read once for who asks together, with its history.
+	var usage struct {
+		At  string
+		Now struct {
+			Host         string
+			CPUs         int
+			Memory, Swap int64
+			MemoryOf     int64 `json:"memory_of"`
+			Disks        []object
+		}
+		History []struct{ At, Memory int64 }
+	}
+	c.do("GET", "/api/environments/box/usage", nil, 200, &usage)
+	at := usage.At
+	c.do("GET", "/api/environments/box/usage", nil, 200, &usage)
+	if usage.Now.Host != "box" || usage.Now.CPUs != 4 || usage.Now.Memory != 600<<10 || usage.Now.MemoryOf != 1000<<10 || usage.Now.Disks == nil ||
+		len(usage.History) != 1 || usage.History[0].Memory != 600<<10 || usage.At != at {
+		t.Errorf("usage = %+v", usage)
+	}
+	c.do("GET", "/api/environments/nope/usage", nil, 404, nil)
+
 	// Saving keeps the key; agents and the switch change.
 	answers += c.do("PUT", "/api/environments/box", body(object{"enabled": false, "agents": []string{"bia"}}), 204, nil)
 	if l := list(); l[0].Enabled || !slices.Equal(l[0].Agents, []string{"bia"}) || l[0].Info.PublicKey != list()[0].Info.PublicKey {
 		t.Errorf("after saving: %+v", l)
 	}
+	c.do("GET", "/api/environments/box/usage", nil, 409, nil) // it is off
 	answers += c.do("PUT", "/api/environments/box", body(object{"all_agents": true}), 204, nil)
 	if l := list(); !l[0].All {
 		t.Errorf("for all: %+v", l)

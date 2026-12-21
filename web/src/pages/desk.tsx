@@ -19,13 +19,14 @@ import '@xyflow/react/dist/base.css'
 import {
   Bot,
   Globe,
-  type LucideIcon,
-  MessageSquare,
+  Maximize2,
+  Minimize2,
   MousePointer2,
   Plus,
   Scan,
+  Server,
+  Settings,
   Smartphone,
-  SquareArrowOutUpRight,
   StickyNote,
   Trash2,
   UserCheck,
@@ -33,30 +34,49 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { Popover } from 'radix-ui'
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { Mark } from '@/components/brand'
+import { Mark, Sign, type SignKind } from '@/components/brand'
 import { ask } from '@/components/confirm'
 import { IconButton } from '@/components/icon-button'
 import { Modal } from '@/components/modal'
+import type { Section } from '@/components/settings-window'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { type Agent, api, type Browsers, type Canvas, type CanvasItem, type CanvasPeer, type Phones } from '@/lib/api'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { type Agent, api, type Browsers, type Canvas, type CanvasItem, type CanvasPeer, type Environment, type Phones } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { useVersion } from '@/lib/version'
 import { hash, Looks, markColors } from '@/lib/marks'
+import { fullAt, fullHash, onOpenWindow, openWindow, thingOf } from '@/lib/places'
+import { turnState, useNow } from '@/lib/turns'
 
-// The desk is one endless canvas that everyone shares: windows, each a page
-// of Nexus in a frame of its own, and notes, each where someone put it.
+// The desk is Nexus: one endless canvas that everyone shares, with windows,
+// each a thing of Nexus in a frame of its own, and notes, where someone put
+// them. What isn't a window is set in the settings, over it.
 // Everyone sees the same, live, with the others' mice; each one goes about
 // it as they like, or follows someone. Agents given it see it, and those
 // given it to change also arrange it.
 
-export type DeskPage = { path: string; name: string; icon: LucideIcon }
-
 type ItemNode = Node<{ item: CanvasItem }, 'window' | 'note'>
 type Rect = { x: number; y: number; width: number; height: number }
 type Patch = Partial<Pick<CanvasItem, 'path' | 'text' | 'color' | 'x' | 'y' | 'w' | 'h'>> & { front?: boolean }
+
+// How big the window of a thing opens, by the first part of its address.
+const sizes: Record<string, [number, number]> = {
+  agents: [760, 720],
+  browsers: [1080, 800],
+  phones: [400, 820],
+  environments: [720, 720],
+  chat: [460, 700],
+  control: [1080, 760],
+  map: [1080, 720],
+}
+const sizeOf = (path: string) => sizes[path.split(/[/?#]/)[1]] ?? [840, 640]
 
 const VIEW = 'nexus.canvas.view' // where this browser was looking
 const noteColors: CanvasItem['color'][] = ['', 'yellow', 'green', 'blue', 'pink', 'purple']
@@ -69,20 +89,28 @@ type Board = {
   sizing: (id: number, rect: Rect | null, done?: boolean) => void
   pointer: (screen: { x: number; y: number } | null) => void
   moving: boolean
+  full: number | null // the window that takes the whole screen, only here
+  fill: (id: number | null) => void
+  go: (path: string) => void // to anything of Nexus, from a window
 }
 const BoardOf = createContext<Board | null>(null)
 const useBoard = () => useContext(BoardOf)!
 
-export default function Desk({ pages }: { pages: DeskPage[] }) {
+type Known = { windows: Section[]; sections: Section[] }
+
+export default function Desk(props: Known) {
   return (
     <ReactFlowProvider>
-      <Stage pages={pages} />
+      <Stage {...props} />
     </ReactFlowProvider>
   )
 }
 
-function Stage({ pages }: { pages: DeskPage[] }) {
+function Stage({ windows, sections }: Known) {
   const client = useQueryClient()
+  const navigate = useNavigate()
+  const { hash: at } = useLocation()
+  const mobile = useIsMobile()
   const flow = useReactFlow<ItemNode>()
   const looks = useContext(Looks)
   const stage = useRef<HTMLDivElement>(null)
@@ -90,13 +118,14 @@ function Stage({ pages }: { pages: DeskPage[] }) {
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const browsers = useQuery({ queryKey: ['browsers'], queryFn: () => api<Browsers>('GET', '/browsers') })
   const phones = useQuery({ queryKey: ['phones'], queryFn: () => api<Phones>('GET', '/phones') })
+  const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
+  const news = useVersion().data?.outdated
   const [items, setItems] = useState<Map<number, CanvasItem>>(new Map())
   const [nodes, setNodes] = useState<ItemNode[]>([])
   const [peers, setPeers] = useState<Map<string, CanvasPeer>>(new Map())
   const [acted, setActed] = useState<{ key: number; who: string; x: number; y: number }[]>([])
   const [following, setFollowing] = useState('')
   const [moving, setMoving] = useState(false)
-  const [choosing, setChoosing] = useState(false)
   const [access, setAccess] = useState(false)
   const busy = useRef(new Set<string>()) // what this browser drags or resizes now
   const socket = useRef<WebSocket | null>(null)
@@ -111,8 +140,8 @@ function Stage({ pages }: { pages: DeskPage[] }) {
     if (slug && first === 'agents') return of(agents.data)
     if (slug && first === 'browsers') return of(browsers.data?.browsers)
     if (slug && first === 'phones') return of(phones.data?.phones)
-    if (first === 'chat') return t('Chat')
-    const page = pages.find((p) => p.path === '/' + first)
+    if (slug && first === 'environments') return of(environments.data)
+    const page = [...windows, ...sections].find((p) => p.path === '/' + first)
     return page ? t(page.name) : path
   }
   const nameOf = (who: string) =>
@@ -312,8 +341,14 @@ function Stage({ pages }: { pages: DeskPage[] }) {
   }
   const create = (body: Patch & { kind: CanvasItem['kind'] }) =>
     api<CanvasItem>('POST', '/canvas/items', body)
-      .then((item) => setItems((all) => new Map(all).set(item.id, item)))
-      .catch((e: Error) => toast.error(e.message))
+      .then((item) => {
+        setItems((all) => new Map(all).set(item.id, item))
+        return item
+      })
+      .catch((e: Error) => {
+        toast.error(e.message)
+        return null
+      })
   const top = () => Math.max(0, ...[...items.values()].map((i) => i.z))
   const raise = (id: string) => setNodes((all) => all.map((n) => (n.id === id ? { ...n, zIndex: top() + 1 } : n)))
   const sizing = (id: number, rect: Rect | null, done = false) => {
@@ -330,14 +365,56 @@ function Stage({ pages }: { pages: DeskPage[] }) {
     const item = items.get(id)
     save(id, { x: rect.x, y: rect.y, w: rect.width, h: rect.height, front: !!item && item.z < top() })
   }
-  const opening = (kind: CanvasItem['kind'], path = '', at?: { x: number; y: number }) => {
-    const center = at ?? middle(flow.getViewport())
-    const [w, h] = kind === 'window' ? [640, 480] : [260, 180]
-    create(kind === 'window' ? { kind, path, x: center.x - w / 2, y: center.y - h / 2 } : { kind, text: '', x: center.x - w / 2, y: center.y - h / 2 })
-    setChoosing(false)
-  }
+  const note = (at: { x: number; y: number } = middle(flow.getViewport())) => create({ kind: 'note', text: '', x: at.x - 130, y: at.y - 90 })
 
-  const board: Board = { names, save, remove, sizing, pointer, moving }
+  // A window that takes the whole screen does it only for who asked: it is
+  // in the address, and going back leaves it.
+  const full = fullAt(at)
+  const fill = (id: number | null) => navigate(id === null ? '/' : { pathname: '/', hash: fullHash(id) })
+
+  // show brings a window to the front and into view, or to the whole screen
+  // where that is how windows are seen: on a phone, or while another is so.
+  const show = (item: CanvasItem) => {
+    if (mobile || full) return fill(item.id)
+    if (at) navigate('/') // the settings, over the canvas
+    setFollowing('')
+    setNodes((all) => all.map((n) => ({ ...n, selected: n.id === String(item.id) })))
+    const box = stage.current?.getBoundingClientRect()
+    const zoom = Math.min(1, ((box?.width ?? 1280) - 160) / item.w, ((box?.height ?? 800) - 140) / item.h)
+    flow.setCenter(item.x + item.w / 2, item.y + item.h / 2, { zoom, duration: 350 })
+  }
+  const opened = useRef(new Set<string>()) // on their way: asked twice, they open once
+  const open = (path: string) => {
+    const thing = thingOf(path)
+    const there = [...items.values()].find((i) => i.kind === 'window' && thingOf(i.path) === thing)
+    if (there) {
+      const elsewhere = path !== thing && path !== there.path
+      if (elsewhere || there.z < top()) save(there.id, { front: true, ...(elsewhere && { path }) })
+      return show(there)
+    }
+    if (opened.current.has(thing)) return
+    opened.current.add(thing)
+    const center = middle(flow.getViewport())
+    const [w, h] = sizeOf(path)
+    let [x, y] = [center.x - w / 2, center.y - h / 2]
+    while ([...items.values()].some((i) => Math.hypot(i.x - x, i.y - y) < 24)) [x, y] = [x + 40, y + 40]
+    create({ kind: 'window', path, x, y, w, h })
+      .then((item) => item && show(item))
+      .finally(() => opened.current.delete(thing))
+  }
+  const opens = useRef(open)
+  useEffect(() => {
+    opens.current = open
+  })
+  const ready = canvas.isSuccess && (items.size > 0 || canvas.data.items.length === 0)
+  useEffect(() => (ready ? onOpenWindow((path) => opens.current(path)) : undefined), [ready])
+  // The window that took the screen was closed, here or by someone else.
+  const gone = full !== null && ready && !items.has(full)
+  useEffect(() => {
+    if (gone) navigate('/', { replace: true })
+  }, [gone, navigate])
+
+  const board: Board = { names, save, remove, sizing, pointer, moving, full, fill, go: (path) => navigate(path) }
   const others = [...peers.values()]
   const given = canvas.data?.agents ?? []
   const empty = canvas.isSuccess && items.size === 0
@@ -349,7 +426,7 @@ function Stage({ pages }: { pages: DeskPage[] }) {
       onPointerMove={(e) => pointer({ x: e.clientX, y: e.clientY })}
       onPointerLeave={() => pointer(null)}
       onDoubleClick={(e) => {
-        if ((e.target as HTMLElement).classList.contains('react-flow__pane')) opening('note', '', flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+        if ((e.target as HTMLElement).classList.contains('react-flow__pane')) note(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
       }}
     >
       <BoardOf.Provider value={board}>
@@ -410,10 +487,41 @@ function Stage({ pages }: { pages: DeskPage[] }) {
 
           <Panel position="bottom-center" className="canvas-tools">
             <div className="glass-float flex items-center gap-1 rounded-full p-1.5">
-              <Button size="sm" className="rounded-full" onClick={() => setChoosing(true)}>
-                <Plus /> {t('Window')}
-              </Button>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => opening('note')}>
+              <WindowMenu
+                groups={[
+                  { name: '', things: windows.map((w) => ({ path: w.path, name: t(w.name), face: <w.icon className="size-4" /> })) },
+                  { name: t('Agents'), things: (agents.data ?? []).map((a) => ({ path: '/agents/' + a.slug, name: a.name, face: <Mark name={a.slug} size={18} /> })) },
+                  {
+                    name: t('Browsers'),
+                    things: (browsers.data?.browsers ?? []).map((b) => ({
+                      path: '/browsers/' + b.slug,
+                      name: b.name,
+                      face: <Globe className="size-4" />,
+                      sign: b.request ? 'waiting' : b.state ? 'live' : 'off',
+                    })),
+                  },
+                  {
+                    name: t('Phones'),
+                    things: (phones.data?.phones ?? []).map((p) => ({
+                      path: '/phones/' + p.slug,
+                      name: p.name,
+                      face: <Smartphone className="size-4" />,
+                      sign: p.state.booting ? 'waiting' : p.state.running ? 'live' : 'off',
+                    })),
+                  },
+                  {
+                    name: t('Environments'),
+                    things: (environments.data ?? []).map((e) => ({
+                      path: '/environments/' + e.slug,
+                      name: e.name,
+                      face: <Server className="size-4" />,
+                      sign: e.enabled ? 'live' : 'off',
+                    })),
+                  },
+                ]}
+                there={new Set([...items.values()].filter((i) => i.kind === 'window').map((i) => thingOf(i.path)))}
+              />
+              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => note()}>
                 <StickyNote /> {t('Note')}
               </Button>
               <span className="mx-1 h-5 w-px bg-border" />
@@ -422,10 +530,14 @@ function Stage({ pages }: { pages: DeskPage[] }) {
               <IconButton label={t('See everything')} icon={Scan} onClick={() => flow.fitView({ padding: 0.15, maxZoom: 1, duration: 250 })} />
               <span className="mx-1 h-5 w-px bg-border" />
               <IconButton label={t('Agents on the desk')} icon={Bot} onClick={() => setAccess(true)} />
+              <span className="relative inline-flex">
+                <IconButton label={t('Settings')} icon={Settings} to="/settings" hint={news ? t('Settings: a newer Nexus is out') : undefined} />
+                {news && <span className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-paper" />}
+              </span>
             </div>
           </Panel>
 
-          <Panel position="top-right" style={{ marginTop: 64 }}>
+          <Panel position="top-right" className="canvas-people">
             <div className="flex flex-col items-end gap-1.5">
               {others.length > 0 && (
                 <div className="glass-pill flex items-center gap-1 p-1">
@@ -467,16 +579,7 @@ function Stage({ pages }: { pages: DeskPage[] }) {
           )}
         </ReactFlow>
       </BoardOf.Provider>
-      {choosing && (
-        <Chooser
-          pages={pages}
-          agents={agents.data ?? []}
-          browsers={browsers.data}
-          phones={phones.data}
-          onOpen={(path) => opening('window', path)}
-          onClose={() => setChoosing(false)}
-        />
-      )}
+      <AgentsBar agents={agents.data ?? []} />
       {access && <Access agents={agents.data ?? []} given={given} onClose={() => setAccess(false)} />}
     </div>
   )
@@ -532,16 +635,37 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
       frame.current.contentWindow?.location.replace(item.path)
     }
   }, [item])
+  const full = board.full === item.id
   const save = useRef(board.save)
+  const go = useRef(board.go)
   const pointer = useRef(board.pointer)
   useEffect(() => {
     save.current = board.save
-    pointer.current = board.pointer
+    go.current = board.go
+    // On the whole screen, the mouse isn't on the canvas.
+    pointer.current = full ? () => board.pointer(null) : board.pointer
   })
+  // The whole screen is the browser's top layer, which takes the window as it
+  // is, out of the canvas's zoom, without loading its page again.
+  const shell = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = shell.current
+    if (!full || !el) return
+    el.setAttribute('popover', 'manual')
+    el.showPopover()
+    return () => el.removeAttribute('popover')
+  }, [full])
+  useEffect(() => {
+    if (!full) return
+    const leave = (e: KeyboardEvent) => e.key === 'Escape' && go.current('/')
+    window.addEventListener('keydown', leave)
+    return () => window.removeEventListener('keydown', leave)
+  }, [full])
   useEffect(() => {
     const told = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.origin !== location.origin) return
       const d = e.data as { nexus?: string; path?: string }
+      if (d?.nexus === 'open' && d.path) return go.current(d.path)
       if (d?.nexus !== 'route' || !d.path) return
       shown.current = d.path
       if (d.path !== latest.current.path) save.current(latest.current.id, { path: d.path })
@@ -569,11 +693,22 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
       onResize={(_, p) => board.sizing(item.id, p)}
       onResizeEnd={(_, p) => board.sizing(item.id, p, true)}
     />
-    <div className={`glass-float flex size-full flex-col overflow-hidden rounded-2xl ${selected ? 'ring-1 ring-paper/40' : ''}`}>
-      <div className="canvas-handle flex h-9 shrink-0 cursor-grab items-center gap-2 border-b pr-1 pl-3 active:cursor-grabbing">
+    <div
+      ref={shell}
+      className={`canvas-window glass-float flex size-full flex-col overflow-hidden rounded-2xl text-foreground ${selected ? 'ring-1 ring-paper/40' : ''}`}
+    >
+      <div
+        className={`flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-3 ${full ? 'nodrag' : 'canvas-handle cursor-grab active:cursor-grabbing'}`}
+        onDoubleClick={() => board.fill(full ? null : item.id)}
+      >
         <span className="min-w-0 truncate text-sm font-medium">{board.names(item.path)}</span>
         <span className="nodrag ml-auto flex shrink-0 items-center">
-          <IconButton label={t('Open in a new tab')} icon={SquareArrowOutUpRight} className="size-7" onClick={() => window.open(shown.current, '_blank')} />
+          <IconButton
+            label={full ? t('Leave full screen') : t('Full screen')}
+            icon={full ? Minimize2 : Maximize2}
+            className="size-7"
+            onClick={() => board.fill(full ? null : item.id)}
+          />
           <IconButton label={t('Close the window')} icon={X} className="size-7" onClick={() => board.remove(item.id)} />
         </span>
       </div>
@@ -703,46 +838,112 @@ function Access({ agents, given, onClose }: { agents: Agent[]; given: Canvas['ag
   )
 }
 
-// Chooser is the list of what can open in a window: the pages, the chat,
-// and each agent, browser and phone.
-function Chooser(props: { pages: DeskPage[]; agents: Agent[]; browsers?: Browsers; phones?: Phones; onOpen: (path: string) => void; onClose: () => void }) {
+type Thing = { path: string; name: string; face: ReactNode; sign?: SignKind }
+
+// WindowMenu is what can open in a window: the things of Nexus that are one
+// each, and every agent, browser, phone and environment. One that is open
+// already is gone to.
+function WindowMenu({ groups, there }: { groups: { name: string; things: Thing[] }[]; there: Set<string> }) {
+  const [open, setOpen] = useState(false)
   const [find, setFind] = useState('')
-  const items: { path: string; name: string; icon: LucideIcon; kind: string }[] = [
-    { path: '/chat', name: t('Chat'), icon: MessageSquare, kind: t('Pages') },
-    ...props.pages.filter((p) => p.path !== '/desk').map((p) => ({ path: p.path, name: t(p.name), icon: p.icon, kind: t('Pages') })),
-    ...props.agents.map((a) => ({ path: '/agents/' + a.slug, name: a.name, icon: Bot, kind: t('Agents') })),
-    ...(props.browsers?.browsers ?? []).map((b) => ({ path: '/browsers/' + b.slug, name: b.name, icon: Globe, kind: t('Browsers') })),
-    ...(props.phones?.phones ?? []).map((p) => ({ path: '/phones/' + p.slug, name: p.name, icon: Smartphone, kind: t('Phones') })),
-  ]
-  const shown = items.filter((i) => i.name.toLowerCase().includes(find.trim().toLowerCase()))
-  const kinds = [...new Set(shown.map((i) => i.kind))]
+  const wanted = find.trim().toLowerCase()
+  const shown = groups.map((g) => ({ ...g, things: g.things.filter((x) => x.name.toLowerCase().includes(wanted)) })).filter((g) => g.things.length > 0)
+  const choose = (path: string) => {
+    setOpen(false)
+    openWindow(path)
+  }
   return (
-    <Modal title={t('Open a window')} size="lg" onClose={props.onClose}>
-      <Input
-        autoFocus
-        placeholder={t('Find')}
-        aria-label={t('Find')}
-        value={find}
-        onChange={(e) => setFind(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && shown[0] && props.onOpen(shown[0].path)}
-      />
-      <div className="grid gap-4">
-        {kinds.map((kind) => (
-          <section key={kind} className="grid gap-1.5">
-            <h3 className="label-caps text-muted-foreground">{kind}</h3>
-            <div className="flex flex-wrap gap-1.5">
-              {shown
-                .filter((i) => i.kind === kind)
-                .map((i) => (
-                  <Button key={i.path} size="sm" variant="outline" onClick={() => props.onOpen(i.path)}>
-                    <i.icon /> {i.name}
-                  </Button>
-                ))}
-            </div>
-          </section>
-        ))}
-        {shown.length === 0 && <p className="text-sm text-muted-foreground">{t('Nothing with that name.')}</p>}
-      </div>
-    </Modal>
+    <Popover.Root
+      open={open}
+      onOpenChange={(now) => {
+        setOpen(now)
+        setFind('')
+      }}
+    >
+      <Popover.Trigger asChild>
+        <Button size="sm" className="rounded-full">
+          <Plus /> {t('Window')}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          sideOffset={14}
+          collisionPadding={12}
+          aria-label={t('Open a window')}
+          className="glass-float z-40 flex max-h-[min(34rem,var(--radix-popover-content-available-height))] w-[min(34rem,calc(100vw-1.5rem))] flex-col rounded-3xl p-3 text-sm text-paper duration-150 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-2"
+        >
+          <Input
+            autoFocus
+            placeholder={t('Find')}
+            aria-label={t('Find')}
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && shown[0] && choose(shown[0].things[0].path)}
+          />
+          <div className="mt-2 grid min-h-0 gap-3 overflow-y-auto">
+            {shown.map((group) => (
+              <section key={group.name} className="grid gap-1">
+                {group.name && <h3 className="label-caps px-2 pt-1 text-muted-foreground">{group.name}</h3>}
+                <div className="grid grid-cols-2 gap-0.5 sm:grid-cols-3">
+                  {group.things.map((x) => (
+                    <button key={x.path} type="button" onClick={() => choose(x.path)} className="flex h-9 min-w-0 items-center gap-2.5 rounded-xl px-2 text-left outline-none hover:bg-ink-3 focus-visible:bg-ink-3">
+                      <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">{x.face}</span>
+                      <span className="min-w-0 truncate">{x.name}</span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        {there.has(x.path) && t('is open')}
+                        {x.sign && <Sign kind={x.sign} />}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+            {shown.length === 0 && <p className="px-2 py-3 text-muted-foreground">{t('Nothing with that name.')}</p>}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+// AgentsBar is the agents, always at hand, each with how it is: a click goes
+// to its window.
+function AgentsBar({ agents }: { agents: Agent[] }) {
+  const now = useNow(30_000)
+  const mobile = useIsMobile()
+  if (agents.length === 0) return null
+  return (
+    <nav
+      aria-label={t('Agents')}
+      className="glass-float absolute top-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 gap-1 overflow-auto rounded-3xl p-1.5 [scrollbar-width:none] md:top-1/2 md:left-3 md:max-h-[calc(100%-8rem)] md:max-w-none md:translate-x-0 md:-translate-y-1/2 md:flex-col"
+    >
+      {agents.map((a) => {
+        const state = turnState(a, now)
+        return (
+          <Tooltip key={a.slug}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={`${a.name}: ${state.word}`}
+                onClick={() => openWindow('/agents/' + a.slug)}
+                className="relative shrink-0 rounded-2xl p-1 outline-none hover:bg-ink-3 focus-visible:bg-ink-3"
+              >
+                <Mark name={a.slug} size={34} className={a.enabled ? undefined : 'opacity-40'} />
+                {state.sign !== 'off' && (
+                  <span className="absolute right-0 bottom-0 grid size-4 place-items-center rounded-full bg-ink-1">
+                    <Sign kind={state.sign} />
+                  </span>
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side={mobile ? 'bottom' : 'right'} className="max-w-72">
+              <span className="font-medium">{a.name}</span> · {state.word}
+              {state.detail && ` · ${state.detail}`}
+            </TooltipContent>
+          </Tooltip>
+        )
+      })}
+    </nav>
   )
 }

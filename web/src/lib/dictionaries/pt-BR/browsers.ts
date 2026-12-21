@@ -67,7 +67,6 @@ export default {
   'Including agents created later.': 'Inclusive os agentes criados depois.',
   'With no agent, the browser is only yours.': 'Sem agente nenhum, o navegador é só seu.',
   'Closed. The logins are saved.': 'Fechado. Os logins estão salvos.',
-  'It is switched off: switch it on in the list to open it.': 'Está desligado: ligue na lista pra abrir.',
   computer: 'computador',
   phone: 'celular',
   'Note for the agent': 'Recado pro agente',
@@ -91,8 +90,6 @@ export default {
   Answer: 'Resposta',
   Cancel: 'Cancelar',
   "Connecting to the browser's picture…": 'Ligando na imagem do navegador…',
-  'The picture only comes when the page changes, so a still page costs nothing. Click on it to type: accents and pasting (Ctrl+V) work. The yellow dot is where the agent clicked last.':
-    'A imagem só chega quando a página muda, então página parada não gasta nada. Clique nela pra digitar: acentos e colar (Ctrl+V) funcionam. O ponto amarelo é onde o agente clicou por último.',
   'opened the browser': 'abriu o navegador',
   'closed the browser': 'fechou o navegador',
   opened: 'abriu',
@@ -176,4 +173,7 @@ export default {
   'While you use it, no agent acts in it.': 'Enquanto você usa, nenhum agente mexe nele.',
   'It goes back by itself if you leave or do nothing for 2 minutes.': 'Ele volta sozinho se você sair ou ficar 2 minutos sem mexer.',
   'Take control': 'Assumir o controle',
+  'There is no browser {slug}.': 'Não existe navegador {slug}.',
+  'Memory, watchers and history': 'Memória, vigias e histórico',
+  'It is switched off: switch it on in the control to open it.': 'Está desligado: ligue no controle pra poder abrir.',
 }

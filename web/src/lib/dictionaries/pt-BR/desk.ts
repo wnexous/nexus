@@ -3,8 +3,6 @@ export default {
   Chat: 'Chat',
   Desk: 'Mesa',
   'Open a window': 'Abrir janela',
-  'Open in a new tab': 'Abrir numa aba nova',
-  Pages: 'Páginas',
   Find: 'Buscar',
   'Nothing with that name.': 'Nada com esse nome.',
   Window: 'Janela',
@@ -35,4 +33,8 @@ export default {
   blue: 'azul',
   pink: 'rosa',
   purple: 'roxa',
+  'Leave full screen': 'Sair da tela cheia',
+  'Full screen': 'Tela cheia',
+  'is open': 'aberta',
+  'Settings: a newer Nexus is out': 'Configurações: saiu um Nexus mais novo',
 }

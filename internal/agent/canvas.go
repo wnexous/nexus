@@ -72,7 +72,7 @@ func init() {
 		tool{
 			name: "canvas_open", effect: outside, needs: "canvas.change", args: canvasOpenArgs{},
 			check: "canvas_read shows what is on the canvas: look for the window there.",
-			def:   `{"type":"function","function":{"name":"canvas_open","description":"Open a window on the canvas showing a page of Nexus, for the people looking at it: the path of the page, like /agents/heitor, /phones/android, /browsers/andre, /tasks or /files. Without x and y it goes to the right of all there is; a window is 640 by 480 if not given.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"a page of Nexus, starting with /"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["path"]}}}`,
+			def:   `{"type":"function","function":{"name":"canvas_open","description":"Open a window on the canvas showing a page of Nexus, for the people looking at it: the path of what it shows, like /agents/heitor, /phones/android, /browsers/andre, /environments/devbox, /control (all of them, to turn on and off), /tasks, /files, /now or /map. Without x and y it goes to the right of all there is; a window is 640 by 480 if not given.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"a page of Nexus, starting with /"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["path"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a canvasOpenArgs) (string, error) {
 				return t.canvasSave(ctx, http.MethodPost, "/api/canvas/items", map[string]any{
 					"kind": "window", "path": a.Path, "x": a.X, "y": a.Y, "w": a.W, "h": a.H})

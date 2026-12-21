@@ -88,7 +88,7 @@ brighter), `tijolo` what stops.
 - **Ink 0** `#000`: what covers the page under a dialog, and text on white.
 - **Ink 1** `#0b0b0d`: the ground. Over it, fixed, three radial greys (cool, warm, cool) and a veil.
 - **Ink 2** white 6.5%: glass. A card, a received message, a row under the pointer.
-- **Ink 3** white 12%: glass, lit. The chosen item of the menu and of the tab bar, a current tab, fills.
+- **Ink 3** white 12%: glass, lit. The chosen section of the settings, a current tab, fills.
 - **Ink 4** white 10%: hairlines between rows.
 - **Ink 5** white 16%: the border of a control.
 - **Ink 6** `#8e8e93`: secondary text, labels, hints, the menu at rest.
@@ -116,11 +116,11 @@ Martian Mono, narrowed to 85%, for ids, paths, code and logs.
 
 - **Card** (`glass`, `glass-list`, a table): glass fill, a 1px border of white at 11%, 24px corners, and
   an inner edge of light on top. A list in a card parts its rows with hairlines.
-- **Floating glass** (`glass-float`, dialogs, side panels, the menu, the tab bar): a darker glass
+- **Floating glass** (`glass-float`, dialogs, side panels, the menus): a darker glass
   (graphite at 72%) that blurs what is behind it by 30px, with a soft shadow under it. Dialogs have 28px
-  corners; the tab bar 32px.
-- **The top of the page** has no bar. What it holds (the menu's button, the brand on a phone, "ao vivo")
-  are pills of floating glass (`glass-pill`) that stay put while the page scrolls under them.
+  corners.
+- **Over the canvas** there is no bar: the agents at the left, the tools at the foot, who else is there
+  and what needs a person are pills and panes of floating glass, and nothing else covers it.
 - **Controls**: 32px high and 12px round from 768px; 44px high for fingers. Inputs are glass with a
   border; the main button is white; an outline button is glass.
 - **Pills**: choices in a form, filters, a browser's tabs, badges. The chosen one is white with black
@@ -131,11 +131,14 @@ nothing to draw.
 
 ## Layout
 
-- From 768px: the menu is a pane of glass floating at the left, and the page is a column of at most
-  72rem beside it.
-- Under 768px: the menu opens over the page, and a bar of glass floats at the foot with the four places
-  most gone to and the menu. A table's rows are cards, with the name of each column before its value.
-  Nothing scrolls sideways.
+- Nexus has no pages. It is one canvas, which everyone shares; each thing one works with (an agent, a
+  browser, a phone, an environment, the chat, the files) is a window on it, which shows the thing
+  itself, and may take the whole screen. What is set, and not worked with, is in the settings, a dialog
+  over the canvas with its sections at the left. Every address opens one or the other
+  (`web/src/lib/places.ts`).
+- Under 768px: the agents are a row at the top, a window opens on the whole screen, and the settings'
+  sections are a choice on top of them. A table's rows are cards, with the name of each column before
+  its value. Nothing scrolls sideways.
 - What a page explains, its limits above all, is behind the (i) beside its title: a panel at the side
   on a wide screen, a drawer from the bottom on a phone.
 

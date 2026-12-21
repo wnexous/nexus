@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { toast } from 'sonner'
 import App from '@/App'
+import { Places } from '@/components/places'
 import { Toaster } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api'
 import './index.css'
@@ -28,7 +29,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={client}>
       <BrowserRouter>
-        <App />
+        <Places>
+          <App />
+        </Places>
       </BrowserRouter>
       <Toaster />
     </QueryClientProvider>

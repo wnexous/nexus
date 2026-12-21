@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ListFilter, MessageSquare, Minus, PanelRight, Paperclip, PictureInPicture2, SendHorizontal, Users } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, Navigate } from 'react-router'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Mark, Sign } from '@/components/brand'
 import { Attachment, Chips, Recorder } from '@/components/attachments'
@@ -80,7 +80,7 @@ const watch = (w: () => void) => {
   return () => watchers.delete(w)
 }
 let opened = read('chat-open') === '1'
-export function openChat(open = true) {
+function openChat(open = true) {
   opened = open
   write('chat-open', open ? '1' : '0')
   tell()
@@ -180,8 +180,7 @@ function Resize(props: { edge: 'left' | 'top' | 'corner'; onResize: (dx: number,
   )
 }
 
-// ChatRoute is where /chat used to be: it opens the chat over the start page.
-// ChatPage is the chat as a whole page, as in a window of the desk: it fills
+// ChatPage is the chat as a whole page, as in a window of the canvas: it fills
 // it, and doesn't float, dock or minimise.
 export function ChatPage() {
   const [settings, change] = useSettings()
@@ -193,11 +192,6 @@ export function ChatPage() {
       <Chat key={focus} settings={settings} change={change} list={list} focus={focus} />
     </section>
   )
-}
-
-export function ChatRoute() {
-  useEffect(() => openChat(), [])
-  return <Navigate to="/desk" replace />
 }
 
 // FloatingChat is the chat, over every page: a window at the bottom right, or

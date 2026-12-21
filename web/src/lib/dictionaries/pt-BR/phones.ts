@@ -31,7 +31,6 @@ export default {
   'With no agent, the phone is only yours.': 'Sem agente, o celular é só seu.',
   'Android is starting: it takes up to a minute.': 'O Android está ligando: leva até um minuto.',
   'Stopped. The apps and logins are kept.': 'Desligado. Os apps e logins estão guardados.',
-  'It is switched off: switch it on in the list to turn it on.': 'Está desativado: ative na lista pra poder ligar.',
   '{name} is using this phone. Take over?': '{name} está usando este celular. Assumir?',
   'connecting…': 'conectando…',
   'You are using it. An agent waits 2 minutes after your last touch.': 'Você está usando. Um agente espera 2 minutos depois do seu último toque.',
@@ -42,4 +41,6 @@ export default {
   'Type on the phone (no accents)': 'Digitar no celular (sem acentos)',
   'Type on the phone': 'Digitar no celular',
   'Send the text': 'Enviar o texto',
+  'There is no phone {slug}.': 'Não existe celular {slug}.',
+  'It is switched off: switch it on in the control to turn it on.': 'Está desativado: ative no controle pra poder ligar.',
 }

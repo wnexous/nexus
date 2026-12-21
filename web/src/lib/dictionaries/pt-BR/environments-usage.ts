@@ -1,0 +1,21 @@
+// pages/environments/usage.tsx and window.tsx
+export default {
+  'Off: no agent works in it.': 'Desligado: nenhum agente trabalha nele.',
+  'Off: no agent works in it. The switch above turns it on.': 'Desligado: nenhum agente trabalha nele. A chave acima liga.',
+  "Didn't answer: {error}": 'Não respondeu: {error}',
+  'Asking the machine…': 'Perguntando pra máquina…',
+  Processor: 'Processador',
+  '{n} cores': '{n} núcleos',
+  'Disk {mount}': 'Disco {mount}',
+  'There is no environment {slug}.': 'Não existe ambiente {slug}.',
+  Swap: 'Swap',
+  'What takes the most memory': 'O que mais gasta memória',
+  "This machine doesn't tell.": 'Esta máquina não diz.',
+  'No agent yet.': 'Nenhum agente ainda.',
+  Machine: 'Máquina',
+  'On for': 'Ligada há',
+  'Load in 1, 5 and 15 min': 'Carga em 1, 5 e 15 min',
+  'The machine': 'A máquina',
+  '1 day': '1 dia',
+  '{n} days': '{n} dias',
+}
