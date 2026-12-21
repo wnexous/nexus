@@ -53,6 +53,7 @@ type Server struct {
 	update   *update.Checker   // whether a newer Nexus was released; nil in tests
 	mux      *http.ServeMux    // the routes, to run what a person approved
 	push     *push.Pusher      // notifications on people's devices
+	plans    plans             // how much of the people's plans is used
 	// publicURL is where people outside open Nexus, for public links.
 	publicURL PublicURL
 	legal     legal.Pages     // the privacy policy and how to delete one's data, if they are served
@@ -69,7 +70,7 @@ type Server struct {
 func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor, more ...any) http.Handler {
 	s := &Server{
 		pool: pool, q: db.New(pool), hub: hub, files: files.Files{Store: store}, deno: deno,
-		logins: rate.NewLimiter(rate.Every(time.Second/2), 30), tries: newTries(), canvas: newCanvasRoom(), push: push.New(pool),
+		logins: rate.NewLimiter(rate.Every(time.Second/2), 30), tries: newTries(), canvas: newCanvasRoom(), push: push.New(pool), plans: plans{of: map[string]plan{}},
 	}
 	for _, part := range more {
 		switch part := part.(type) {

@@ -278,7 +278,7 @@ GET /api/provider-kinds
   engine made for it uses: Nexus's own engine never gets it, since calling an API with a plan's
   token is what its owner forbids. The kind openai is OpenAI's API by a key, which only the Codex
   engine uses: Codex calls it itself. sign_in is true for a plan that has no key and is signed in
-  to instead, and sign_in_with says whose account: the kind chatgpt, a ChatGPT plan, which only Codex
+  to instead, and sign_in_with says whose account (Claude's too, which is signed in to besides its token): the kind chatgpt, a ChatGPT plan, which only Codex
   runs on (ChatGPT), and the kind gemini, a Google AI plan (Pro, Ultra), which only Antigravity runs
   on (Google): see POST /api/providers/{slug}/login.
 
@@ -302,14 +302,16 @@ GET /api/providers/{slug}/models
   Codex lists; for gemini, the ones the signed-in plan offers, as agy says (502 before a sign-in).
 
 POST /api/providers/{slug}/login
-: For a provider with sign_in: starts signing its plan in, and answers {url, code, paste}. For
+: For a provider with sign_in_with: starts signing its plan in, and answers {url, code, paste}. For
   chatgpt, url is a page of OpenAI's, where a person signs in to the account and types the code,
   which lasts 15 minutes: Codex's own sign-in by a code ("codex login --device-auth"). The account
   must allow sign-in by a device code (in ChatGPT's security settings). For gemini, code is "" and
   paste is true: url is a page of Google's, where a person signs in to the account and gets a code,
   which they paste back with POST /api/providers/{slug}/login/code: agy's own sign-in from a
   terminal ("agy acp --login"). Either is run in the motor: what proves the sign-in is kept there,
-  in the provider's own folder, and never reaches Nexus.
+  in the provider's own folder, and never reaches Nexus. For claude, which has a token already, this
+  is the account besides it, as gemini's goes ("claude auth login"): it only serves for Nexus to show
+  how much of the plan is used (GET /api/usage), which the token may not see, and no agent runs on it.
 
 POST /api/providers/{slug}/login/code
 : {code}: for a sign-in with paste, the code that Google's page ended on, or that page's address.
@@ -318,7 +320,7 @@ POST /api/providers/{slug}/login/code
 
 GET /api/providers/{slug}/login
 : {signed_in, status (in the engine's own words), signing (a sign-in was started and waits for the
-  person)}, as the motor says now. It also sets the provider's connected to that.
+  person)}, as the motor says now. For one with sign_in, it also sets the provider's connected to that.
 
 DELETE /api/providers/{slug}/login
 : Signs the plan out: Codex, or agy, forgets it. Deleting the provider does the same.
@@ -330,11 +332,14 @@ GET /api/usage
   to 31, today counted): {since, agents, limits}. agents has a line for each agent, provider and model: {agent,
   provider, model, turns, calls (to the model), read, cached, written}, in tokens; cached is the part
   of read that came from the provider's cache, which costs a tenth or less of the rest. limits is
-  what each subscription said last of its limits: {provider_slug, name (five_hour, seven_day, or of
-  one model: seven_day_opus, model:<its name>), used (0 to 1, or null if it wasn't told), status
-  (allowed, allowed_warning, rejected, or empty), resets_at, seen_at}. They are heard in the turns
-  that run on it, and no model is called to ask for them. Only a Claude plan's are heard: Google
-  allows its own to be seen only in its app, and a ChatGPT plan's aren't read yet.
+  what each subscription said last of its limits: {provider_slug, name (five_hour, seven_day, of one
+  model: seven_day_opus, model:<its name>, or of another length: minutes:<n>), used (0 to 1, or null
+  if it wasn't told), status (allowed, allowed_warning, rejected, or empty), resets_at, seen_at}.
+  plans are the subscriptions that tell how much of them is used, to who signed in to their account
+  (a Claude plan's, and a ChatGPT plan's): {provider_slug, signed_in, account (its email), asking,
+  error (why the last time failed, or empty), asked_at}. This route has the ones that weren't asked in
+  the last 5 minutes asked, and doesn't wait: asking is true meanwhile, and the next answer has their
+  limits. No model is called for it. Google shows its plan's only in its own app.
 
 ## Engines
 

@@ -232,7 +232,8 @@ export type Provider = {
 // may use, or "subscription", a person's plan, which only the engines made
 // for it may.
 // engines: the names of the kinds of engine that run on it.
-// sign_in: a plan with no key, which a person signs in to by a code.
+// sign_in: a plan with no key, which a person signs in to by a code. sign_in_with
+// alone: one with a token, whose account is signed in to only to see its limits.
 export type ProviderKind = { kind: string; name: string; need_key: boolean; auth: 'token' | 'subscription'; engines: string[]; sign_in: boolean; sign_in_with: string }
 
 // SignIn is whether a provider's plan is signed in, as the motor says.
@@ -299,6 +300,9 @@ export type Spent = {
     resets_at: string | null
     seen_at: string
   }[]
+  // The plans that tell how much of them is used, to who signed in to their
+  // account; error is why the last time failed.
+  plans: { provider_slug: string; signed_in: boolean; account: string; asking: boolean; error: string; asked_at: string | null }[]
 }
 
 // What an environment uses of its machine, in bytes, and what it told lately.

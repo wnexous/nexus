@@ -57,7 +57,7 @@ COPY deploy/motor/opencode.mjs ./opencode/
 COPY deploy/motor/install-agy.mjs /tmp/
 ADD https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json /tmp/newest/agy.json
 RUN node /tmp/install-agy.mjs /tmp/newest/agy.json /app/antigravity && rm -rf /tmp/newest /tmp/install-agy.mjs
-COPY deploy/motor/server.mjs deploy/motor/codex.mjs deploy/motor/antigravity.mjs ./
+COPY deploy/motor/server.mjs deploy/motor/codex.mjs deploy/motor/antigravity.mjs deploy/motor/claude-account.mjs ./
 USER 10001
 ENV NODE_ENV=production TZ=America/Sao_Paulo NEXUS_ENGINE_PORT=9444 NEXUS_ENGINE_DATA=/data
 VOLUME /data

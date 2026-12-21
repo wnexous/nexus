@@ -170,8 +170,9 @@ func (s *Server) pasteCode(_ http.ResponseWriter, r *http.Request) (any, error) 
 
 // keepSignIn keeps whether a provider is signed in: one that is, is connected.
 func (s *Server) keepSignIn(r *http.Request, p db.Provider, signedIn bool) error {
-	if signedIn == (p.ApiKey != nil) {
-		return nil
+	s.askAgain(p.Slug)
+	if !provider.Kinds[p.Kind].SignIn || signedIn == (p.ApiKey != nil) {
+		return nil // or its engine runs on a token, whatever the account
 	}
 	var mark *string
 	if signedIn {
@@ -208,6 +209,10 @@ func (s *Server) signOut(_ http.ResponseWriter, r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, fail(http.StatusBadGateway, "couldn't sign out: "+err.Error())
+	}
+	s.askAgain(p.Slug)
+	if !provider.Kinds[p.Kind].SignIn {
+		return nil, nil
 	}
 	return nil, s.q.SetProviderKey(r.Context(), db.SetProviderKeyParams{Slug: p.Slug})
 }

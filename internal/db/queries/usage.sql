@@ -26,3 +26,7 @@ ON CONFLICT (provider_slug, name) DO UPDATE SET
     status = coalesce(nullif(excluded.status, ''), CASE WHEN abs(extract(epoch FROM excluded.resets_at - l.resets_at)) < 60 THEN l.status END, ''),
     resets_at = excluded.resets_at,
     seen_at = now();
+
+-- name: DropOtherLimits :exec
+-- The limits a plan no longer tells of, when it told all it has.
+DELETE FROM provider_limits WHERE provider_slug = @provider_slug AND name <> ALL (@names::text[]);

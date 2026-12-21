@@ -48,6 +48,10 @@ type Kind struct {
 	// typed in Nexus, and what proves the sign-in stays with that engine,
 	// in the motor. Nexus keeps only whether there is one.
 	SignIn bool
+	// Account is set for a plan whose engine runs on a token, which can't
+	// see the account: a person may sign in to that too, the same way, only
+	// for Nexus to show how much of the plan is used.
+	Account bool
 }
 
 // NeedKey tells whether a provider of the kind needs a key, or a token,
@@ -56,9 +60,11 @@ func (k Kind) NeedKey() bool { return k.BaseURL != "" || (k.Subscription && !k.S
 
 // Keeper is the kind of engine that keeps the sign-in of a plan of this
 // kind, in the motor, and the name of whose account is signed in to; "" for
-// a kind with a key.
+// a kind with a key alone.
 func (k Kind) Keeper() (engine, account string) {
 	switch {
+	case k.Account:
+		return "claude", "Claude"
 	case !k.SignIn:
 		return "", ""
 	case k.Google:
@@ -66,6 +72,10 @@ func (k Kind) Keeper() (engine, account string) {
 	}
 	return "codex", "ChatGPT"
 }
+
+// TellsLimits tells whether a plan of this kind says how much of it is used,
+// to the engine that is signed in to it. Google shows it only in its own app.
+func (k Kind) TellsLimits() bool { return k.Subscription && !k.Google }
 
 // SignedIn is what Nexus keeps in the place of the key of a provider that is
 // signed in to.
@@ -100,7 +110,7 @@ var Kinds = map[string]Kind{
 	// A Claude plan (Pro, Max, Team...), by the token that "claude
 	// setup-token" gives. Only the Claude Agent SDK runs on it, since it is
 	// Claude Code itself that then uses the token (docs read on 2026-12-14).
-	"claude": {Name: "Assinatura Claude", Subscription: true},
+	"claude": {Name: "Assinatura Claude", Subscription: true, Account: true},
 	// OpenAI's API, by a key, for Codex (docs read on 2026-12-15): Codex
 	// calls it itself, by the Responses API.
 	"openai": {Name: "OpenAI", BaseURL: "https://api.openai.com/v1", OpenAI: true},

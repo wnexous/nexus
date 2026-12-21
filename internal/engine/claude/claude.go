@@ -126,6 +126,19 @@ func (h Host) Account(ctx context.Context, kind, home string) (Account, error) {
 	return out, h.ask(ctx, http.MethodGet, "/v1/"+kind+"/account?home="+url.QueryEscape(home), nil, &out)
 }
 
+// Plan is how much of a person's plan is used, as its owner says now.
+type Plan struct {
+	SignedIn bool    `json:"signed_in"`
+	Account  string  `json:"account"` // its email; "" if it wasn't told
+	Limits   []Limit `json:"limits"`
+}
+
+// Limits asks how much of a provider's plan is used. No model is called.
+func (h Host) Limits(ctx context.Context, kind, home string) (Plan, error) {
+	var out Plan
+	return out, h.ask(ctx, http.MethodGet, "/v1/"+kind+"/limits?home="+url.QueryEscape(home), nil, &out)
+}
+
 // SignOut forgets the sign-in of a provider.
 func (h Host) SignOut(ctx context.Context, kind, home string) error {
 	var out struct{}

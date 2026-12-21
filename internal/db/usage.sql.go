@@ -10,6 +10,21 @@ import (
 	"time"
 )
 
+const dropOtherLimits = `-- name: DropOtherLimits :exec
+DELETE FROM provider_limits WHERE provider_slug = $1 AND name <> ALL ($2::text[])
+`
+
+type DropOtherLimitsParams struct {
+	ProviderSlug string   `json:"provider_slug"`
+	Names        []string `json:"names"`
+}
+
+// The limits a plan no longer tells of, when it told all it has.
+func (q *Queries) DropOtherLimits(ctx context.Context, arg DropOtherLimitsParams) error {
+	_, err := q.db.Exec(ctx, dropOtherLimits, arg.ProviderSlug, arg.Names)
+	return err
+}
+
 const listLimits = `-- name: ListLimits :many
 SELECT provider_slug, name, used, status, resets_at, seen_at FROM provider_limits ORDER BY provider_slug, name
 `

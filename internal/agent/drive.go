@@ -44,6 +44,7 @@ type Motor interface {
 	SignIn(ctx context.Context, kind, home string) (claude.SignInCode, error)
 	PasteCode(ctx context.Context, kind, home, code string) (claude.Account, error)
 	Account(ctx context.Context, kind, home string) (claude.Account, error)
+	Limits(ctx context.Context, kind, home string) (claude.Plan, error)
 	SignOut(ctx context.Context, kind, home string) error
 }
 
@@ -594,18 +595,23 @@ func (d *driven) take(ctx context.Context, f claude.Frame) (done bool, err error
 // fails for it.
 func (d *driven) limits(ctx context.Context, limits []claude.Limit) {
 	for _, l := range limits {
-		if l.Name == "" {
-			continue
-		}
-		set := db.SetLimitParams{ProviderSlug: d.run.session.ProviderSlug, Name: l.Name, Used: l.Used, Status: l.Status}
-		if l.ResetsAt > 0 {
-			at := time.Unix(l.ResetsAt, 0)
-			set.ResetsAt = &at
-		}
-		if err := d.run.q.SetLimit(ctx, set); err != nil && ctx.Err() == nil {
-			log.Printf("agent %s: keeping the limit %s of %s: %v", d.run.session.AgentSlug, l.Name, set.ProviderSlug, err)
+		if err := KeepLimit(ctx, d.run.q, d.run.session.ProviderSlug, l); err != nil && ctx.Err() == nil {
+			log.Printf("agent %s: keeping the limit %s of %s: %v", d.run.session.AgentSlug, l.Name, d.run.session.ProviderSlug, err)
 		}
 	}
+}
+
+// KeepLimit keeps what a provider's plan said of one of its limits.
+func KeepLimit(ctx context.Context, q *db.Queries, provider string, l claude.Limit) error {
+	if l.Name == "" {
+		return nil
+	}
+	set := db.SetLimitParams{ProviderSlug: provider, Name: l.Name, Used: l.Used, Status: l.Status}
+	if l.ResetsAt > 0 {
+		at := time.Unix(l.ResetsAt, 0)
+		set.ResetsAt = &at
+	}
+	return q.SetLimit(ctx, set)
 }
 
 // assistant keeps what the model said and called, and counts the call to it.

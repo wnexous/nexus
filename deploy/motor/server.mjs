@@ -17,7 +17,7 @@
 // It holds nothing of Nexus: no database, no files, no keys but the token of
 // the model, which comes with each turn and is kept only in the memory of
 // that turn's process.
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync } from 'node:fs'
 import http from 'node:http'
@@ -50,6 +50,7 @@ async function load(name, from) {
   }
 }
 const claudeSDK = await load('claude', () => import('@anthropic-ai/claude-agent-sdk'))
+const accounts = claudeSDK && (await load('claude-account', () => import('./claude-account.mjs')))
 const codex = await load('codex', () => import('./codex.mjs'))
 // OpenCode has a folder of its own, with what it needs installed beside it: see the Dockerfile.
 const opencode = await load('opencode', () => import('./opencode/opencode.mjs'))
@@ -116,10 +117,17 @@ function authorized(req) {
 
 // What Nexus asks about an engine besides a turn: its models, and the
 // sign-in of a person's plan, which is kept here, for a provider (home).
-// Codex's is a ChatGPT plan, Antigravity's a Google AI plan.
+// Codex's is a ChatGPT plan, Antigravity's a Google AI plan. A Claude plan's
+// is only to see how much of it is used, as ChatGPT's tells too (limits).
 const asks = {
+  'GET /v1/claude/account': ['claude-account', (q) => accounts.claudeAccount(q.home)],
+  'GET /v1/claude/limits': ['claude-account', (q) => accounts.claudeLimits(q.home)],
+  'POST /v1/claude/login': ['claude-account', (q) => accounts.claudeSignIn(q.home)],
+  'POST /v1/claude/login/code': ['claude-account', (q, body) => accounts.claudeCode(q.home, body.code)],
+  'POST /v1/claude/logout': ['claude-account', (q) => accounts.claudeSignOut(q.home)],
   'GET /v1/codex/models': ['codex', () => codex.codexModels()],
   'GET /v1/codex/account': ['codex', (q) => codex.codexAccount(q.home)],
+  'GET /v1/codex/limits': ['codex', (q) => codex.codexLimits(q.home)],
   'POST /v1/codex/login': ['codex', (q) => codex.codexSignIn(q.home)],
   'POST /v1/codex/logout': ['codex', (q) => codex.codexSignOut(q.home)],
   'GET /v1/antigravity/models': ['antigravity', (q) => antigravity.antigravityModels(q.home)],
@@ -128,7 +136,7 @@ const asks = {
   'POST /v1/antigravity/login/code': ['antigravity', (q, body) => antigravity.antigravityCode(q.home, body.code)],
   'POST /v1/antigravity/logout': ['antigravity', (q) => antigravity.antigravitySignOut(q.home)],
 }
-const loaded = { codex: () => codex, antigravity: () => antigravity }
+const loaded = { 'claude-account': () => accounts, codex: () => codex, antigravity: () => antigravity }
 
 // body reads a small JSON body, or nothing.
 async function body(req) {
@@ -220,35 +228,14 @@ function parts(text, images, image) {
   return out
 }
 
-// A Claude plan has limits, of five hours and of a week, and Nexus shows how
-// they are. Claude Code tells of one when it hears of it from the model's
-// servers, often without the part used (heard); and it may be asked of all,
-// which calls no model but works only with a token that may see the account
-// (told). It is asked at most every five minutes for a token, and every six
-// hours for one that may not.
+// A Claude plan has limits, of five hours and of a week. Claude Code tells of
+// one when it hears of it from the model's servers, often without the part
+// used; all of them, with it, are asked of the plan's account, for who signed
+// in to it (claude-account.mjs).
 const heard = (i) =>
   /^(five_hour|seven_day)/.test(i?.rateLimitType ?? '') && i.rateLimitType !== 'seven_day_overage_included'
     ? [{ name: i.rateLimitType, used: i.utilization ?? null, status: i.status ?? '', resets_at: Math.round(i.resetsAt ?? 0) }]
     : []
-function told(limits) {
-  const one = (name, w) => (w && w.utilization != null ? [{ name, used: (w.utilization_precise ?? w.utilization) / 100, status: '', resets_at: Math.round(Date.parse(w.resets_at) / 1000) || 0 }] : [])
-  return [
-    ...['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'].flatMap((name) => one(name, limits?.[name])),
-    ...(limits?.model_scoped ?? []).flatMap((w) => one('model:' + w.display_name, w)),
-  ]
-}
-const nextAsk = new Map() // by the token's hash
-async function askLimits(q, token) {
-  const id = createHash('sha256').update(token).digest('hex')
-  if (Date.now() < (nextAsk.get(id) ?? 0)) return []
-  nextAsk.set(id, Date.now() + 5 * 60_000)
-  const said = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
-  if (!said?.rate_limits_available) {
-    nextAsk.set(id, Date.now() + 6 * 60 * 60_000)
-    console.log("motor: a plan's token may not see its limits; what the turns tell of them is still kept")
-  }
-  return told(said?.rate_limits)
-}
 
 function run(ws) {
   const send = (frame) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(frame))
@@ -429,15 +416,9 @@ function run(ws) {
       options.env = { PATH: process.env.PATH, HOME: home, TZ: process.env.TZ, CLAUDE_CONFIG_DIR: join(home, 'claude'), ...m.auth }
     }
     q = claudeSDK.query({ prompt: input, options })
-    const plan = m.auth?.CLAUDE_CODE_OAUTH_TOKEN
-    const limits = (list) => list.length > 0 && send({ type: 'limits', limits: list })
-    let looked = !plan
     for await (const message of q) {
-      if (message.type === 'rate_limit_event') limits(heard(message.rate_limit_info))
-      else send({ type: 'message', message })
-      if (looked || message.type !== 'assistant') continue
-      looked = true // beside the turn, which never waits for it
-      askLimits(q, plan).then(limits, (error) => console.error(`motor: the plan's limits: ${String(error?.message ?? error).slice(0, 200)}`))
+      if (message.type !== 'rate_limit_event') send({ type: 'message', message })
+      else if (heard(message.rate_limit_info).length > 0) send({ type: 'limits', limits: heard(message.rate_limit_info) })
     }
     send({ type: 'done' })
     ws.close()

@@ -19,8 +19,8 @@ export function useUsage(environment: Environment, every: number) {
 
 // A lot shows brighter and too much in red, as in the memory of browsers.
 export const level = (part: number) => (part >= 0.9 ? 2 : part >= 0.75 ? 1 : 0)
-const bars = ['bg-paper-dim', 'bg-paper', 'bg-tijolo']
-const tones = ['', 'text-paper', 'text-tijolo']
+export const bars = ['bg-paper-dim', 'bg-paper', 'bg-tijolo']
+export const tones = ['', 'text-paper', 'text-tijolo']
 
 export function Meter({ label, part, detail }: { label: string; part: number; detail: string }) {
   const percent = Math.round(Math.min(1, Math.max(0, part)) * 100)

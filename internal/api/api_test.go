@@ -1011,7 +1011,7 @@ var signedIn sync.Map
 
 func (motorUp) SignIn(_ context.Context, kind, home string) (claude.SignInCode, error) {
 	signedIn.Store(home, false) // a person now types the code, or pastes it back
-	if kind == "antigravity" {
+	if kind == "antigravity" || kind == "claude" {
 		return claude.SignInCode{URL: "https://accounts.example/o/oauth2/auth", Paste: true}, nil
 	}
 	return claude.SignInCode{URL: "https://auth.example/device", Code: "ABCD-12345"}, nil
@@ -1031,6 +1031,19 @@ func (motorUp) Account(_ context.Context, kind, home string) (claude.Account, er
 		return claude.Account{SignedIn: true, Status: "Logged in using " + kind}, nil
 	}
 	return claude.Account{Status: "Not logged in", Signing: started}, nil
+}
+
+// Limits are of the account that is signed in, whose week has no models apart.
+func (motorUp) Limits(_ context.Context, kind, home string) (claude.Plan, error) {
+	if in, _ := signedIn.Load(home); in != true {
+		return claude.Plan{}, nil
+	}
+	if home == "broken" {
+		return claude.Plan{}, errors.New("sign in again")
+	}
+	half, full := 0.5, 1.0
+	return claude.Plan{SignedIn: true, Account: kind + "@example.com", Limits: []claude.Limit{
+		{Name: "five_hour", Used: &half, ResetsAt: 1800000000}, {Name: "seven_day", Used: &full}}}, nil
 }
 
 func (motorUp) SignOut(_ context.Context, _, home string) error {

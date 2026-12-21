@@ -28,6 +28,11 @@ func (s *Server) spent(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	providers, err := s.q.ListProviders(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	plans := s.lookAtPlans(r.Context(), providers)
 	limits, err := s.q.ListLimits(r.Context())
 	if err != nil {
 		return nil, err
@@ -36,5 +41,6 @@ func (s *Server) spent(_ http.ResponseWriter, r *http.Request) (any, error) {
 		Since  time.Time          `json:"since"`
 		Agents []db.SpentRow      `json:"agents"`
 		Limits []db.ProviderLimit `json:"limits"`
-	}{since, agents, limits}, nil
+		Plans  []plan             `json:"plans"`
+	}{since, agents, limits, plans}, nil
 }

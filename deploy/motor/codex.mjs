@@ -13,7 +13,7 @@
 // agent does its work with Nexus's tools, as on Nexus's own engine.
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -452,4 +452,60 @@ export function codexSignOut(provider) {
     p.on('error', reject)
     p.on('exit', () => resolve({ ok: true }))
   })
+}
+
+// told are the limits of a ChatGPT plan, in Nexus's words: a window is named
+// by how long it lasts, and a limit of its own by its name too.
+export function told(said) {
+  const long = (minutes) => (minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : `minutes:${minutes ?? 0}`)
+  const main = said?.rateLimits
+  const others = Object.values(said?.rateLimitsByLimitId ?? {}).filter((l) => l?.limitName && l.limitId !== main?.limitId)
+  return [main, ...others].flatMap((l) =>
+    [l?.primary, l?.secondary].flatMap((w) =>
+      w ? [{ name: l === main ? long(w.windowDurationMins) : `${long(w.windowDurationMins)}:${l.limitName}`, used: w.usedPercent / 100, status: '', resets_at: Math.round(w.resetsAt ?? 0) }] : [],
+    ),
+  )
+}
+
+// codexLimits asks how much of a provider's plan is used, of Codex's own
+// server for programs (codex app-server): no model is called.
+export async function codexLimits(provider) {
+  const home = homeOf(provider)
+  if (!existsSync(join(home, 'auth.json'))) return { signed_in: false, account: '', limits: [] }
+  const p = spawn(process.execPath, [codexBin, 'app-server'], { cwd: home, env: base(home), stdio: ['pipe', 'pipe', 'ignore'] })
+  const timer = setTimeout(() => p.kill(), 45_000)
+  const waiting = new Map()
+  const ended = new Promise((_, reject) => {
+    p.on('error', reject)
+    p.on('exit', () => reject(new Error("Codex ended before it told the plan's limits")))
+  })
+  ended.catch(() => {})
+  p.stdin.on('error', () => {})
+  let text = ''
+  p.stdout.on('data', (chunk) => {
+    const lines = (text + chunk).split('\n')
+    text = lines.pop()
+    for (const line of lines) {
+      if (!line.trim()) continue
+      const m = JSON.parse(line)
+      waiting.get(m.id)?.(m)
+    }
+  })
+  let last = 0
+  const ask = (method, params) => {
+    const id = ++last
+    const answer = new Promise((resolve, reject) => waiting.set(id, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result))))
+    p.stdin.write(JSON.stringify({ id, method, params }) + '\n')
+    return Promise.race([answer, ended])
+  }
+  try {
+    await ask('initialize', { clientInfo: { name: 'nexus', title: 'Nexus', version: '1' } })
+    p.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n')
+    const limits = told(await ask('account/rateLimits/read'))
+    const { account } = await ask('account/read', {})
+    return { signed_in: true, account: account?.email ?? '', limits }
+  } finally {
+    clearTimeout(timer)
+    p.kill()
+  }
 }

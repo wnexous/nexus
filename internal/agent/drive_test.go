@@ -43,6 +43,9 @@ func (m *fakeMotor) PasteCode(context.Context, string, string, string) (claude.A
 func (m *fakeMotor) Account(context.Context, string, string) (claude.Account, error) {
 	return claude.Account{}, nil
 }
+func (m *fakeMotor) Limits(context.Context, string, string) (claude.Plan, error) {
+	return claude.Plan{}, nil
+}
 func (m *fakeMotor) SignOut(context.Context, string, string) error { return nil }
 
 func (m *fakeMotor) Models(context.Context, string, string) ([]claude.Model, error) {
