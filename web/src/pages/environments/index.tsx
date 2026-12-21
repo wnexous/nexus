@@ -255,7 +255,7 @@ function About() {
 export function EnvironmentForm(props: {
   environment?: Environment
   agents: Agent[]
-  onSaved: () => void
+  onSaved: (slug: string) => void
   onClose: () => void
 }) {
   const { environment } = props
@@ -271,7 +271,7 @@ export function EnvironmentForm(props: {
       if (environment) await api('PUT', '/environments/' + slug, { ...common, enabled: environment.enabled })
       else await api('POST', '/environments', { ...common, slug, kind })
     },
-    onSuccess: props.onSaved,
+    onSuccess: (_, fields) => props.onSaved(fields.slug),
   })
   return (
     <FormDialog

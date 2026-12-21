@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useMemo } from 'react'
 import { createPath, type To, UNSAFE_NavigationContext as NavigationContext } from 'react-router'
+import { tell } from '@/lib/frame'
 import { framed, openWindow, placeOf, settingsHash, thingOf } from '@/lib/places'
 
 // Places makes every link and every navigation of Nexus go where its address
@@ -15,7 +16,7 @@ export function Places({ children }: { children: ReactNode }) {
       if (!place) return false
       if (framed) {
         if (thingOf(place.path) === thingOf(window.location.pathname)) return false
-        window.parent.postMessage({ nexus: 'open', path: place.path }, window.location.origin)
+        tell({ nexus: 'open', path: place.path })
       } else if (place.kind === 'window') openWindow(place.path)
       else navigator.push({ pathname: '/', search: '', hash: settingsHash(place.path) })
       return true

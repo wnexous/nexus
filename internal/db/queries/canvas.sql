@@ -6,14 +6,15 @@ SELECT * FROM canvas_items WHERE id = @id;
 
 -- name: CreateCanvasItem :one
 -- It goes in front of all the others.
-INSERT INTO canvas_items (kind, path, text, color, x, y, w, h, z, created_by, updated_by)
-VALUES (@kind, @path, @text, @color, @x, @y, @w, @h,
+INSERT INTO canvas_items (kind, path, text, color, x, y, w, h, pinned, fit, z, created_by, updated_by)
+VALUES (@kind, @path, @text, @color, @x, @y, @w, @h, @pinned, @fit,
     (SELECT coalesce(max(z), 0) + 1 FROM canvas_items), @who, @who)
 RETURNING *;
 
 -- name: UpdateCanvasItem :one
 -- With front, it goes in front of all the others.
 UPDATE canvas_items AS c SET path = @path, text = @text, color = @color, x = @x, y = @y, w = @w, h = @h,
+    pinned = @pinned, fit = @fit,
     z = CASE WHEN @front::boolean THEN (SELECT coalesce(max(o.z), 0) + 1 FROM canvas_items o) ELSE c.z END,
     updated_by = @who, updated_at = now()
 WHERE c.id = @id

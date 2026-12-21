@@ -45,22 +45,24 @@ func (q *Queries) ClearCanvasAgents(ctx context.Context) error {
 }
 
 const createCanvasItem = `-- name: CreateCanvasItem :one
-INSERT INTO canvas_items (kind, path, text, color, x, y, w, h, z, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-    (SELECT coalesce(max(z), 0) + 1 FROM canvas_items), $9, $9)
-RETURNING id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at
+INSERT INTO canvas_items (kind, path, text, color, x, y, w, h, pinned, fit, z, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+    (SELECT coalesce(max(z), 0) + 1 FROM canvas_items), $11, $11)
+RETURNING id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at, pinned, fit
 `
 
 type CreateCanvasItemParams struct {
-	Kind  string  `json:"kind"`
-	Path  string  `json:"path"`
-	Text  string  `json:"text"`
-	Color string  `json:"color"`
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-	W     float64 `json:"w"`
-	H     float64 `json:"h"`
-	Who   string  `json:"who"`
+	Kind   string  `json:"kind"`
+	Path   string  `json:"path"`
+	Text   string  `json:"text"`
+	Color  string  `json:"color"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	W      float64 `json:"w"`
+	H      float64 `json:"h"`
+	Pinned bool    `json:"pinned"`
+	Fit    bool    `json:"fit"`
+	Who    string  `json:"who"`
 }
 
 // It goes in front of all the others.
@@ -74,6 +76,8 @@ func (q *Queries) CreateCanvasItem(ctx context.Context, arg CreateCanvasItemPara
 		arg.Y,
 		arg.W,
 		arg.H,
+		arg.Pinned,
+		arg.Fit,
 		arg.Who,
 	)
 	var i CanvasItem
@@ -92,6 +96,8 @@ func (q *Queries) CreateCanvasItem(ctx context.Context, arg CreateCanvasItemPara
 		&i.UpdatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Pinned,
+		&i.Fit,
 	)
 	return i, err
 }
@@ -109,7 +115,7 @@ func (q *Queries) DeleteCanvasItem(ctx context.Context, id int64) (int64, error)
 }
 
 const getCanvasItem = `-- name: GetCanvasItem :one
-SELECT id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at FROM canvas_items WHERE id = $1
+SELECT id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at, pinned, fit FROM canvas_items WHERE id = $1
 `
 
 func (q *Queries) GetCanvasItem(ctx context.Context, id int64) (CanvasItem, error) {
@@ -130,6 +136,8 @@ func (q *Queries) GetCanvasItem(ctx context.Context, id int64) (CanvasItem, erro
 		&i.UpdatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Pinned,
+		&i.Fit,
 	)
 	return i, err
 }
@@ -159,7 +167,7 @@ func (q *Queries) ListCanvasAgents(ctx context.Context) ([]CanvasAgent, error) {
 }
 
 const listCanvasItems = `-- name: ListCanvasItems :many
-SELECT id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at FROM canvas_items ORDER BY z, id
+SELECT id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at, pinned, fit FROM canvas_items ORDER BY z, id
 `
 
 func (q *Queries) ListCanvasItems(ctx context.Context) ([]CanvasItem, error) {
@@ -186,6 +194,8 @@ func (q *Queries) ListCanvasItems(ctx context.Context) ([]CanvasItem, error) {
 			&i.UpdatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Pinned,
+			&i.Fit,
 		); err != nil {
 			return nil, err
 		}
@@ -199,23 +209,26 @@ func (q *Queries) ListCanvasItems(ctx context.Context) ([]CanvasItem, error) {
 
 const updateCanvasItem = `-- name: UpdateCanvasItem :one
 UPDATE canvas_items AS c SET path = $1, text = $2, color = $3, x = $4, y = $5, w = $6, h = $7,
-    z = CASE WHEN $8::boolean THEN (SELECT coalesce(max(o.z), 0) + 1 FROM canvas_items o) ELSE c.z END,
-    updated_by = $9, updated_at = now()
-WHERE c.id = $10
-RETURNING id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at
+    pinned = $8, fit = $9,
+    z = CASE WHEN $10::boolean THEN (SELECT coalesce(max(o.z), 0) + 1 FROM canvas_items o) ELSE c.z END,
+    updated_by = $11, updated_at = now()
+WHERE c.id = $12
+RETURNING id, kind, path, text, color, x, y, w, h, z, created_by, updated_by, created_at, updated_at, pinned, fit
 `
 
 type UpdateCanvasItemParams struct {
-	Path  string  `json:"path"`
-	Text  string  `json:"text"`
-	Color string  `json:"color"`
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-	W     float64 `json:"w"`
-	H     float64 `json:"h"`
-	Front bool    `json:"front"`
-	Who   string  `json:"who"`
-	ID    int64   `json:"id"`
+	Path   string  `json:"path"`
+	Text   string  `json:"text"`
+	Color  string  `json:"color"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	W      float64 `json:"w"`
+	H      float64 `json:"h"`
+	Pinned bool    `json:"pinned"`
+	Fit    bool    `json:"fit"`
+	Front  bool    `json:"front"`
+	Who    string  `json:"who"`
+	ID     int64   `json:"id"`
 }
 
 // With front, it goes in front of all the others.
@@ -228,6 +241,8 @@ func (q *Queries) UpdateCanvasItem(ctx context.Context, arg UpdateCanvasItemPara
 		arg.Y,
 		arg.W,
 		arg.H,
+		arg.Pinned,
+		arg.Fit,
 		arg.Front,
 		arg.Who,
 		arg.ID,
@@ -248,6 +263,8 @@ func (q *Queries) UpdateCanvasItem(ctx context.Context, arg UpdateCanvasItemPara
 		&i.UpdatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Pinned,
+		&i.Fit,
 	)
 	return i, err
 }

@@ -34,8 +34,10 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useApprovals } from '@/lib/approvals'
 import { type Agent, api, ApiError, type Browsers, type Profile, type User } from '@/lib/api'
 import { useLive } from '@/lib/events'
+import { tell, useTall } from '@/lib/frame'
 import { language, setLanguage, t, tn } from '@/lib/i18n'
 import { Looks, looksFor } from '@/lib/marks'
+import { shortcutOf } from '@/lib/keys'
 import { framed, openWindow, placeOf, settingsAt, settingsHash } from '@/lib/places'
 import { turnState, useNow } from '@/lib/turns'
 import AgentPage from '@/pages/agent'
@@ -157,16 +159,26 @@ function Main({ user }: { user: User }) {
 // tells the canvas where it went.
 function Framed() {
   const { pathname, search } = useLocation()
+  useEffect(() => tell({ nexus: 'route', path: pathname + search }), [pathname, search])
+  // The keys of the canvas work here too.
   useEffect(() => {
-    window.parent.postMessage({ nexus: 'route', path: pathname + search }, location.origin)
-  }, [pathname, search])
-  // The map, the chat, a browser and a phone take the whole window; the rest
-  // is a sheet with a margin.
-  const whole = /^\/(map|chat|browsers|phones)(\/|$)/.test(pathname)
+    const pressed = (e: KeyboardEvent) => {
+      const key = shortcutOf(e)
+      if (!key) return
+      e.preventDefault()
+      tell({ nexus: 'key', key })
+    }
+    window.addEventListener('keydown', pressed)
+    return () => window.removeEventListener('keydown', pressed)
+  }, [])
+  // The map, the chat, an agent, a browser and a phone take the whole window;
+  // the rest is a sheet with a margin.
+  const whole = /^\/(map|chat|agents|browsers|phones)(\/|$)/.test(pathname)
+  const tall = useTall()
   const place = placeOf(pathname + search)
   if (place && place.path !== pathname + search) return <Navigate to={place.path} replace />
   return (
-    <div className={whole ? undefined : 'page mx-auto w-full max-w-6xl px-4 pt-4 pb-10 sm:px-6'}>
+    <div ref={whole ? undefined : tall} className={whole ? undefined : 'page mx-auto w-full max-w-6xl px-4 pt-4 pb-10 sm:px-6'}>
       <Suspense fallback={null}>
         <Routes>
           {windows.map((page) => (

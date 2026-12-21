@@ -264,6 +264,7 @@ func (s *Server) routes() []route {
 
 		{"GET /api/canvas", s.getCanvas, all},
 		{"POST /api/canvas/items", s.createCanvasItem, all},
+		{"PUT /api/canvas/items", s.updateCanvasItems, all},
 		{"PUT /api/canvas/items/{id}", s.updateCanvasItem, all},
 		{"DELETE /api/canvas/items/{id}", s.deleteCanvasItem, all},
 		{"PUT /api/canvas/agents", s.setCanvasAgents, all},

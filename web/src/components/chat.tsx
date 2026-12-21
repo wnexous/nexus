@@ -33,12 +33,13 @@ function heard(settings: Settings) {
   return settings.listen.length ? settings.listen : [settings.type]
 }
 
-// The settings are remembered in this browser.
-function useSettings() {
+// The settings are remembered in this browser: those of the chat, and those
+// of the conversation in the window of each agent.
+function useSettings(key = 'chat') {
   const [settings, setSettings] = useState<Settings>(() => {
     const defaults = { listen: [], type: 'chat', agents: [] }
     try {
-      return { ...defaults, ...JSON.parse(localStorage.getItem('chat') ?? '{}') }
+      return { ...defaults, ...JSON.parse(localStorage.getItem(key) ?? '{}') }
     } catch {
       return defaults
     }
@@ -47,7 +48,7 @@ function useSettings() {
     const next = { ...settings, ...changes }
     setSettings(next)
     try {
-      localStorage.setItem('chat', JSON.stringify(next))
+      localStorage.setItem(key, JSON.stringify(next))
     } catch {
       // Then they are only kept until the page is closed.
     }
@@ -194,6 +195,14 @@ export function ChatPage() {
   )
 }
 
+// AgentChat is the conversation with one agent, in its window: it fills what
+// is around it, and says nothing of who it is with, which is already there.
+export function AgentChat({ slug }: { slug: string }) {
+  const [settings, change] = useSettings('chat:' + slug)
+  const list = useEvents({ types: heard(settings), agent: slug, status: '' })
+  return <Chat settings={settings} change={change} list={list} focus={slug} alone />
+}
+
 // FloatingChat is the chat, over every page: a window at the bottom right, or
 // from the bottom on a phone, that minimises to a button. The button counts
 // what arrived, of what the chat listens to and no person wrote, since the
@@ -309,6 +318,7 @@ function Chat(props: {
   focus: string
   onMinimise?: () => void // none where it can't be minimised, as in a window of the desk
   docked?: boolean // undefined where it can't be docked, on a phone
+  alone?: boolean // with one agent only, whose name is around it
 }) {
   const { settings, change, list, focus } = props
   const [filtering, setFiltering] = useState(false)
@@ -387,32 +397,38 @@ function Chat(props: {
   })
   const working = (agents.data ?? []).filter((a) => a.enabled && a.turn?.status === 'running' && (!focus || a.slug === focus))
 
+  const filter = (
+    <IconButton
+      label={heard(settings).length ? t('Listening to {types}', { types: heard(settings).join(', ') }) : t('Listening to all events')}
+      icon={ListFilter}
+      className={settings.listen.length && !settings.listen.includes('*') ? 'text-paper' : 'text-muted-foreground'}
+      aria-pressed={filtering}
+      onClick={() => setFiltering(!filtering)}
+    />
+  )
+
   return (
     <>
-      <header className="flex min-w-0 items-center gap-1 border-b px-4 py-2.5">
-        {agent ? <Heading agent={agent} /> : <h2 className="flex-1 text-base font-semibold">Chat</h2>}
-        <IconButton
-          label={heard(settings).length ? t('Listening to {types}', { types: heard(settings).join(', ') }) : t('Listening to all events')}
-          icon={ListFilter}
-          className={settings.listen.length && !settings.listen.includes('*') ? 'text-paper' : 'text-muted-foreground'}
-          aria-pressed={filtering}
-          onClick={() => setFiltering(!filtering)}
-        />
-        {props.docked !== undefined && (
-          <IconButton
-            label={props.docked ? t('Float the chat') : t('Dock the chat at the right')}
-            icon={props.docked ? PictureInPicture2 : PanelRight}
-            onClick={() => setLayout({ docked: !props.docked })}
-          />
-        )}
-        {props.onMinimise && <IconButton label={t('Minimize')} icon={Minus} onClick={props.onMinimise} />}
-      </header>
+      {!props.alone && (
+        <header className="flex min-w-0 items-center gap-1 border-b px-4 py-2.5">
+          {agent ? <Heading agent={agent} /> : <h2 className="flex-1 text-base font-semibold">Chat</h2>}
+          {filter}
+          {props.docked !== undefined && (
+            <IconButton
+              label={props.docked ? t('Float the chat') : t('Dock the chat at the right')}
+              icon={props.docked ? PictureInPicture2 : PanelRight}
+              onClick={() => setLayout({ docked: !props.docked })}
+            />
+          )}
+          {props.onMinimise && <IconButton label={t('Minimize')} icon={Minus} onClick={props.onMinimise} />}
+        </header>
+      )}
       {filtering && (
         <div className="border-b px-4 py-3">
           <Listen types={settings.listen} sends={settings.type} onChange={(listen) => change({ listen })} />
         </div>
       )}
-      <Rail agents={agents.data ?? []} focus={focus} onChoose={choose} />
+      {!props.alone && <Rail agents={agents.data ?? []} focus={focus} onChoose={choose} />}
 
       {/* Reversed: it starts, and stays, at the newest event. */}
       <div
@@ -494,7 +510,10 @@ function Chat(props: {
           />
           <IconButton type="submit" label={send.isPending && files.length ? t('Sending the files...') : t('Send')} icon={SendHorizontal} className="mb-1.5" disabled={send.isPending || !agents.data} />
         </div>
-        <Kind type={settings.type} agent={agent} onChange={(type) => change({ type })} />
+        <div className="flex items-center justify-between gap-2">
+          <Kind type={settings.type} agent={agent} onChange={(type) => change({ type })} />
+          {props.alone && filter}
+        </div>
       </form>
     </>
   )

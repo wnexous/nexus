@@ -120,4 +120,5 @@ export default {
     "Só aparecem as suas assinaturas Gemini: é onde esse motor roda.",
   "They come after agy's own instructions, which it lets only add to, and before Nexus's and the agent's. Empty: agy's own, with Nexus's after them. Takes effect from the next conversation.":
     "Vêm depois das instruções do próprio agy, que só deixa acrescentar, e antes das do Nexus e do agente. Vazio: as do agy, com as do Nexus depois. Vale a partir da próxima conversa.",
+  'No agent uses it': 'Nenhum agente usa',
 }

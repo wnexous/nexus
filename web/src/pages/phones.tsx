@@ -192,7 +192,7 @@ function Preview({ phone }: { phone: Phone }) {
 }
 
 // PhoneForm edits a phone, or makes a new one.
-function PhoneForm(props: { phone?: Phone; agents: Agent[]; environments: Environment[]; onSaved: () => void; onClose: () => void }) {
+export function PhoneForm(props: { phone?: Phone; agents: Agent[]; environments: Environment[]; onSaved: (slug: string) => void; onClose: () => void }) {
   const { phone } = props
   const [agents, setAgents] = useState(phone?.agents ?? [])
   const [all, setAll] = useState(phone?.all_agents ?? false)
@@ -203,7 +203,7 @@ function PhoneForm(props: { phone?: Phone; agents: Agent[]; environments: Enviro
       const [width, height] = (fields.size || '720x1440').split('x').map(Number)
       return api('POST', '/phones', { ...common, slug: fields.slug, environment: fields.environment, width, height, dpi: 320 })
     },
-    onSuccess: props.onSaved,
+    onSuccess: (_, fields) => props.onSaved(fields.slug),
   })
   return (
     <FormDialog title={phone ? phone.name : t('New phone')} submit={t('Save')} pending={save.isPending} onSubmit={save.mutate} onClose={props.onClose}>

@@ -742,26 +742,34 @@ GET /ws/phones/{slug}
 The web app is one endless canvas that everyone shares. On it are windows, each showing a thing of
 Nexus by its path: /agents/{slug}, /browsers/{slug} and /phones/{slug} (live), /environments/{slug}
 (what its machine uses), /control (all of them, to turn on and off), /chat, /now, /tasks, /files,
-/events and /map. What is set, like /engines, opens in the settings, over it. And notes of text, each at x and y, w wide and h high,
-in the canvas's units (at zoom 1, pixels). z is the order in which they cover each other: the
-highest is in front. People see who else has it open and where each one's mouse is. An agent may
+/events and /map. What is set, like /engines, opens in the settings, over it. There are notes of text too, and areas: a named, colored ground
+behind the rest. Each is at x and y, w wide and h high, in the canvas's units (at zoom 1, pixels). z
+is the order in which windows and notes cover each other: the highest is in front. What has its
+middle in an area is of it, and so is a smaller area whole in it. People see who else has it open and where each one's mouse is. An agent may
 see it only if it was given, and change it only if it was given that too.
 
 GET /api/canvas
-: {items, agents, people}. Each item has id, kind (window or note), path (of a window), text and
-  color (of a note), x, y, w, h, z, created_by, updated_by (a person's handle or agent:<slug>),
+: {items, agents, people}. Each item has id, kind (window, note or area), path (of a window), text and
+  color (of a note; the text of an area is its name), x, y, w, h, z, pinned (it stays where it is,
+  with its size), fit (a window as high as what it shows, up to 1600), created_by, updated_by (a person's handle or agent:<slug>),
   created_at and updated_at. agents are the agents given it: {agent_slug, can_change}. people are
   who has it open now: {id, who, name, cursor {x, y}, view {x, y, zoom}}, view being the middle of
   what they see.
 
 POST /api/canvas/items
-: {kind (window or note), path (a window's page, starting with /), text and color (a note's: yellow,
-  green, blue, pink, purple or empty), x, y, w, h}. A window is 640 by 480 if not given, a note 260
-  by 180; without x and y it goes to the right of all there is. It goes in front. Answers the item.
+: {kind (window, note or area), path (a window's page, starting with /), text and color (a note's or
+  an area's: yellow, green, blue, pink, purple or empty), x, y, w, h, pinned, fit}. A window is 640 by
+  480 if not given, a note 260 by 180, an area 1200 by 800; without x and y it goes to the right of all there is. It goes in front. Answers the item.
 
 PUT /api/canvas/items/{id}
-: {path, text, color, x, y, w, h, front}: only what is given changes; with front: true it goes in
-  front of the others. Answers the item.
+: {path, text, color, x, y, w, h, pinned, fit, front, along}: only what is given changes; with
+  front: true it goes in front of the others, and with along: true what is in an area goes along
+  when it is moved, but for what is pinned. What is pinned isn't moved nor resized: 409, unless
+  pinned: false comes too. Answers the item.
+
+PUT /api/canvas/items
+: {items: [{id, ...}]}: changes up to 1000 items at once, all or none, each with what the route above
+  takes. Answers the items, and then those that went along with an area.
 
 DELETE /api/canvas/items/{id}
 : Takes it off the canvas.
@@ -774,10 +782,10 @@ PUT /api/canvas/agents
 GET /ws/canvas
 : A WebSocket, for people: the canvas live. It sends, as JSON: {type: "hello", you, peers} at once;
   {type: "join", peer} and {type: "leave", id} as people open and close it; {type: "cursor", id,
-  cursor} and {type: "view", id, view} as they move; {type: "drag", id, item, x, y, w, h} while one
-  drags or resizes an item; {type: "item", item, by} and {type: "removed", id, x, y, by} as items
+  cursor} and {type: "view", id, view} as they move; {type: "drag", id, items: [{id, x, y, w, h}]}
+  while one drags or resizes items; {type: "item", item, by} and {type: "removed", id, x, y, by} as items
   change; and {type: "agents"} when the agents given it change. It takes {type: "cursor", x, y}
-  (without x and y, the mouse left), {type: "view", x, y, zoom} and {type: "drag", item, x, y, w, h}.
+  (without x and y, the mouse left), {type: "view", x, y, zoom} and {type: "drag", items}.
 
 ## Files
 

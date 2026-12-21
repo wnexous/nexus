@@ -111,11 +111,11 @@ it again because of a pause.
 	}
 	switch canvas {
 	case "see":
-		sb.WriteString("- See the canvas, the desk everyone in Nexus shares, with windows of its pages and notes: canvas_read.\n")
+		sb.WriteString("- See the canvas, the desk everyone in Nexus shares, with windows of its pages, notes and areas: canvas_read.\n")
 	case "change":
-		sb.WriteString("- Use the canvas, the desk everyone in Nexus shares and sees live: canvas_read shows its windows, notes and\n" +
-			"  who is looking; canvas_open opens a page of Nexus in a window there, canvas_note puts a note, canvas_move\n" +
-			"  and canvas_close arrange them.\n")
+		sb.WriteString("- Use the canvas, the desk everyone in Nexus shares and sees live: canvas_read shows its windows, notes,\n" +
+			"  areas and who is looking; canvas_open opens a page of Nexus in a window there, canvas_note puts a note,\n" +
+			"  canvas_area a named area around some of them, canvas_move and canvas_close arrange them.\n")
 	}
 	sb.WriteString(`- Read a web page or search the web: web_fetch.
 - Keep notes and files: fs_list, fs_read, fs_write, fs_append, fs_delete. Find a file by what it

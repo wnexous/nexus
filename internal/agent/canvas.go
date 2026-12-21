@@ -10,7 +10,7 @@ import (
 )
 
 // The tools of the canvas: the desk that everyone in Nexus shares, with
-// windows that show its pages and notes of text. An agent given it sees what
+// windows that show its pages, notes of text and named areas. An agent given it sees what
 // is on it and who is looking; one given it to change also opens, moves and
 // closes what is there. What it does there, people see live, with its
 // mouse where it acted.
@@ -39,6 +39,17 @@ type (
 		W     *float64 `json:"w"`
 		H     *float64 `json:"h"`
 		Front bool     `json:"front"`
+		// Set, it stays where it is, or no longer does.
+		Pinned *bool `json:"pinned"`
+	}
+	canvasAreaArgs struct {
+		ID    int64    `json:"id"`
+		Name  *string  `json:"name"`
+		Color *string  `json:"color"`
+		X     *float64 `json:"x"`
+		Y     *float64 `json:"y"`
+		W     *float64 `json:"w"`
+		H     *float64 `json:"h"`
 	}
 	canvasIDArgs struct {
 		ID int64 `json:"id"`
@@ -56,6 +67,8 @@ type canvasItem struct {
 	Y         float64 `json:"y"`
 	W         float64 `json:"w"`
 	H         float64 `json:"h"`
+	Pinned    bool    `json:"pinned"`
+	Fit       bool    `json:"fit"`
 	CreatedBy string  `json:"created_by"`
 	UpdatedBy string  `json:"updated_by"`
 }
@@ -64,7 +77,7 @@ func init() {
 	registry = append(registry,
 		tool{
 			name: "canvas_read", effect: reads, needs: "canvas", args: noArgs{},
-			def: `{"type":"function","function":{"name":"canvas_read","description":"See what is on the canvas, the desk everyone in Nexus shares: its windows, each showing a page of Nexus, and its notes, each with its number, where it is and its size, and who is looking at it now and where their mouse is. Positions are in the canvas's units, x to the right and y down.","parameters":{"type":"object","properties":{}}}}`,
+			def: `{"type":"function","function":{"name":"canvas_read","description":"See what is on the canvas, the desk everyone in Nexus shares: its windows, each showing a page of Nexus, its notes and its areas, which are named grounds behind them, each with its number, where it is and its size, and who is looking at it now and where their mouse is. Positions are in the canvas's units, x to the right and y down.","parameters":{"type":"object","properties":{}}}}`,
 			run: with(func(ctx context.Context, t *turn, _ noArgs) (string, error) {
 				return t.canvasRead(ctx)
 			}),
@@ -95,16 +108,32 @@ func init() {
 			}),
 		},
 		tool{
+			name: "canvas_area", effect: outside, needs: "canvas.change", args: canvasAreaArgs{},
+			check: "canvas_read shows what is on the canvas: look for the area there.",
+			def:   `{"type":"function","function":{"name":"canvas_area","description":"Put a named area on the canvas, a colored ground behind windows and notes that groups those in it, or with id change one that is there. To group what is there, give x, y, w and h that go around it, with some room. It is 1200 by 800 if not given.","parameters":{"type":"object","properties":{"id":{"type":"integer","description":"the number of an area to change (optional)"},"name":{"type":"string"},"color":{"type":"string","enum":["","yellow","green","blue","pink","purple"]},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}}`,
+			run: with(func(ctx context.Context, t *turn, a canvasAreaArgs) (string, error) {
+				fields := map[string]any{"text": a.Name, "color": a.Color, "x": a.X, "y": a.Y, "w": a.W, "h": a.H}
+				if a.ID > 0 {
+					return t.canvasSave(ctx, http.MethodPut, fmt.Sprintf("/api/canvas/items/%d", a.ID), fields)
+				}
+				if a.Name == nil {
+					return "error: a new area needs its name", nil
+				}
+				fields["kind"] = "area"
+				return t.canvasSave(ctx, http.MethodPost, "/api/canvas/items", fields)
+			}),
+		},
+		tool{
 			name: "canvas_move", effect: repeats, needs: "canvas.change", args: canvasMoveArgs{},
-			def: `{"type":"function","function":{"name":"canvas_move","description":"Move or resize a window or a note of the canvas by its number, from canvas_read: give only what changes. With front it goes in front of the others.","parameters":{"type":"object","properties":{"id":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"},"front":{"type":"boolean"}},"required":["id"]}}}`,
+			def: `{"type":"function","function":{"name":"canvas_move","description":"Move or resize a window, a note or an area of the canvas by its number, from canvas_read: give only what changes. With front it goes in front of the others. What is in an area (its middle is there) goes along when the area is moved. What a person pinned stays: with pinned false it is unpinned, which you do only if asked.","parameters":{"type":"object","properties":{"id":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"},"front":{"type":"boolean"},"pinned":{"type":"boolean"}},"required":["id"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a canvasMoveArgs) (string, error) {
 				return t.canvasSave(ctx, http.MethodPut, fmt.Sprintf("/api/canvas/items/%d", a.ID), map[string]any{
-					"x": a.X, "y": a.Y, "w": a.W, "h": a.H, "front": a.Front})
+					"x": a.X, "y": a.Y, "w": a.W, "h": a.H, "front": a.Front, "pinned": a.Pinned, "along": true})
 			}),
 		},
 		tool{
 			name: "canvas_close", effect: repeats, needs: "canvas.change", args: canvasIDArgs{},
-			def: `{"type":"function","function":{"name":"canvas_close","description":"Close a window or take a note off the canvas, by its number from canvas_read.","parameters":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}}`,
+			def: `{"type":"function","function":{"name":"canvas_close","description":"Close a window or take a note or an area off the canvas, by its number from canvas_read. What is in an area stays.","parameters":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a canvasIDArgs) (string, error) {
 				status, out, err := t.canvasCall(ctx, http.MethodDelete, fmt.Sprintf("/api/canvas/items/%d", a.ID), nil)
 				if err != nil || status >= 300 {
@@ -144,6 +173,8 @@ func isNil(v any) bool {
 		return v == nil
 	case *string:
 		return v == nil
+	case *bool:
+		return v == nil
 	case bool:
 		return !v
 	}
@@ -178,6 +209,12 @@ func (t *turn) canvasSave(ctx context.Context, method, path string, body map[str
 
 func (i canvasItem) line() string {
 	where := fmt.Sprintf("at %g,%g, %gx%g", round(i.X), round(i.Y), round(i.W), round(i.H))
+	if i.Pinned {
+		where += ", pinned"
+	}
+	if i.Fit {
+		where += ", as high as what it shows"
+	}
 	if i.Kind == "window" {
 		return fmt.Sprintf("#%d window showing %s %s", i.ID, i.Path, where)
 	}
@@ -189,7 +226,7 @@ func (i canvasItem) line() string {
 	if i.Color != "" {
 		color = ", " + i.Color
 	}
-	return fmt.Sprintf("#%d note %s%s: %q", i.ID, where, color, text)
+	return fmt.Sprintf("#%d %s %s%s: %q", i.ID, i.Kind, where, color, text)
 }
 
 func round(v float64) float64 { return float64(int64(v)) }
@@ -242,7 +279,7 @@ func (t *turn) canvasRead(ctx context.Context) (string, error) {
 	for _, a := range canvas.Agents {
 		if a.Agent == t.agent {
 			if a.CanChange {
-				sb.WriteString("You may change it: canvas_open, canvas_note, canvas_move and canvas_close.\n")
+				sb.WriteString("You may change it: canvas_open, canvas_note, canvas_area, canvas_move and canvas_close.\n")
 			} else {
 				sb.WriteString("You may only see it.\n")
 			}

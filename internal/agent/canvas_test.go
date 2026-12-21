@@ -22,7 +22,8 @@ func TestCanvasTools(t *testing.T) {
 		switch {
 		case r.Method == "GET":
 			io.WriteString(w, `{"items":[{"id":3,"kind":"window","path":"/chat","x":0,"y":0,"w":640,"h":480,"created_by":"joao","updated_by":"joao"},
-				{"id":4,"kind":"note","text":"comprar\npão","color":"yellow","x":680.5,"y":0,"w":260,"h":180,"created_by":"agent:ana","updated_by":"agent:ana"}],
+				{"id":4,"kind":"note","text":"comprar\npão","color":"yellow","x":680.5,"y":0,"w":260,"h":180,"created_by":"agent:ana","updated_by":"agent:ana"},
+				{"id":6,"kind":"area","text":"Vendas","x":0,"y":0,"w":1200,"h":800,"pinned":true,"created_by":"joao","updated_by":"joao"}],
 				"agents":[{"agent_slug":"ana","can_change":true}],"people":[{"name":"João","cursor":{"x":10,"y":20}}]}`)
 		case r.URL.Path == "/api/canvas/items/9":
 			w.WriteHeader(http.StatusNotFound)
@@ -37,7 +38,7 @@ func TestCanvasTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"#3 window showing /chat at 0,0, 640x480 (by joao)", `#4 note at 680,0, 260x180, yellow: "comprar pão" (by ana)`,
-		"João (mouse at 10,20)", "You may change it"} {
+		`#6 area at 0,0, 1200x800, pinned: "Vendas" (by joao)`, "João (mouse at 10,20)", "You may change it"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("read lacks %q:\n%s", want, out)
 		}
@@ -66,10 +67,15 @@ func TestCanvasTools(t *testing.T) {
 	if out := run("canvas_note", map[string]any{"color": "blue"}); !strings.Contains(out, "needs its text") {
 		t.Errorf("a note without text: %q", out)
 	}
+	if out := run("canvas_area", map[string]any{"color": "blue"}); !strings.Contains(out, "needs its name") {
+		t.Errorf("an area without a name: %q", out)
+	}
+	run("canvas_area", map[string]any{"name": "Vendas", "w": 900})
 	want := []string{
 		"GET /api/canvas  ana",
 		`POST /api/canvas/items {"kind":"window","path":"/tasks"} ana`,
-		`PUT /api/canvas/items/9 {"x":1} ana`,
+		`PUT /api/canvas/items/9 {"along":true,"x":1} ana`,
+		`POST /api/canvas/items {"kind":"area","text":"Vendas","w":900} ana`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

@@ -379,18 +379,20 @@ export type PhoneState = {
 export type Phones = { phones: Phone[]; image: string; memory: string }
 
 // The canvas: the desk everyone shares, with windows that show pages of
-// Nexus and notes of text, in the canvas's units.
+// Nexus, notes of text and areas behind them, in the canvas's units.
 export type CanvasItem = {
   id: number
-  kind: 'window' | 'note'
+  kind: 'window' | 'note' | 'area'
   path: string // of a window
-  text: string // of a note
+  text: string // of a note; of an area, its name
   color: '' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple'
   x: number
   y: number
   w: number
   h: number
   z: number
+  pinned: boolean // it stays where it is, with its size
+  fit: boolean // a window as high as what it shows
   created_by: string // a person's handle or agent:<slug>
   updated_by: string
   created_at: string

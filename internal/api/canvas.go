@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -22,11 +23,11 @@ import (
 )
 
 // The canvas: one board that everyone shares, as the desk of the web app.
-// Its windows, each a page of Nexus, and its notes are kept here; who is
+// Its windows, each a page of Nexus, its notes and its areas are kept here; who is
 // looking at it, where each one's mouse is and what each one is dragging go
 // only live, between the browsers that have it open.
 
-// noteColors are the colors a note may have; "" is the plain one.
+// noteColors are the colors a note or an area may have; "" is the plain one.
 var noteColors = []string{"", "yellow", "green", "blue", "pink", "purple"}
 
 // actor is who changes the canvas: agent:<slug>, a person's handle, or api
@@ -86,6 +87,10 @@ type canvasInput struct {
 	Y     *float64 `json:"y"`
 	W     *float64 `json:"w"`
 	H     *float64 `json:"h"`
+	// Pinned, it stays where it is, with its size.
+	Pinned *bool `json:"pinned"`
+	// A window with fit is as high as what it shows: who has it open tells.
+	Fit *bool `json:"fit"`
 }
 
 // check refuses what the canvas can't hold. A window shows a page of Nexus
@@ -98,10 +103,16 @@ func (in canvasInput) check(kind string) error {
 		}
 	}
 	if kind == "window" && (in.Text != nil || in.Color != nil) {
-		return fail(http.StatusBadRequest, "a window has no text nor color: those are of notes")
+		return fail(http.StatusBadRequest, "a window has no text nor color: those are of notes and areas")
 	}
-	if kind == "note" && in.Path != nil {
-		return fail(http.StatusBadRequest, "a note has no path: that is of windows")
+	if kind != "window" && in.Path != nil {
+		return fail(http.StatusBadRequest, "only a window has a path")
+	}
+	if kind != "window" && deref(in.Fit) {
+		return fail(http.StatusBadRequest, "only a window has fit")
+	}
+	if kind == "area" && in.Text != nil && len(*in.Text) > 200 {
+		return fail(http.StatusBadRequest, "the name of an area, its text, has up to 200 bytes")
 	}
 	if in.Text != nil && len(*in.Text) > 20000 {
 		return fail(http.StatusBadRequest, "a note has up to 20000 bytes")
@@ -124,14 +135,14 @@ func (in canvasInput) check(kind string) error {
 
 func (s *Server) createCanvasItem(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Kind string `json:"kind"` // window or note
+		Kind string `json:"kind"` // window, note or area
 		canvasInput
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	if in.Kind != "window" && in.Kind != "note" {
-		return nil, fail(http.StatusBadRequest, "kind is window or note")
+	if !slices.Contains([]string{"window", "note", "area"}, in.Kind) {
+		return nil, fail(http.StatusBadRequest, "kind is window, note or area")
 	}
 	if in.Kind == "window" && in.Path == nil {
 		return nil, fail(http.StatusBadRequest, "a window needs the path of the page it shows, like /agents/heitor")
@@ -143,11 +154,14 @@ func (s *Server) createCanvasItem(_ http.ResponseWriter, r *http.Request) (any, 
 		return nil, err
 	}
 	w, h := 640.0, 480.0
-	if in.Kind == "note" {
+	switch in.Kind {
+	case "note":
 		w, h = 260, 180
+	case "area":
+		w, h = 1200, 800
 	}
 	p := db.CreateCanvasItemParams{Kind: in.Kind, Path: deref(in.Path), Text: deref(in.Text), Color: deref(in.Color),
-		W: derefOr(in.W, w), H: derefOr(in.H, h), Who: actor(r)}
+		W: derefOr(in.W, w), H: derefOr(in.H, h), Pinned: deref(in.Pinned), Fit: deref(in.Fit), Who: actor(r)}
 	if in.X == nil || in.Y == nil {
 		// Where nothing is: to the right of all there is.
 		items, err := s.q.ListCanvasItems(r.Context())
@@ -174,11 +188,16 @@ func (s *Server) createCanvasItem(_ http.ResponseWriter, r *http.Request) (any, 
 	return item, nil
 }
 
+// canvasChange is what changes of an item.
+type canvasChange struct {
+	Front bool `json:"front"` // bring it in front of the others
+	// Of an area that moves: what is in it goes along.
+	Along bool `json:"along"`
+	canvasInput
+}
+
 func (s *Server) updateCanvasItem(_ http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct {
-		Front bool `json:"front"` // bring it in front of the others
-		canvasInput
-	}
+	var in canvasChange
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
@@ -186,29 +205,114 @@ func (s *Server) updateCanvasItem(_ http.ResponseWriter, r *http.Request) (any, 
 	if err != nil {
 		return nil, err
 	}
+	items, err := s.changeCanvas(r, []int64{id}, []canvasChange{in})
+	if err != nil {
+		return nil, err
+	}
+	return items[0], nil
+}
+
+// updateCanvasItems changes many items at once, all or none, as when an area
+// is moved with what is in it.
+func (s *Server) updateCanvasItems(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Items []struct {
+			ID int64 `json:"id"`
+			canvasChange
+		} `json:"items"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	if len(in.Items) == 0 || len(in.Items) > 1000 {
+		return nil, fail(http.StatusBadRequest, "items is a list of 1 to 1000 items, each with its id and what changes")
+	}
+	ids, changes := make([]int64, len(in.Items)), make([]canvasChange, len(in.Items))
+	for i, item := range in.Items {
+		ids[i], changes[i] = item.ID, item.canvasChange
+	}
+	return s.changeCanvas(r, ids, changes)
+}
+
+// changeCanvas changes the items and tells everyone. It answers them, those
+// asked for first, and then what went along with an area.
+func (s *Server) changeCanvas(r *http.Request, ids []int64, changes []canvasChange) ([]db.CanvasItem, error) {
 	if err := s.canvasAllowed(r, true); err != nil {
 		return nil, err
 	}
-	var item db.CanvasItem
-	err = s.inTx(r.Context(), func(q *db.Queries) error {
-		was, err := q.GetCanvasItem(r.Context(), id)
-		if err != nil {
-			return err
+	var items, along []db.CanvasItem
+	err := s.inTx(r.Context(), func(q *db.Queries) error {
+		for i, id := range ids {
+			was, err := q.GetCanvasItem(r.Context(), id)
+			if err != nil {
+				return err
+			}
+			in := changes[i]
+			if err := in.check(was.Kind); err != nil {
+				return err
+			}
+			is := changedItem(was, in.canvasInput)
+			// The height of a window with fit is what it shows, pinned or not.
+			if was.Pinned && is.Pinned && (is.X != was.X || is.Y != was.Y || is.W != was.W || is.H != was.H && !is.Fit) {
+				return fail(http.StatusConflict, fmt.Sprintf("#%d is pinned: unpin it, with pinned: false, to move or resize it", id))
+			}
+			item, err := q.UpdateCanvasItem(r.Context(), canvasUpdate(is, in.Front, actor(r)))
+			if err != nil {
+				return err
+			}
+			items = append(items, item)
+			if !in.Along || was.Kind != "area" || is.X == was.X && is.Y == was.Y {
+				continue
+			}
+			all, err := q.ListCanvasItems(r.Context())
+			if err != nil {
+				return err
+			}
+			for _, o := range all {
+				if o.ID == id || o.Pinned || !isIn(o, was) {
+					continue
+				}
+				o.X, o.Y = o.X+is.X-was.X, o.Y+is.Y-was.Y
+				moved, err := q.UpdateCanvasItem(r.Context(), canvasUpdate(o, false, actor(r)))
+				if err != nil {
+					return err
+				}
+				along = append(along, moved)
+			}
 		}
-		if err := in.check(was.Kind); err != nil {
-			return err
-		}
-		item, err = q.UpdateCanvasItem(r.Context(), db.UpdateCanvasItemParams{ID: id,
-			Path: derefOr(in.Path, was.Path), Text: derefOr(in.Text, was.Text), Color: derefOr(in.Color, was.Color),
-			X: derefOr(in.X, was.X), Y: derefOr(in.Y, was.Y), W: derefOr(in.W, was.W), H: derefOr(in.H, was.H),
-			Front: in.Front, Who: actor(r)})
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.canvas.changed(item, item.UpdatedBy)
-	return item, nil
+	items = append(items, along...)
+	for _, item := range items {
+		s.canvas.changed(item, item.UpdatedBy)
+	}
+	return items, nil
+}
+
+func changedItem(was db.CanvasItem, in canvasInput) db.CanvasItem {
+	was.Path, was.Text, was.Color = derefOr(in.Path, was.Path), derefOr(in.Text, was.Text), derefOr(in.Color, was.Color)
+	was.X, was.Y, was.W, was.H = derefOr(in.X, was.X), derefOr(in.Y, was.Y), derefOr(in.W, was.W), derefOr(in.H, was.H)
+	was.Pinned, was.Fit = derefOr(in.Pinned, was.Pinned), derefOr(in.Fit, was.Fit)
+	return was
+}
+
+func canvasUpdate(i db.CanvasItem, front bool, who string) db.UpdateCanvasItemParams {
+	return db.UpdateCanvasItemParams{ID: i.ID, Path: i.Path, Text: i.Text, Color: i.Color,
+		X: i.X, Y: i.Y, W: i.W, H: i.H, Pinned: i.Pinned, Fit: i.Fit, Front: front, Who: who}
+}
+
+// isIn tells whether an item is of an area: a window or a note with its
+// middle there, or a smaller area whole there. The web app has the same
+// rule, in web/src/lib/arrange.ts.
+func isIn(i, area db.CanvasItem) bool {
+	if i.Kind == "area" {
+		return i.W*i.H < area.W*area.H && i.X >= area.X && i.Y >= area.Y && i.X+i.W <= area.X+area.W && i.Y+i.H <= area.Y+area.H
+	}
+	x, y := i.X+i.W/2, i.Y+i.H/2
+	return x >= area.X && x <= area.X+area.W && y >= area.Y && y <= area.Y+area.H
 }
 
 func (s *Server) deleteCanvasItem(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -381,15 +485,21 @@ func (c *canvasRoom) removed(item db.CanvasItem, by string) {
 }
 
 // canvasMove is what a browser tells of itself: where its mouse is, what it
-// shows, or where an item it drags is now, before it lets go.
+// shows, or where the items it drags are now, before it lets go.
 type canvasMove struct {
-	Type string   `json:"type"` // cursor, view or drag
-	X    *float64 `json:"x"`    // without x and y, the mouse left the canvas
-	Y    *float64 `json:"y"`
-	Zoom float64  `json:"zoom"`
-	Item int64    `json:"item"`
-	W    float64  `json:"w"`
-	H    float64  `json:"h"`
+	Type  string       `json:"type"` // cursor, view or drag
+	X     *float64     `json:"x"`    // without x and y, the mouse left the canvas
+	Y     *float64     `json:"y"`
+	Zoom  float64      `json:"zoom"`
+	Items []canvasDrag `json:"items"`
+}
+
+type canvasDrag struct {
+	ID int64   `json:"id"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	W  float64 `json:"w"`
+	H  float64 `json:"h"`
 }
 
 func finite(vs ...float64) bool {
@@ -409,7 +519,7 @@ func (s *Server) liveCanvas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(1 << 12)
+	conn.SetReadLimit(1 << 17) // a drag of all there is
 	who := person(r)
 	me := s.canvas.join(cmp.Or(who.Handle, "api"), cmp.Or(who.Name, who.Handle, "API"))
 	defer s.canvas.leave(me)
@@ -491,9 +601,9 @@ func (c *canvasRoom) moved(p *canvasPeer, in canvasMove) {
 		c.mu.Unlock()
 		c.send(p, map[string]any{"type": "view", "id": p.ID, "view": v})
 	case "drag":
-		if at == nil || in.Item <= 0 || !finite(in.W, in.H) {
+		if len(in.Items) == 0 || slices.ContainsFunc(in.Items, func(d canvasDrag) bool { return d.ID <= 0 || !finite(d.X, d.Y, d.W, d.H) }) {
 			return
 		}
-		c.send(p, map[string]any{"type": "drag", "id": p.ID, "item": in.Item, "x": at.X, "y": at.Y, "w": in.W, "h": in.H})
+		c.send(p, map[string]any{"type": "drag", "id": p.ID, "items": in.Items})
 	}
 }

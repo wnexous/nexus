@@ -309,7 +309,7 @@ function limitOf(data?: Browsers) {
 
 // BrowserForm edits a browser, makes a new one, or, with copyOf, a new one
 // that starts with what that one saved.
-export function BrowserForm(props: { browser?: Browser; copyOf?: Browser; agents: Agent[]; onSaved: () => void; onClose: () => void }) {
+export function BrowserForm(props: { browser?: Browser; copyOf?: Browser; agents: Agent[]; onSaved: (slug: string) => void; onClose: () => void }) {
   const { browser, copyOf } = props
   const base = browser ?? copyOf
   const [agents, setAgents] = useState(base?.agents ?? [])
@@ -331,7 +331,7 @@ export function BrowserForm(props: { browser?: Browser; copyOf?: Browser; agents
         ? api('PUT', '/browsers/' + browser.slug, { ...common, enabled: browser.enabled })
         : api('POST', '/browsers', { ...common, slug: fields.slug, from: copyOf?.slug })
     },
-    onSuccess: props.onSaved,
+    onSuccess: (_, fields) => props.onSaved(fields.slug),
   })
   return (
     <FormDialog

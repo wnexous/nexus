@@ -47,4 +47,7 @@ export default {
   '{in} tokens read ({cached} from the cache), {out} written': '{in} tokens lidos ({cached} do cache), {out} escritos',
   '{in} tokens read, {out} written': '{in} tokens lidos, {out} escritos',
   'none, unplugged': 'nenhum, desplugado',
+  'What to see of it': 'O que ver dele',
+  Work: 'Trabalho',
+  Memory: 'Memória',
 }

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlarmClock, ChevronRight, Map as MapIcon, Pencil, X } from 'lucide-react'
+import { AlarmClock, Brain, ChevronRight, ListChecks, Map as MapIcon, MessageSquare, Pencil, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Mark, Sign } from '@/components/brand'
+import { AgentChat } from '@/components/chat'
 import { Empty, Info } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
 import { DeleteAgent } from '@/components/delete-agent'
@@ -13,78 +14,113 @@ import { useProfiles } from '@/lib/profiles'
 import { TurnControls, TurnLine } from '@/components/turn'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { type Agent, api, type Task, type Turn, type TurnMessage } from '@/lib/api'
+import { useTall } from '@/lib/frame'
 import { locale, T, t } from '@/lib/i18n'
 import { clock, doingText, isOpen, reasonText, span, useNow } from '@/lib/turns'
 import { cn } from '@/lib/utils'
 
-// The page of an agent: what it is doing now, and the journal of its turns,
-// each step as it happened.
+// What the window of an agent shows, by its address: the conversation with
+// it, unless ?tab= says another.
+const tabs = [
+  { tab: 'chat', name: 'Conversation', icon: MessageSquare },
+  { tab: 'work', name: 'Work', icon: ListChecks },
+  { tab: 'memory', name: 'Memory', icon: Brain },
+]
+
+// The window of an agent: who it is and how it is now, the conversation with
+// it, and a tab away what it plans and did, and what it remembers.
 export default function AgentPage() {
   const { slug = '' } = useParams()
+  const [search] = useSearchParams()
   const navigate = useNavigate()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const agent = agents.data?.find((a) => a.slug === slug)
+  const [editing, setEditing] = useState(false)
+  const at = tabs.find((x) => x.tab === search.get('tab'))?.tab ?? 'chat'
+  const tall = useTall()
+
+  if (agents.isSuccess && !agent) return <Empty>{t('There is no agent {slug}.', { slug })}</Empty>
+  if (!agent) return null
+  const head = (
+    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[var(--glass-float)] px-4 py-2.5">
+      <Mark name={agent.slug} size={36} />
+      {/* On a narrow window the tabs and buttons go to a line of their own. */}
+      <div className="grid min-w-40 flex-1 gap-0.5">
+        <h1 className="flex min-w-0 items-baseline gap-x-2 text-base leading-tight">
+          <span className="truncate">{agent.name}</span>
+          <span className="mono truncate text-xs font-normal text-muted-foreground">{agent.slug}</span>
+        </h1>
+        <TurnLine agent={agent} />
+      </div>
+      <nav aria-label={t('What to see of it')} className="flex gap-0.5 rounded-full bg-ink-2 p-0.5">
+        {tabs.map((x) => (
+          <Link
+            key={x.tab}
+            to={`/agents/${agent.slug}${x.tab === 'chat' ? '' : '?tab=' + x.tab}`}
+            replace
+            aria-current={x.tab === at ? 'page' : undefined}
+            className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground hover:text-paper aria-[current]:bg-ink-4 aria-[current]:text-paper"
+          >
+            <x.icon className="size-3.5" />
+            {t(x.name)}
+          </Link>
+        ))}
+      </nav>
+      <div className="ml-auto flex">
+        <TurnControls agent={agent} />
+        <IconButton label={t('Map')} icon={MapIcon} to={`/map?sel=${encodeURIComponent('agent:' + agent.slug)}`} />
+        <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(true)} />
+        <DeleteAgent agent={agent} onDeleted={() => navigate('/agents')} />
+      </div>
+      {editing && <AgentForm agent={agent} onClose={() => setEditing(false)} />}
+    </header>
+  )
+  if (at === 'chat')
+    return (
+      <div className="flex h-dvh flex-col">
+        {head}
+        <section aria-label={t('Conversation')} className="flex min-h-0 flex-1 flex-col">
+          <AgentChat key={agent.slug} slug={agent.slug} />
+        </section>
+      </div>
+    )
+  return (
+    <div ref={tall}>
+      {head}
+      <div className="mx-auto w-full max-w-6xl px-4 pt-5 pb-8 sm:px-6">{at === 'memory' ? <Memory agent={agent} /> : <Work agent={agent} />}</div>
+    </div>
+  )
+}
+
+// Work is what an agent is at: where it thinks and works, when it wakes, its
+// plan, its tasks, and the journal of its turns, each step as it happened.
+function Work({ agent }: { agent: Agent }) {
+  const slug = agent.slug
   const turns = useQuery({ queryKey: ['turns', slug], queryFn: () => api<Turn[]>('GET', `/agents/${slug}/turns`) })
   const [chosen, setChosen] = useState<string>()
-  const [editing, setEditing] = useState(false)
   const profile = useProfiles().data?.find((p) => p.handle === slug)
   const tasks = useQuery({ queryKey: ['tasks'], queryFn: () => api<Task[]>('GET', '/tasks') })
   const mine = tasks.data?.filter((t) => t.owner === slug && t.status !== 'done') ?? []
   // The open turn, or the last one, unless another was chosen.
   const turn = turns.data?.find((t) => t.id === chosen) ?? turns.data?.[0]
-
-  if (agents.isSuccess && !agent) return <Empty>{t('There is no agent {slug}.', { slug })}</Empty>
-  if (!agent) return null
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <Mark name={agent.slug} size={48} />
-        {/* At least 12rem for who it is: on a phone its buttons go to a line of their own. */}
-        <div className="grid min-w-48 flex-1 gap-1">
-          <h1 className="flex flex-wrap items-baseline gap-x-2 text-lg">
-            {agent.name}
-            <span className="mono font-normal text-muted-foreground">{agent.slug}</span>
-          </h1>
-          <TurnLine agent={agent} className="text-sm" />
-          <p className="text-xs text-muted-foreground">
-            <Link to="/engines" className="hover:underline">
-              {t('Engine: {name}', { name: agent.engine_name ?? t('none, unplugged') })}
-            </Link>
-            {' · '}
-            <Link to="/environments" className="hover:underline">
-              {agent.environment_slug
-                ? t('Environment: {environment}, in {dir}', { environment: agent.environment_slug, dir: agent.workdir || '~' })
-                : t('No environment')}
-            </Link>
-          </p>
-          {profile?.bio && <p className="max-w-[68ch] text-sm text-paper-dim">{profile.bio}</p>}
-        </div>
-        <div className="ml-auto flex gap-1">
-          <TurnControls agent={agent} />
-          <IconButton label={t('Map')} icon={MapIcon} to={`/map?sel=${encodeURIComponent('agent:' + agent.slug)}`} />
-          <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(true)} />
-          <Info title={t('Turns')}>
-            <p>
-              <T
-                text="Each line is a step of the turn, recorded when it happened: what Nexus delivered, what the model answered, each tool and its result. Shows the first 200 steps of each turn. The {rules} are on the agents page."
-                nodes={{
-                  rules: (
-                    <Link to="/agents" className="underline">
-                      {t('engine rules')}
-                    </Link>
-                  ),
-                }}
-              />
-            </p>
-          </Info>
-          <DeleteAgent agent={agent} onDeleted={() => navigate('/agents')} />
-        </div>
+      <div className="mb-6 grid gap-1">
+        <p className="text-xs text-muted-foreground">
+          <Link to="/engines" className="hover:underline">
+            {t('Engine: {name}', { name: agent.engine_name ?? t('none, unplugged') })}
+          </Link>
+          {' · '}
+          <Link to="/environments" className="hover:underline">
+            {agent.environment_slug
+              ? t('Environment: {environment}, in {dir}', { environment: agent.environment_slug, dir: agent.workdir || '~' })
+              : t('No environment')}
+          </Link>
+        </p>
+        {profile?.bio && <p className="max-w-[68ch] text-sm text-paper-dim">{profile.bio}</p>}
       </div>
-
-      {editing && <AgentForm agent={agent} onClose={() => setEditing(false)} />}
       <Wake agent={agent} />
       <Plan agent={agent} />
-      <Memory agent={agent} />
       {mine.length > 0 && (
         <section className="mb-8">
           <h2 className="label-caps mb-2 text-muted-foreground">{t('Its tasks')}</h2>
@@ -105,7 +141,23 @@ export default function AgentPage() {
       )}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="label-caps text-muted-foreground">{t('What it did, step by step')}</h2>
+        <span className="flex items-center gap-1">
+          <h2 className="label-caps text-muted-foreground">{t('What it did, step by step')}</h2>
+          <Info title={t('Turns')}>
+            <p>
+              <T
+                text="Each line is a step of the turn, recorded when it happened: what Nexus delivered, what the model answered, each tool and its result. Shows the first 200 steps of each turn. The {rules} are on the agents page."
+                nodes={{
+                  rules: (
+                    <Link to="/agents" className="underline">
+                      {t('engine rules')}
+                    </Link>
+                  ),
+                }}
+              />
+            </p>
+          </Info>
+        </span>
         {turns.data && turns.data.length > 1 && (
           <NativeSelect aria-label={t('Turn')} value={turn?.id} onChange={(e) => setChosen(e.target.value)}>
             {turns.data.map((one) => (

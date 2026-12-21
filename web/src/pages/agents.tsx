@@ -10,10 +10,9 @@ import { Empty, PageTitle } from '@/components/form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { type Agent, agentBody, api, type Engine, type Environment } from '@/lib/api'
 import { t } from '@/lib/i18n'
-import { Pencil, Plus, RotateCcw } from 'lucide-react'
+import { Bell, Cpu, Pencil, Plus, RotateCcw, Server } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 import { DeleteAgent } from '@/components/delete-agent'
 
@@ -40,81 +39,74 @@ export default function Agents() {
           <Plus /> {t('New agent')}
         </Button>
       </PageTitle>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('Name and what it is doing now')}</TableHead>
-            <TableHead className="hidden md:table-cell">{t('Engine and environment')}</TableHead>
-            <TableHead className="hidden sm:table-cell">{t('Subscriptions')}</TableHead>
-            <TableHead />
-            <TableHead>{t('Active')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {agents.data?.map((a) => (
-            <TableRow key={a.slug}>
-              <TableCell>
-                <Link to={`/agents/${a.slug}`} className="group flex min-w-0 items-center gap-2.5">
-                  <Mark name={a.slug} size={32} />
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="flex items-baseline gap-2">
-                      <span className="font-medium group-hover:underline">{a.name}</span>
-                      <span className="mono hidden text-muted-foreground sm:inline">{a.slug}</span>
-                    </span>
-                    <TurnLine agent={a} />
+      {!!agents.data?.length && (
+        <ul className="glass-list">
+          {agents.data.map((a) => (
+            <li key={a.slug} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+              {/* On a phone the buttons go to a line of their own. */}
+              <Link to={`/agents/${a.slug}`} className="group flex min-w-52 flex-1 items-center gap-3">
+                <Mark name={a.slug} size={40} />
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate font-medium group-hover:underline">{a.name}</span>
+                    <span className="mono truncate text-xs text-muted-foreground">{a.slug}</span>
                   </span>
-                </Link>
-              </TableCell>
-              <TableCell className="hidden whitespace-normal md:table-cell">
-                <span className="grid gap-0.5">
-                  <span>
-                    {a.engine_name} {a.effort && <Badge variant="outline">{a.effort}</Badge>}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {a.environment_slug
-                      ? `${environments.data?.find((e) => e.slug === a.environment_slug)?.name ?? a.environment_slug} · ${a.workdir || '~'}`
-                      : t('no environment')}
-                  </span>
+                  <TurnLine agent={a} />
                 </span>
-              </TableCell>
-              <TableCell className="hidden whitespace-normal sm:table-cell">
-                <div className="flex flex-wrap gap-1">
-                  {a.event_types.map((type) => (
-                    <Badge key={type} variant="secondary">
-                      {type}
-                    </Badge>
-                  ))}
-                </div>
-              </TableCell>
-              <TableCell>
-                <div className="flex justify-end gap-1">
-                  <TurnControls agent={a} />
-                  <IconButton
-                    label={t('New session')}
-                    icon={RotateCcw}
-                    disabled={newSession.isPending}
-                    onClick={() =>
-                      ask(t('Start a new session? {name} forgets the current conversation.', { name: a.name }), { keep: true }).then(
-                        (yes) => yes && newSession.mutate(a.slug),
-                      )
-                    }
-                  />
-                  <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(a)} disabled={!ready} />
-                  <DeleteAgent agent={a} />
-                </div>
-              </TableCell>
-              <TableCell>
+              </Link>
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                <TurnControls agent={a} />
+                <IconButton
+                  label={t('New session')}
+                  icon={RotateCcw}
+                  disabled={newSession.isPending}
+                  onClick={() =>
+                    ask(t('Start a new session? {name} forgets the current conversation.', { name: a.name }), { keep: true }).then(
+                      (yes) => yes && newSession.mutate(a.slug),
+                    )
+                  }
+                />
+                <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(a)} disabled={!ready} />
+                <DeleteAgent agent={a} />
                 <Switch
+                  className="ml-2"
                   aria-label={a.name}
                   checked={a.enabled}
                   disabled={enable.isPending}
                   onCheckedChange={(enabled) => enable.mutate({ a, enabled })}
                 />
-              </TableCell>
-            </TableRow>
+              </div>
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground sm:pl-13">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Cpu className="size-3.5 shrink-0" aria-label={t('Engine')} />
+                  <span className="truncate">
+                    {a.engine_name ?? t('none, unplugged')}
+                    {a.effort && ` · ${a.effort}`}
+                  </span>
+                </span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Server className="size-3.5 shrink-0" aria-label={t('Environment')} />
+                  <span className="truncate" title={a.workdir || undefined}>
+                    {a.environment_slug
+                      ? `${environments.data?.find((e) => e.slug === a.environment_slug)?.name ?? a.environment_slug} · ${a.workdir || '~'}`
+                      : t('no environment')}
+                  </span>
+                </span>
+                {a.event_types.length > 0 && (
+                  <span className="flex min-w-0 flex-wrap items-center gap-1">
+                    <Bell className="mr-0.5 size-3.5 shrink-0" aria-label={t('Subscriptions')} />
+                    {a.event_types.map((type) => (
+                      <Badge key={type} variant="secondary" className="max-w-full">
+                        <span className="truncate">{type}</span>
+                      </Badge>
+                    ))}
+                  </span>
+                )}
+              </div>
+            </li>
           ))}
-        </TableBody>
-      </Table>
+        </ul>
+      )}
       {agents.data?.length === 0 && (
         <Empty>
           {engines.data?.length === 0

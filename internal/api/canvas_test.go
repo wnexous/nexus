@@ -85,8 +85,8 @@ func TestCanvas(t *testing.T) {
 	if got := readCanvas(t, two, "cursor"); got["cursor"] == nil {
 		t.Errorf("cursor: %v", got)
 	}
-	write(t, one, object{"type": "drag", "item": chat.ID, "x": 1, "y": 2, "w": 300, "h": 200})
-	if got := readCanvas(t, two, "drag"); got["w"] != 300.0 {
+	write(t, one, object{"type": "drag", "items": []object{{"id": chat.ID, "x": 1, "y": 2, "w": 300, "h": 200}}})
+	if got := readCanvas(t, two, "drag"); len(got["items"].([]any)) != 1 || got["items"].([]any)[0].(map[string]any)["w"] != 300.0 {
 		t.Errorf("drag: %v", got)
 	}
 	write(t, one, object{"type": "view", "x": 5, "y": 5, "zoom": 0.5})
@@ -132,6 +132,73 @@ func TestCanvas(t *testing.T) {
 	// Who closes it leaves.
 	one.Close(websocket.StatusNormalClosure, "")
 	readCanvas(t, two, "leave")
+}
+
+// An area takes what is in it along, what is pinned stays, and many items
+// change at once or not at all.
+func TestCanvasAreas(t *testing.T) {
+	c, _ := setup(t)
+	c.login()
+	add := func(body object) (item db.CanvasItem) {
+		t.Helper()
+		c.do("POST", "/api/canvas/items", body, 200, &item)
+		return item
+	}
+	at := func(id int64) string { return "/api/canvas/items/" + strconv.FormatInt(id, 10) }
+	area := add(object{"kind": "area", "text": "Vendas", "color": "blue", "x": 0, "y": 0})
+	if area.W != 1200 || area.H != 800 || area.Text != "Vendas" {
+		t.Errorf("area: %+v", area)
+	}
+	in := add(object{"kind": "window", "path": "/now", "x": 700, "y": 300, "fit": true})   // its middle is in the area
+	small := add(object{"kind": "area", "x": 10, "y": 10, "w": 200, "h": 200})             // whole in it
+	pinned := add(object{"kind": "note", "text": "x", "x": 300, "y": 300, "pinned": true}) // in it, but pinned
+	out := add(object{"kind": "window", "path": "/chat", "x": 1000, "y": 0})               // its middle isn't
+	wide := add(object{"kind": "area", "x": 1100, "y": 100, "w": 300, "h": 300})           // not whole in it
+	c.do("POST", "/api/canvas/items", object{"kind": "area", "path": "/now"}, 400, nil)    // an area shows nothing
+	c.do("POST", "/api/canvas/items", object{"kind": "note", "text": "x", "fit": true}, 400, nil)
+	c.do("PUT", at(area.ID), object{"text": strings.Repeat("a", 201)}, 400, nil)
+
+	where := func() map[int64]float64 {
+		var state canvasState
+		c.do("GET", "/api/canvas", nil, 200, &state)
+		xs := map[int64]float64{}
+		for _, i := range state.Items {
+			xs[i.ID] = i.X
+		}
+		return xs
+	}
+	c.do("PUT", at(area.ID), object{"x": 100, "along": true}, 200, nil)
+	xs := where()
+	for id, want := range map[int64]float64{area.ID: 100, in.ID: 800, small.ID: 110, pinned.ID: 300, out.ID: 1000, wide.ID: 1100} {
+		if xs[id] != want {
+			t.Errorf("after the area moved, #%d is at %g, want %g", id, xs[id], want)
+		}
+	}
+	// Without along, only the area moves.
+	c.do("PUT", at(area.ID), object{"x": 0}, 200, nil)
+	if xs := where(); xs[area.ID] != 0 || xs[in.ID] != 800 {
+		t.Errorf("the area alone: %v", xs)
+	}
+
+	c.do("PUT", at(pinned.ID), object{"x": 1}, 409, nil)
+	c.do("PUT", at(pinned.ID), object{"text": "y", "front": true}, 200, nil)
+	c.do("PUT", at(pinned.ID), object{"x": 1, "pinned": false}, 200, nil)
+	// A pinned window is still as high as what it shows.
+	c.do("PUT", at(in.ID), object{"pinned": true}, 200, nil)
+	c.do("PUT", at(in.ID), object{"h": 900}, 200, nil)
+	c.do("PUT", at(in.ID), object{"w": 900}, 409, nil)
+
+	var items []db.CanvasItem
+	c.do("PUT", "/api/canvas/items", object{"items": []object{{"id": out.ID, "x": 5}, {"id": wide.ID, "y": 6}}}, 200, &items)
+	if len(items) != 2 || items[0].X != 5 || items[1].Y != 6 || items[1].X != 1100 {
+		t.Errorf("many: %+v", items)
+	}
+	c.do("PUT", "/api/canvas/items", object{"items": []object{{"id": out.ID, "x": 7}, {"id": in.ID, "x": 7}}}, 409, nil)
+	c.do("PUT", "/api/canvas/items", object{"items": []object{{"id": out.ID, "x": 7}, {"id": 999, "x": 7}}}, 404, nil)
+	c.do("PUT", "/api/canvas/items", object{"items": []object{}}, 400, nil)
+	if xs := where(); xs[out.ID] != 5 {
+		t.Errorf("one refused, and the other still moved to %g", xs[out.ID])
+	}
 }
 
 func dialCanvas(t *testing.T, c *client) *websocket.Conn {

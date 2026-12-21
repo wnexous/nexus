@@ -460,7 +460,7 @@
 }
 
 /* The desk: one canvas, with windows of Nexus's pages in the glass of the
-   rest, and notes, tinted a little, the way the marks are. */
+   rest, areas behind them, and notes, tinted a little, the way the marks are. */
 .desk .react-flow {
   --xy-background-color: transparent;
   --xy-node-boxshadow-selected: none;
@@ -546,6 +546,43 @@
 .note-purple {
   background: oklch(0.78 0.08 300);
   color: #1a1024;
+}
+/* An area is only its ground, its edges and its name: the rest of it is the
+   canvas, to be dragged and clicked. */
+.desk .react-flow__node-area {
+  pointer-events: none !important;
+}
+.desk .react-flow__node-area .react-flow__resize-control {
+  pointer-events: auto;
+}
+.canvas-area.note-plain {
+  --ground: var(--paper);
+}
+.canvas-area.note-yellow {
+  --ground: oklch(0.86 0.09 92);
+}
+.canvas-area.note-green {
+  --ground: oklch(0.82 0.08 155);
+}
+.canvas-area.note-blue {
+  --ground: oklch(0.8 0.07 240);
+}
+.canvas-area.note-pink {
+  --ground: oklch(0.82 0.08 0);
+}
+.canvas-area.note-purple {
+  --ground: oklch(0.78 0.08 300);
+}
+.canvas-area {
+  background: color-mix(in oklch, var(--ground) 9%, transparent);
+  border: 1.5px solid color-mix(in oklch, var(--ground) 30%, transparent);
+  color: var(--ground);
+}
+.canvas-area-chosen {
+  border-color: color-mix(in oklch, var(--ground) 75%, transparent);
+}
+.canvas-area-name {
+  background: color-mix(in oklch, var(--ground) 20%, var(--ink-1));
 }
 /* While the canvas or something on it moves, the pages in the windows don't
    take the mouse: a frame would keep the movement to itself. */

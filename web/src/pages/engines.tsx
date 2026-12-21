@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { EngineChip } from '@/components/engine-card'
 import { Empty, Field, FormDialog, NameSlug, PageTitle } from '@/components/form'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { type Agent, api, type Engine, type EngineKind, type Model, type Provider } from '@/lib/api'
 import { t, tn } from '@/lib/i18n'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -32,7 +31,6 @@ export default function Engines() {
       toast.success(t('Engine deleted'))
     },
   })
-  const nameOf = (slug: string) => agents.data?.find((a) => a.slug === slug)?.name ?? slug
   const ready = kinds.data && providers.data
 
   return (
@@ -42,50 +40,27 @@ export default function Engines() {
           <Plus /> {t('New engine')}
         </Button>
       </PageTitle>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('Name')}</TableHead>
-            <TableHead>{t('Model')}</TableHead>
-            <TableHead>{t('Agents')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {engines.data?.map((e) => (
-            <TableRow key={e.slug}>
-              <TableCell>
-                {e.name} <span className="mono text-muted-foreground">{e.slug}</span>{' '}
-                <Badge variant="outline">{kinds.data?.find((k) => k.kind === e.kind)?.name ?? e.kind}</Badge>{' '}
-                {e.instructions && <Badge variant="secondary">{t('own instructions')}</Badge>}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <span className="break-all">{e.model}</span>{' '}
-                <span className="text-muted-foreground">
-                  {e.provider_slug ? t('on {provider}', { provider: providers.data?.find((p) => p.slug === e.provider_slug)?.name ?? e.provider_slug }) : t('without a provider: its agents wait')}
-                </span>{' '}
-                {e.effort && <Badge variant="outline">{e.effort}</Badge>}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                {e.agents.map(nameOf).join(', ') || <span className="text-muted-foreground">-</span>}
-              </TableCell>
-              <TableCell>
-                <div className="flex justify-end gap-1">
-                  <IconButton label={t('Edit')} icon={Pencil} disabled={!ready} onClick={() => setEditing(e)} />
-                  <IconButton
-                    label={t('Delete')}
-                    icon={Trash2}
-                    danger
-                    disabled={remove.isPending || e.agents.length > 0}
-                    hint={e.agents.length > 0 ? t('To delete it, change the engine of these agents first') : undefined}
-                    onClick={() => ask(t('Delete the engine {name}?', { name: e.name })).then((yes) => yes && remove.mutate(e.slug))}
-                  />
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(16.5rem,100%),1fr))] gap-x-3 gap-y-4">
+        {engines.data?.map((e) => (
+          <EngineChip
+            key={e.slug}
+            engine={e}
+            kind={kinds.data?.find((k) => k.kind === e.kind)?.name ?? e.kind}
+            provider={e.provider_slug && (providers.data?.find((p) => p.slug === e.provider_slug)?.name ?? e.provider_slug)}
+            agents={agents.data ?? []}
+          >
+            <IconButton label={t('Edit')} icon={Pencil} disabled={!ready} onClick={() => setEditing(e)} />
+            <IconButton
+              label={t('Delete')}
+              icon={Trash2}
+              danger
+              disabled={remove.isPending || e.agents.length > 0}
+              hint={e.agents.length > 0 ? t('To delete it, change the engine of these agents first') : undefined}
+              onClick={() => ask(t('Delete the engine {name}?', { name: e.name })).then((yes) => yes && remove.mutate(e.slug))}
+            />
+          </EngineChip>
+        ))}
+      </div>
       {engines.data?.length === 0 && (
         <Empty>
           {providers.data?.length === 0

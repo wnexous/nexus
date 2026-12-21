@@ -179,6 +179,8 @@ type CanvasItem struct {
 	UpdatedBy string    `json:"updated_by"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Pinned    bool      `json:"pinned"`
+	Fit       bool      `json:"fit"`
 }
 
 type ChunkVector struct {

@@ -136,6 +136,11 @@ nothing to draw.
   itself, and may take the whole screen. What is set, and not worked with, is in the settings, a dialog
   over the canvas with its sections at the left. Every address opens one or the other
   (`web/src/lib/places.ts`).
+- On the canvas, what is dragged falls in line with what is near, 24px away from it. A named area is a
+  tinted ground behind the windows that takes along what has its middle in it. A window is as high as
+  what it shows if asked to; what is pinned doesn't move; a thin line ties an agent's window to those
+  of what it uses. Whatever a person does there is undone with Ctrl+Z, and Ctrl+K goes to anything.
+- The window of an agent is the conversation with it; its work and its memory are a tab away.
 - Under 768px: the agents are a row at the top, a window opens on the whole screen, and the settings'
   sections are a choice on top of them. A table's rows are cards, with the name of each column before
   its value. Nothing scrolls sideways.
