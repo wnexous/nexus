@@ -141,7 +141,7 @@ function Info() {
 }
 
 // Copyable is a value to give Meta, with a button that copies it.
-function Copyable({ label, value }: { label: string; value: string }) {
+export function Copyable({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid min-w-0 gap-1">
       <p className="text-xs text-muted-foreground">{label}</p>

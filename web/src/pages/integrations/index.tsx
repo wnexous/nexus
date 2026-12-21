@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, type Integration } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { google, microsoft } from './accounts'
 import { instagram } from './instagram'
 import { whatsapp } from './whatsapp'
 
@@ -33,7 +34,7 @@ export type IntegrationKind = {
   Page: ComponentType<{ integration: Integration }> // what it has
 }
 
-export const kinds: IntegrationKind[] = [whatsapp, instagram]
+export const kinds: IntegrationKind[] = [whatsapp, instagram, google, microsoft]
 
 const kindOf = (i: Integration) => kinds.find((k) => k.kind === i.kind)
 
@@ -143,7 +144,7 @@ function IntegrationPage({ integration, kind }: { integration: Integration; kind
   const remove = useMutation({
     mutationFn: () => api('DELETE', '/integrations/' + integration.slug),
     onSuccess: () => {
-      for (const key of ['integrations', 'whatsapps', 'instagrams']) client.invalidateQueries({ queryKey: [key] })
+      for (const key of ['integrations', 'whatsapps', 'instagrams', 'accounts']) client.invalidateQueries({ queryKey: [key] })
       toast.success(t('Integration removed from Nexus'))
       navigate('/integrations')
     },

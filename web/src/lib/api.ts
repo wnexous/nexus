@@ -449,10 +449,10 @@ export type Integration = {
   kind: string
   name: string
   url: string
-  app_id?: string // of a Meta app
+  app_id?: string // of a Meta app, or an OAuth app's client id
   login?: 'unified' | 'instagram' // of a Meta app: how its accounts log in
   verify_token?: string // of a Meta app: to give Meta
-  callback?: string // of a Meta app: where its webhooks go
+  callback?: string // of a Meta app: where its webhooks go; of an OAuth app: where its logins come back
   privacy_url?: string // of a Meta app: the privacy policy, if Nexus serves it
   data_deletion_url?: string // of a Meta app: how to have one's data deleted, if Nexus serves it
   created_at: string
@@ -477,6 +477,23 @@ export type Instagram = {
 }
 
 export type Instagrams = { accounts: Instagram[]; kinds: string[]; default_kinds: string[] }
+
+// A Google or Microsoft account, logged in to an OAuth app giving services.
+export type Account = {
+  slug: string
+  name: string
+  integration: string
+  kind: string // of its app: google or microsoft
+  email: string
+  services: string[] // that it gave
+  enabled: boolean
+  mail_checked_at: string | null
+  last_event_at: string | null
+  last_error: string
+  created_at: string
+}
+
+export type Accounts = { accounts: Account[]; services: string[] }
 
 // A WhatsApp number, an instance that already exists in Evolution Go.
 export type Whatsapp = {

@@ -19,6 +19,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"nexus"
+	"nexus/internal/account"
 	"nexus/internal/agent"
 	"nexus/internal/browser"
 	"nexus/internal/db"
@@ -48,7 +49,9 @@ type Server struct {
 	mux      *http.ServeMux    // the routes, to run what a person approved
 	// publicURL is where people outside open Nexus, for public links.
 	publicURL PublicURL
-	legal     legal.Pages // the privacy policy and how to delete one's data, if they are served
+	legal     legal.Pages     // the privacy policy and how to delete one's data, if they are served
+	accounts  *account.Keeper // the tokens of the Google and Microsoft accounts
+	oauth     oauthLogins     // their logins on their way
 }
 
 // New returns the handler of /api, /ws and /p, the public files. store may
@@ -78,7 +81,12 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 			s.publicURL = part
 		case legal.Pages:
 			s.legal = part
+		case *account.Keeper:
+			s.accounts = part
 		}
+	}
+	if s.accounts == nil {
+		s.accounts = &account.Keeper{}
 	}
 	mux := http.NewServeMux()
 	s.mux = mux
@@ -96,6 +104,8 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 	// Meta's webhooks for a Meta app: public, and signed with the app's secret.
 	mux.Handle("GET /hooks/instagram/{slug}", instagram.Webhook{Pool: s.pool})
 	mux.Handle("POST /hooks/instagram/{slug}", instagram.Webhook{Pool: s.pool})
+	// Where a Google or Microsoft login comes back: public, with a state only Nexus knows.
+	mux.HandleFunc("GET "+callbackPath, s.accountCallback)
 	mux.Handle("GET /ws", s.loggedIn(all, false, s.live))
 	mux.Handle("GET /ws/browsers/{slug}", s.loggedIn(people, false, s.liveBrowser))
 	mux.HandleFunc("/api/", handle(func(http.ResponseWriter, *http.Request) (any, error) {
@@ -290,6 +300,11 @@ func (s *Server) routes() []route {
 		{"PUT /api/instagrams/{slug}", s.updateInstagram, all},
 		{"DELETE /api/instagrams/{slug}", s.deleteInstagram, all},
 		{"POST /api/instagrams/{slug}/subscribe", s.subscribeInstagram, all},
+		{"GET /api/accounts", s.listAccounts, all},
+		{"POST /api/accounts/connect", s.connectAccount, all},
+		{"PUT /api/accounts/{slug}", s.updateAccount, all},
+		{"DELETE /api/accounts/{slug}", s.deleteAccount, all},
+		{"POST /api/accounts/{slug}/call", s.callAccount, all},
 		{"GET /api/map/places", s.listPlaces, all},
 		{"PUT /api/map/places", s.savePlaces, all},
 		{"DELETE /api/map/places", s.forgetPlaces, all},

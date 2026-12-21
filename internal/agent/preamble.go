@@ -23,8 +23,9 @@ import (
 // accounts that are on, and browsers the browsers the agent may use, all
 // sorted. work is the server the agent works
 // on, and dir the folder its commands start in there; either may be "".
-// language is the one of its profile, which it writes in.
-func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers []string, work, dir, language string) string {
+// language is the one of its profile, which it writes in. linked are the
+// Google and Microsoft accounts that are on.
+func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers []string, work, dir, language string, linked ...Linked) string {
 	var sb strings.Builder
 	sb.WriteString(`# Nexus
 You run inside Nexus. Three kinds of text reach you:
@@ -32,7 +33,7 @@ You run inside Nexus. Three kinds of text reach you:
    servers, WhatsApp numbers and Instagram accounts said or did. An event's "source" says who: user
    (a person), agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug> (a message on that
    WhatsApp number), instagram:<slug> (a message, comment or reaction of that Instagram account),
-   ssh:<server> (a command of yours that ended) or nexus (Nexus itself). An event a person wrote
+   account:<slug> (a new email of that Google or Microsoft account), ssh:<server> (a command of yours that ended) or nexus (Nexus itself). An event a person wrote
    in Nexus also has "person": who they are, by their handle, name and profile. Several people may
    use Nexus: answer the one who wrote, by their name.
 2. Tool results: what a tool you called answered.
@@ -69,6 +70,19 @@ it again because of a pause.
 			"  of the person's last message. If it doesn't go, you get an event instagram.%s.send_failed that says why.\n",
 			oneLine(cmp.Or("@"+a.Username, a.Name)), a.Slug, a.Slug)
 	}
+	for _, a := range linked {
+		apis := "Google's APIs (https://gmail.googleapis.com/gmail/v1/users/me/..., https://www.googleapis.com/drive/v3/...,\n" +
+			"  https://www.googleapis.com/calendar/v3/..., https://people.googleapis.com/v1/...)"
+		if a.Kind == "microsoft" {
+			apis = "Microsoft Graph (https://graph.microsoft.com/v1.0/me/...)"
+		}
+		fmt.Fprintf(&sb, "- Use the account %s, which gave %s: nexus_api POST /api/accounts/%s/call with\n"+
+			"  {\"method\": \"GET\", \"url\": \"...\"} (and a \"body\"), to %s: Nexus adds its token.\n",
+			oneLine(a.Email), strings.Join(a.Services, ", "), a.Slug, apis)
+		if slices.Contains(a.Services, "mail") {
+			fmt.Fprintf(&sb, "  Each new email in its inbox comes as an event account.%s.email.\n", a.Slug)
+		}
+	}
 	if len(servers) > 0 {
 		fmt.Fprintf(&sb, "- Run commands on %s: ssh. A command that takes long keeps running after your turn, and its result\n"+
 			"  comes to you as an event. Copy files with ssh_upload and ssh_download. See images that are there: ssh_see.\n", strings.Join(servers, ", "))
@@ -101,6 +115,12 @@ it again because of a pause.
 	}
 	sb.WriteString("When someone asks for something on this list, do it: don't say you can't.\n\n")
 	return sb.String()
+}
+
+// Linked is a Google or Microsoft account, as an agent is told of it.
+type Linked struct {
+	Slug, Kind, Email string
+	Services          []string
 }
 
 // languageName is a profile's language, as a model knows it.
@@ -167,5 +187,23 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 	if err != nil {
 		return "", err
 	}
-	return Preamble(servers, numbers, accounts, browsers, work, me.Workdir, profile.Language), nil
+	everyLinked, err := q.ListAccounts(ctx)
+	if err != nil {
+		return "", err
+	}
+	apps, err := q.ListIntegrations(ctx)
+	if err != nil {
+		return "", err
+	}
+	kinds := map[string]string{}
+	for _, i := range apps {
+		kinds[i.Slug] = i.Kind
+	}
+	var linked []Linked
+	for _, a := range everyLinked {
+		if a.Enabled {
+			linked = append(linked, Linked{Slug: a.Slug, Kind: kinds[a.Integration], Email: a.Email, Services: a.Services})
+		}
+	}
+	return Preamble(servers, numbers, accounts, browsers, work, me.Workdir, profile.Language, linked...), nil
 }

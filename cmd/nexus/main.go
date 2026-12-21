@@ -19,6 +19,7 @@ import (
 	"golang.org/x/term"
 
 	"nexus"
+	"nexus/internal/account"
 	"nexus/internal/agent"
 	"nexus/internal/api"
 	"nexus/internal/browser"
@@ -174,7 +175,9 @@ func serve(ctx context.Context) error {
 	sentinels := &sentinel.Runner{Pool: pool, Deno: deno}
 	// Whether a newer Nexus was released, asked of GitHub now and then.
 	updates := &update.Checker{Current: nexus.Version(), Repo: os.Getenv("NEXUS_UPDATE_REPO"), Off: os.Getenv("NEXUS_UPDATE_CHECK") == "off"}
-	more := []any{search, browsers, updates}
+	// The tokens of the Google and Microsoft accounts, for the API and for their emails.
+	keeper := &account.Keeper{}
+	more := []any{search, browsers, updates, keeper}
 	if motor != nil {
 		more = append(more, motor) // not a nil in an interface
 	}
@@ -215,6 +218,7 @@ func serve(ctx context.Context) error {
 		func() error { return (&webhook.Runner{Pool: pool}).Run(ctx) },
 		func() error { return (&whatsapp.Runner{Pool: pool, Files: store}).Run(ctx) },
 		func() error { return (&instagram.Runner{Pool: pool}).Run(ctx) },
+		func() error { return (&account.Runner{Pool: pool, Keeper: keeper}).Run(ctx) },
 		func() error {
 			if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 				return err

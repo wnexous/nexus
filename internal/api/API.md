@@ -902,13 +902,20 @@ GET /api/integrations
       accounts assigned to it, and doesn't expire.
     - instagram: the API setup with Instagram Login, on graph.instagram.com. Each account's token
       is its own, and lasts 60 days, so Nexus refreshes it.
+  - google and microsoft: an OAuth app, whose accounts are Google or Microsoft accounts (see
+    Accounts). It has app_id, the client ID, and callback: where its logins come back,
+    NEXUS_PUBLIC_URL + /api/accounts/callback, to register in the app as an authorized redirect
+    URI. The app is a web client of a Google Cloud project with the APIs of its services on
+    (Gmail, Drive, Calendar, People), or an app registration in Microsoft Entra.
 
 POST /api/integrations
 : {slug, kind, name, url, api_key, app_id, login}. For evolution, api_key is the server's global
   key, and Nexus checks it first. For instagram, login is unified if left out, and url is left
   out, for its Graph API. app_id and api_key are the app's ID and secret, on Meta's app dashboard:
   with unified, the Meta app's (App settings > Basic), which signs its webhooks; with instagram,
-  the Instagram app's (API setup with Instagram Login). The login doesn't change later.
+  the Instagram app's (API setup with Instagram Login). The login doesn't change later. For google
+  and microsoft, app_id and api_key are the client's ID and secret, which Nexus checks first, and
+  url is left out (of microsoft, it may end in a tenant instead of common).
 
 PUT /api/integrations/{slug}
 : {name, url, api_key, app_id}: an empty api_key keeps the old one, unless the url changed: then
@@ -1033,6 +1040,51 @@ DELETE /api/instagrams/{slug}
 
 POST /api/instagrams/{slug}/subscribe
 : Has Meta send the account's events to the app again, and answers the account.
+
+## Accounts
+
+Google and Microsoft accounts are the ones that logged in to an OAuth app, an integration of the
+kind google or microsoft, giving the services chosen then:
+- mail: read the emails (Gmail, Outlook); mail_send: send them;
+- files: read the files (Drive, OneDrive); files_write: change them too;
+- calendar: read the calendars; calendar_write: change their events too;
+- contacts: read the contacts.
+Their tokens are never shown: an agent calls the services' APIs through Nexus, which adds the
+token and refreshes it. Each new email in the inbox of an account that gave mail becomes an event
+account.<slug>.email, from account:<slug>, within a minute: {id, thread, from, to, subject, date,
+text (up to 4000 characters), truncated}. Emails start from when the account connected.
+
+GET /api/accounts
+: {accounts, services}. Each account has slug, name, integration, kind, email, services (that it
+  gave), enabled, mail_checked_at, last_event_at, last_error and created_at.
+
+POST /api/accounts/connect
+: {integration, services, slug, back}: answers {url}, where a person logs in to the app giving the
+  services; integration may be left out when there is one app. Open it in a browser and log in:
+  the login comes back to Nexus, which keeps the account (its slug made of its address) and goes
+  back to back, a page address, with ?account=<slug>, or ?account_error=<why>. With slug, that
+  account logs in again, as to give other services or after its login was revoked. A login lasts
+  15 minutes.
+
+PUT /api/accounts/{slug}
+: {name, enabled}: an account that is off makes no events and no calls.
+
+DELETE /api/accounts/{slug}
+: Only takes it out of Nexus: the account stays connected to the app until its owner removes it
+  (myaccount.google.com/connections, or account.microsoft.com/privacy/app-access).
+
+POST /api/accounts/{slug}/call
+: {method, url, body, content_type, headers, save}: calls the service's API as the account, and
+  answers {status, content_type, body}: the body as JSON, as text, or in base64 with base64 true.
+  url is a full address of its kind's APIs: of google, https://*.googleapis.com/ (like
+  https://gmail.googleapis.com/gmail/v1/users/me/messages?q=is:unread,
+  .../messages/<id>?format=full, https://www.googleapis.com/drive/v3/files?q=...,
+  https://www.googleapis.com/calendar/v3/calendars/primary/events,
+  https://people.googleapis.com/v1/people/me/connections?personFields=names,emailAddresses); of
+  microsoft, https://graph.microsoft.com/ (like /v1.0/me/messages, /v1.0/me/drive/root/children,
+  /v1.0/me/events). body is JSON, or a string sent as it is with its content_type. With save, a
+  path in the files, an answer that worked goes there instead, as a file's content, like a Drive
+  file's (alt=media) or an attachment: up to 20 MB. A service refuses what the account didn't give.
 
 ## Map
 

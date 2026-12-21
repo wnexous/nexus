@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"nexus/internal/account"
 	"nexus/internal/agent"
 	"nexus/internal/db"
 	"nexus/internal/instagram"
@@ -24,19 +25,21 @@ import (
 // Evolution Go server whose instances are WhatsApp numbers; of the kind
 // instagram, a Meta app whose accounts are Instagram accounts (its secret is
 // in api_key), which log in one of two ways (instagram.Logins), chosen when it
-// is added. The key is never shown.
+// is added; of the kinds google and microsoft, an OAuth app whose accounts
+// are Google or Microsoft accounts (its client id in app_id, its secret in
+// api_key, see accounts.go). The key is never shown.
 
-var integrationKinds = []string{"evolution", "instagram"}
+var integrationKinds = []string{"evolution", "instagram", account.Google, account.Microsoft}
 
 type integrationView struct {
 	Slug        string `json:"slug"`
 	Kind        string `json:"kind"`
 	Name        string `json:"name"`
 	URL         string `json:"url"`
-	AppID       string `json:"app_id,omitempty"`       // of a Meta app
+	AppID       string `json:"app_id,omitempty"`       // of a Meta app, or an OAuth app's client id
 	Login       string `json:"login,omitempty"`        // of a Meta app: unified or instagram
 	VerifyToken string `json:"verify_token,omitempty"` // to give Meta, with the callback
-	Callback    string `json:"callback,omitempty"`     // where Meta's webhooks go
+	Callback    string `json:"callback,omitempty"`     // where Meta's webhooks go, or an OAuth app's logins come back
 	// The pages a Meta app needs to go Live, if this instance serves them.
 	PrivacyURL  string    `json:"privacy_url,omitempty"`
 	DeletionURL string    `json:"data_deletion_url,omitempty"`
@@ -52,6 +55,15 @@ func (s *Server) viewIntegration(i db.Integration) integrationView {
 		v.Callback = public + "/hooks/instagram/" + i.Slug
 		if s.legal.On() {
 			v.PrivacyURL, v.DeletionURL = public+legal.PrivacyPath, public+legal.DeletionPath
+		}
+	}
+	if slices.Contains(account.Kinds, i.Kind) {
+		v.AppID = i.AppID
+		if public := strings.TrimRight(string(s.publicURL), "/"); public != "" {
+			v.Callback = public + callbackPath
+		}
+		if s.legal.On() {
+			v.PrivacyURL = strings.TrimRight(string(s.publicURL), "/") + legal.PrivacyPath
 		}
 	}
 	return v
@@ -79,13 +91,27 @@ type integrationInput struct {
 // checkServer says whether the server answers to the key, as its kind wants.
 // A Meta app has nothing to ask without an account's token: its accounts are
 // checked as they are added.
-func checkServer(ctx context.Context, in integrationInput) error {
+func (s *Server) checkServer(ctx context.Context, in integrationInput) error {
 	if !strings.HasPrefix(in.URL, "http://") && !strings.HasPrefix(in.URL, "https://") {
 		return fail(http.StatusBadRequest, "url starts with http:// or https://")
 	}
 	if in.Kind == "instagram" {
 		if in.AppID == "" {
 			return fail(http.StatusBadRequest, "app_id is required: the app ID, on Meta's app dashboard")
+		}
+		return nil
+	}
+	if slices.Contains(account.Kinds, in.Kind) {
+		if in.AppID == "" {
+			return fail(http.StatusBadRequest, "app_id is required: the OAuth client's ID")
+		}
+		redirect, err := s.redirect()
+		if err != nil {
+			redirect = "https://localhost/"
+		}
+		err = s.accounts.Client.Check(ctx, account.App{Kind: in.Kind, URL: in.URL, ClientID: in.AppID, Secret: in.APIKey}, redirect)
+		if err != nil {
+			return fail(http.StatusBadRequest, err.Error())
 		}
 		return nil
 	}
@@ -143,7 +169,10 @@ func (s *Server) createIntegration(w http.ResponseWriter, r *http.Request) (any,
 		in.URL = cmp.Or(in.URL, instagram.URLOf(login))
 		verify = rand.Text() // what Meta's webhooks are set up with, and send back
 	}
-	if err := checkServer(r.Context(), in); err != nil {
+	if slices.Contains(account.Kinds, in.Kind) {
+		in.URL = cmp.Or(in.URL, account.URLOf(in.Kind))
+	}
+	if err := s.checkServer(r.Context(), in); err != nil {
 		return nil, err
 	}
 	created, err := s.q.CreateIntegration(r.Context(), db.CreateIntegrationParams{
@@ -170,7 +199,7 @@ func (s *Server) updateIntegration(w http.ResponseWriter, r *http.Request) (any,
 		return nil, err
 	}
 	in.Kind = old.Kind
-	if old.Kind == "instagram" {
+	if old.Kind == "instagram" || slices.Contains(account.Kinds, old.Kind) {
 		in.URL = cmp.Or(in.URL, old.Url)
 		in.AppID = cmp.Or(in.AppID, old.AppID)
 	}
@@ -181,7 +210,7 @@ func (s *Server) updateIntegration(w http.ResponseWriter, r *http.Request) (any,
 		in.APIKey = old.ApiKey
 	}
 	if in.URL != old.Url || in.APIKey != old.ApiKey || in.AppID != old.AppID {
-		if err := checkServer(r.Context(), in); err != nil {
+		if err := s.checkServer(r.Context(), in); err != nil {
 			return nil, err
 		}
 	}

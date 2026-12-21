@@ -9,6 +9,25 @@ import (
 	"time"
 )
 
+type Account struct {
+	Slug            string     `json:"slug"`
+	Integration     string     `json:"integration"`
+	Name            string     `json:"name"`
+	Email           string     `json:"email"`
+	Services        []string   `json:"services"`
+	Scopes          string     `json:"scopes"`
+	RefreshToken    string     `json:"refresh_token"`
+	AccessToken     string     `json:"access_token"`
+	AccessExpiresAt *time.Time `json:"access_expires_at"`
+	Enabled         bool       `json:"enabled"`
+	MailCursor      string     `json:"mail_cursor"`
+	MailCheckedAt   *time.Time `json:"mail_checked_at"`
+	LastEventAt     *time.Time `json:"last_event_at"`
+	LastError       string     `json:"last_error"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
 type Agent struct {
 	ID              int64           `json:"id"`
 	Slug            string          `json:"slug"`
