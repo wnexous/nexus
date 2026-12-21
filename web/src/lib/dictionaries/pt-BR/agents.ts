@@ -3,7 +3,6 @@ export default {
   'The next message starts a new session': 'A próxima mensagem começa uma sessão nova',
   Agents: 'Agentes',
   'New agent': 'Novo agente',
-  'Name and what it is doing now': 'Nome e o que faz agora',
   'Engine and environment': 'Motor e ambiente',
   Subscriptions: 'Inscrições',
   Active: 'Ativo',

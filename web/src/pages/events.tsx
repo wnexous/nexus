@@ -3,7 +3,7 @@ import { Fragment, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentChoices } from '@/components/choices'
 import { Deliveries, Source, Status } from '@/components/event'
-import { Empty, Field, FormDialog, PageTitle } from '@/components/form'
+import { Empty, Field, FormDialog, WindowHead } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -27,8 +27,43 @@ export default function Events() {
 
   return (
     <>
-      <PageTitle
+      <WindowHead
         title={t('Events')}
+        left={
+          <>
+            <Input
+              className="w-full sm:w-56"
+              placeholder={t('Type, e.g. order.*')}
+              aria-label={t('Filter by type')}
+              value={filters.types[0] ?? ''}
+              onChange={(e) => setFilters({ ...filters, types: e.target.value.trim() ? [e.target.value.trim()] : [] })}
+            />
+            <NativeSelect
+              aria-label={t('Filter by agent')}
+              value={filters.agent}
+              onChange={(e) => setFilters({ ...filters, agent: e.target.value })}
+            >
+              <NativeSelectOption value="">{t('All agents')}</NativeSelectOption>
+              {agents.data?.map((a) => (
+                <NativeSelectOption key={a.slug} value={a.slug}>
+                  {a.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              aria-label={t('Filter by status')}
+              value={filters.status}
+              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+            >
+              <NativeSelectOption value="">{t('All statuses')}</NativeSelectOption>
+              {Object.entries(statusNames).map(([value, name]) => (
+                <NativeSelectOption key={value} value={value}>
+                  {name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </>
+        }
         info={
           <>
           <p>
@@ -42,41 +77,7 @@ export default function Events() {
         <Button onClick={() => setCreating(true)}>
           <Plus /> {t('New event')}
         </Button>
-      </PageTitle>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Input
-          className="w-full sm:w-56"
-          placeholder={t('Type, e.g. order.*')}
-          aria-label={t('Filter by type')}
-          value={filters.types[0] ?? ''}
-          onChange={(e) => setFilters({ ...filters, types: e.target.value.trim() ? [e.target.value.trim()] : [] })}
-        />
-        <NativeSelect
-          aria-label={t('Filter by agent')}
-          value={filters.agent}
-          onChange={(e) => setFilters({ ...filters, agent: e.target.value })}
-        >
-          <NativeSelectOption value="">{t('All agents')}</NativeSelectOption>
-          {agents.data?.map((a) => (
-            <NativeSelectOption key={a.slug} value={a.slug}>
-              {a.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <NativeSelect
-          aria-label={t('Filter by status')}
-          value={filters.status}
-          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-        >
-          <NativeSelectOption value="">{t('All statuses')}</NativeSelectOption>
-          {Object.entries(statusNames).map(([value, name]) => (
-            <NativeSelectOption key={value} value={value}>
-              {name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </div>
-
+      </WindowHead>
       <Table data-compact className="table-fixed">
         <TableHeader>
           <TableRow>

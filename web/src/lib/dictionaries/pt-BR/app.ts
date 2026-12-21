@@ -7,7 +7,6 @@ export default {
   Events: 'Eventos',
   Sentinels: 'Sentinelas',
   Integrations: 'Integrações',
-  'All events': 'Todos os eventos',
   Memories: 'Memórias',
   Files: 'Arquivos',
   Environments: 'Ambientes',

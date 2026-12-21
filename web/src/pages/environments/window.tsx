@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { Mark } from '@/components/brand'
-import { Empty } from '@/components/form'
+import { Empty, WindowHead } from '@/components/form'
 import { type Agent, api, type Environment, type Usage } from '@/lib/api'
 import { megabytes } from '@/lib/browser-memory'
 import { locale, t, tn } from '@/lib/i18n'
@@ -26,14 +26,10 @@ function Machine({ environment }: { environment: Environment }) {
   const now = usage.data?.now
   const kind = kinds[environment.kind]
   return (
-    <div className="grid gap-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg">{environment.name}</h1>
-          <p className="mono break-all text-muted-foreground">{kind?.summary(environment)}</p>
-        </div>
+    <div className="grid gap-4 [&>:first-child]:mb-0">
+      <WindowHead title={environment.name} left={<span className="mono break-all text-muted-foreground">{kind?.summary(environment)}</span>}>
         <EnvironmentControls environment={environment} />
-      </header>
+      </WindowHead>
 
       {!environment.enabled ? (
         <Empty>{t('Off: no agent works in it. The switch above turns it on.')}</Empty>

@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { FileBrowser, publicLink, usePublic } from '@/components/file-browser'
-import { PageTitle } from '@/components/form'
+import { Info } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
 import { api, memoryOf, workDir } from '@/lib/api'
 import { locale, T, t } from '@/lib/i18n'
@@ -17,7 +17,6 @@ export default function Files() {
   const memory = memoryOf(dir)
   return (
     <>
-      <PageTitle title={t('Files')} info={<About />} />
       {memory ? (
         <p className="text-sm text-muted-foreground">
           <T
@@ -33,7 +32,7 @@ export default function Files() {
           />
         </p>
       ) : (
-        <FileBrowser root={workDir} label={t('files')} share />
+        <FileBrowser root={workDir} label={t('files')} share info={<Info title={t('Files')}>{<About />}</Info>} />
       )}
       <Public />
     </>

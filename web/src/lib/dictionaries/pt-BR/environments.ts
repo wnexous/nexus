@@ -1,5 +1,7 @@
 // pages/environments/index.tsx
 export default {
+  on: 'ligado',
+  'Only the agents that work in it.': 'Só os agentes que trabalham nele.',
   Connected: 'Conectou',
   "Didn't connect: {result}": 'Não conectou: {result}',
   'Environment deleted': 'Ambiente apagado',
@@ -40,7 +42,6 @@ export default {
   Save: 'Salvar',
   Type: 'Tipo',
   "It doesn't change later. It is how agents call the environment.": 'Não muda depois. É como os agentes chamam o ambiente.',
-  'Including the agents created later.': 'Inclusive os agentes criados depois.',
   'Where each agent works, and in which folder, is chosen on the agent itself, in its form. Whoever works here can already use this environment.':
     'Onde cada agente trabalha, e em que pasta, quem escolhe é o próprio agente, no cadastro dele. Quem trabalha aqui já pode usar este ambiente.',
   'What it is': 'O que é',

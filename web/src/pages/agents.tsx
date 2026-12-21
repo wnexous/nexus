@@ -1,7 +1,7 @@
 import { Mark } from '@/components/brand'
 import { TurnControls, TurnLine } from '@/components/turn'
 import { Link } from 'react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { AgentForm } from '@/components/agent-form'
@@ -9,24 +9,19 @@ import { ask } from '@/components/confirm'
 import { Empty, PageTitle } from '@/components/form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
-import { type Agent, agentBody, api, type Engine, type Environment } from '@/lib/api'
+import { type Agent, api, type Engine, type Environment } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { Bell, Cpu, Pencil, Plus, RotateCcw, Server } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 import { DeleteAgent } from '@/components/delete-agent'
+import { AgentSwitch } from '@/components/agent-switch'
 
 export default function Agents() {
   const [editing, setEditing] = useState<Agent | 'new'>()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const engines = useQuery({ queryKey: ['engines'], queryFn: () => api<Engine[]>('GET', '/engines') })
   const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
-  const client = useQueryClient()
   const ready = engines.data && environments.data
-  const enable = useMutation({
-    mutationFn: ({ a, enabled }: { a: Agent; enabled: boolean }) => api('PUT', '/agents/' + a.slug, agentBody(a, { enabled })),
-    onSettled: () => client.invalidateQueries({ queryKey: ['agents'] }),
-  })
   const newSession = useMutation({
     mutationFn: (slug: string) => api('POST', `/agents/${slug}/new-session`),
     onSuccess: () => toast.success(t('The next message starts a new session')),
@@ -68,13 +63,7 @@ export default function Agents() {
                 />
                 <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(a)} disabled={!ready} />
                 <DeleteAgent agent={a} />
-                <Switch
-                  className="ml-2"
-                  aria-label={a.name}
-                  checked={a.enabled}
-                  disabled={enable.isPending}
-                  onCheckedChange={(enabled) => enable.mutate({ a, enabled })}
-                />
+                <AgentSwitch agent={a} />
               </div>
               <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground sm:pl-13">
                 <span className="flex min-w-0 items-center gap-1.5">

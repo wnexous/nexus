@@ -149,6 +149,36 @@ export function PageTitle({ title, info, children }: { title: string; info?: Rea
   )
 }
 
+// SectionTitle is the name of a part of a window that has several, with the
+// same (i) and action as a page's.
+export function SectionTitle({ title, info, children }: { title: string; info?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <span className="flex items-center gap-1">
+        <h2 className="text-base">{title}</h2>
+        {info && <Info title={title}>{info}</Info>}
+      </span>
+      {children}
+    </div>
+  )
+}
+
+// WindowHead is the first line of a window's content. The window's bar says
+// its name already, so here it is only for a screen reader: at the left goes
+// what chooses or says what is shown, at the right the (i) and the actions.
+export function WindowHead({ title, info, left, children }: { title: string; info?: ReactNode; left?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="mb-4 flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+      <h1 className="sr-only">{title}</h1>
+      {left && <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{left}</div>}
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        {info && <Info title={title}>{info}</Info>}
+        {children}
+      </span>
+    </div>
+  )
+}
+
 // Empty says that a list has nothing yet, with a mark that is still nobody's.
 export function Empty({ children }: { children: ReactNode }) {
   return (

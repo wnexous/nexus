@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Copy, CopyPlus, CornerLeftUp, Download, Ellipsis, FilePlus, FileText, Folder, FolderInput, FolderOpen, FolderPlus, Globe, Link2, Link2Off, Pencil, PencilLine, Plus, Search as SearchIcon, Trash2, Upload, X } from 'lucide-react'
-import { createContext, useContext, useRef, useState } from 'react'
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
 import { Link, type To, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Empty, Field, FormDialog } from '@/components/form'
@@ -78,6 +78,7 @@ export function FileBrowser(props: {
   inPrompt?: (path: string) => boolean
   share?: boolean
   narrow?: boolean // a file opens under the list, not beside it
+  info?: ReactNode // the (i) of the page it is on
 }) {
   const [params] = useSearchParams()
   const navigate = useNavigate()
@@ -288,6 +289,7 @@ export function FileBrowser(props: {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <Search dir={dir} />
         <div className="ml-auto flex items-center gap-1">
+          {props.info}
           <input
             ref={picker}
             type="file"

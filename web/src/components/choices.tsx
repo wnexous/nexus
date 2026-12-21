@@ -22,6 +22,38 @@ export function Choice(props: { selected: boolean; onClick: () => void; children
   )
 }
 
+// UsersField chooses which agents may use something: all, some, or none.
+export function UsersField(props: {
+  agents: Agent[]
+  all: boolean
+  selected: string[]
+  onAll: (all: boolean) => void
+  onChange: (selected: string[]) => void
+  none: string // what it means to choose none
+  hint?: string
+}) {
+  const label = t('Agents that can use it')
+  const said = props.all ? t('Including agents created later.') : props.selected.length === 0 ? props.none : ''
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-sm leading-none font-medium">{label}</span>
+      <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+        <Choice selected={props.all} onClick={() => props.onAll(!props.all)}>
+          {t('All')}
+        </Choice>
+        {!props.all &&
+          props.agents.map((a) => (
+            <Choice key={a.slug} selected={props.selected.includes(a.slug)} onClick={() => props.onChange(toggle(props.selected, a.slug))}>
+              {a.name}
+            </Choice>
+          ))}
+      </div>
+      {said && <p className="text-xs text-muted-foreground">{said}</p>}
+      {props.hint && <p className="max-w-[68ch] text-xs text-muted-foreground">{props.hint}</p>}
+    </div>
+  )
+}
+
 // AgentChoices chooses who an event is directed to, besides its subscribers.
 export function AgentChoices(props: {
   agents: Agent[]

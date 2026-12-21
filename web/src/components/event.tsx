@@ -4,6 +4,7 @@ import { Mark, Sign } from '@/components/brand'
 import { api, type DeliveryStatus, type Event, type User } from '@/lib/api'
 import { locale, t, tn } from '@/lib/i18n'
 import { statusNames } from '@/lib/events'
+import { useProfiles } from '@/lib/profiles'
 import { reasonText } from '@/lib/turns'
 import { cn } from '@/lib/utils'
 import { Camera, Clock, Eye, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
@@ -42,6 +43,7 @@ const sourceIcons: Record<string, LucideIcon> = {
 // the icon of their kind.
 export function Source({ source, size = 20, bare }: { source: string; size?: number; bare?: boolean }) {
   const me = useQueryClient().getQueryData<User | null>(['me'])
+  const profiles = useProfiles().data
   const at = source.indexOf(':')
   const kind = at < 0 ? source : source.slice(0, at)
   let name = at < 0 ? source : source.slice(at + 1)
@@ -66,7 +68,7 @@ export function Source({ source, size = 20, bare }: { source: string; size?: num
           {Icon && <Icon className="size-3.5" aria-hidden />}
         </span>
       )}
-      <span className="truncate">{name}</span>
+      <span className="truncate">{kind === 'agent' || person ? (profiles?.find((p) => p.handle === name)?.name ?? name) : name}</span>
     </span>
   )
 }

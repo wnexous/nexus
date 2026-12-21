@@ -79,7 +79,7 @@ const windows: Page[] = [
   { path: '/chat', name: 'Chat', icon: MessageSquare, element: <ChatPage /> },
   { path: '/tasks', name: 'Tasks', icon: SquareKanban, element: <Tasks /> },
   { path: '/files', name: 'Files', icon: Folder, element: <Files /> },
-  { path: '/events', name: 'All events', icon: List, element: <Events /> },
+  { path: '/events', name: 'Events', icon: List, element: <Events /> },
   { path: '/map', name: 'Map', icon: MapIcon, element: <MapPage /> },
 ]
 

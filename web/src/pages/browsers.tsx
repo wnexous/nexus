@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Copy, Eraser, Globe, ListCollapse, Loader2, Monitor, MonitorPlay, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Eraser, Globe, ListCollapse, Loader2, Monitor, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Sign, type SignKind } from '@/components/brand'
-import { Choice } from '@/components/choices'
-import { Empty, Field, FormDialog, Info, NameSlug, PageTitle } from '@/components/form'
+import { Choice, UsersField } from '@/components/choices'
+import { Empty, Field, FormDialog, Info, NameSlug, SectionTitle } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
+import { CanUse, UnitCard } from '@/components/unit-card'
 import { Modal } from '@/components/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -33,7 +34,7 @@ function who(actor: string, agents: Agent[]) {
 }
 
 // how a browser is, in a sign and a few words.
-function condition(b: Browser, agents: Agent[]): { sign: SignKind; text: string; tone?: string } {
+export function browserState(b: Browser, agents: Agent[]): { sign: SignKind; text: string; tone?: string } {
   if (b.request) return { sign: 'waiting', text: t('{name} needs you', { name: who(b.request.agent_slug, agents) }), tone: 'text-ocre' }
   if (!b.state) return { sign: 'off', text: t('closed') }
   if (b.state.driver === 'user') return { sign: 'live', text: t('open · you in control') }
@@ -92,7 +93,7 @@ export function BrowserList() {
 
   return (
     <>
-      <PageTitle
+      <SectionTitle
         title={t('Browsers')}
         info={
           <>
@@ -123,80 +124,61 @@ export function BrowserList() {
         <Button onClick={() => setEditing('new')} disabled={!agents.data || !data?.setup}>
           <Plus /> {t('New browser')}
         </Button>
-      </PageTitle>
+      </SectionTitle>
       <div className="mb-4 text-sm text-muted-foreground">
         <Host data={data} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {data?.browsers.map((b) => {
-          const state = condition(b, names)
-          return (
-            <article
-              key={b.slug}
-              className="glass flex min-w-0 flex-col overflow-hidden rounded-3xl"
-            >
-              <Link to={'/browsers/' + b.slug} className="block p-2 pb-0" aria-label={t('Watch live')}>
-                <Preview browser={b} />
-              </Link>
-              <div className="flex min-w-0 flex-1 flex-col gap-2 p-4 pt-3">
-                <Link to={'/browsers/' + b.slug} className="truncate font-medium hover:underline">
-                  {b.name}
-                </Link>
-                <span className={cn('flex items-center gap-2 text-sm', state.tone)}>
-                  <Sign kind={state.sign} /> {state.text}
-                </span>
-                {(b.keep_open || b.notifications || b.watchers.length > 0) && (
-                  <p className="flex flex-wrap gap-x-3 text-xs text-paper-dim">
-                    {b.keep_open && <span>{t('always open')}</span>}
-                    {b.notifications && <span>{t('notifications become events')}</span>}
-                    {b.watchers.length > 0 && <span>{tn(b.watchers.length, '1 watcher', '{n} watchers')}</span>}
-                  </p>
+        {data?.browsers.map((b) => (
+          <UnitCard
+            key={b.slug}
+            to={'/browsers/' + b.slug}
+            name={b.name}
+            picture={<Preview browser={b} />}
+            state={browserState(b, names)}
+            about={b.description}
+            users={<CanUse all={b.all_agents} slugs={b.agents} agents={names} />}
+            controls={
+              <>
+                {b.state ? (
+                  <IconButton label={t('Close (the logins stay)')} icon={Square} disabled={stop.isPending} onClick={() => stop.mutate(b.slug)} />
+                ) : (
+                  <IconButton label={t('Open')} icon={Play} disabled={start.isPending || !b.enabled || !data.host} onClick={() => start.mutate(b.slug)} />
                 )}
-                {b.description && <p className="line-clamp-2 text-xs text-muted-foreground">{b.description}</p>}
-                <div className="text-xs text-muted-foreground">
-                  <Usage browser={b} memory={memory.data} limit={memory.data?.limit || limitOf(data)} now={memory.dataUpdatedAt / 1000} />
-                </div>
-                <p className="truncate text-xs">
-                  <span className="text-muted-foreground">{t('Agents')}: </span>
-                  {b.all_agents ? t('All') : b.agents.join(', ') || t('only you')}
-                </p>
-                <div className="mt-auto flex items-center gap-1 pt-1">
-                  <IconButton label={t('Watch live')} icon={MonitorPlay} to={'/browsers/' + b.slug} />
-                  {b.state ? (
-                    <IconButton label={t('Close (the logins stay)')} icon={Square} disabled={stop.isPending} onClick={() => stop.mutate(b.slug)} />
-                  ) : (
-                    <IconButton label={t('Open')} icon={Play} disabled={start.isPending || !b.enabled || !data.host} onClick={() => start.mutate(b.slug)} />
-                  )}
-                  <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(b)} />
-                  <IconButton label={t('Duplicate, with the logins')} icon={Copy} disabled={!agents.data || !data.host} onClick={() => setCopying(b)} />
-                  <IconButton
-                    label={t('Delete the data (the logins are lost)')}
-                    icon={Eraser}
-                    danger
-                    disabled={forget.isPending || !data.host}
-                    onClick={() =>
-                      ask(t('Delete the data of {name}? The logins saved in it are lost.', { name: b.name })).then((yes) => yes && forget.mutate(b.slug))
-                    }
-                  />
-                  <IconButton
-                    label={t('Delete')}
-                    icon={Trash2}
-                    danger
-                    disabled={remove.isPending}
-                    onClick={() => ask(t('Delete {name} and the logins saved in it?', { name: b.name })).then((yes) => yes && remove.mutate(b.slug))}
-                  />
-                  <Switch
-                    className="ml-auto"
-                    aria-label={b.name}
-                    checked={b.enabled}
-                    disabled={enable.isPending}
-                    onCheckedChange={(enabled) => enable.mutate({ b, enabled })}
-                  />
-                </div>
-              </div>
-            </article>
-          )
-        })}
+                <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(b)} />
+                <IconButton label={t('Duplicate, with the logins')} icon={Copy} disabled={!agents.data || !data.host} onClick={() => setCopying(b)} />
+                <IconButton
+                  label={t('Delete the data (the logins are lost)')}
+                  icon={Eraser}
+                  danger
+                  disabled={forget.isPending || !data.host}
+                  onClick={() =>
+                    ask(t('Delete the data of {name}? The logins saved in it are lost.', { name: b.name })).then((yes) => yes && forget.mutate(b.slug))
+                  }
+                />
+                <IconButton
+                  label={t('Delete')}
+                  icon={Trash2}
+                  danger
+                  disabled={remove.isPending}
+                  onClick={() => ask(t('Delete {name} and the logins saved in it?', { name: b.name })).then((yes) => yes && remove.mutate(b.slug))}
+                />
+                <Switch className="ml-2" aria-label={b.name} checked={b.enabled} disabled={enable.isPending} onCheckedChange={(enabled) => enable.mutate({ b, enabled })} />
+              </>
+            }
+          >
+            <div className="text-xs text-muted-foreground">
+              <Usage browser={b} memory={memory.data} limit={memory.data?.limit || limitOf(data)} now={memory.dataUpdatedAt / 1000} />
+            </div>
+            {(b.keep_open || b.notifications || b.watchers.length > 0) && (
+              <p className="flex flex-wrap gap-x-3 text-xs text-paper-dim">
+                {b.keep_open && <span>{t('always open')}</span>}
+                {b.notifications && <span>{t('notifications become events')}</span>}
+                {b.watchers.length > 0 && <span>{tn(b.watchers.length, '1 watcher', '{n} watchers')}</span>}
+              </p>
+            )}
+          </UnitCard>
+        ))}
       </div>
       {data?.browsers.length === 0 && (
         <Empty>{t('No browsers yet. Create one, open it, sign in to what the agents will need and say which agents can use it.')}</Empty>
@@ -400,23 +382,7 @@ export function BrowserForm(props: { browser?: Browser; copyOf?: Browser; agents
           <Input name="idle_minutes" type="number" min={1} max={1440} defaultValue={base?.idle_minutes ?? 15} required />
         </Field>
       )}
-      <div className="grid gap-1.5">
-        <span className="text-sm leading-none font-medium">{t('Agents that can use it')}</span>
-        <div role="group" aria-label={t('Agents that can use it')} className="flex flex-wrap gap-2">
-          <Choice selected={all} onClick={() => setAll(!all)}>
-            {t('All')}
-          </Choice>
-          {!all &&
-            props.agents.map((a) => (
-              <Choice key={a.slug} selected={agents.includes(a.slug)} onClick={() => setAgents(toggle(agents, a.slug))}>
-                {a.name}
-              </Choice>
-            ))}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {all ? t('Including agents created later.') : agents.length === 0 ? t('With no agent, the browser is only yours.') : ''}
-        </p>
-      </div>
+      <UsersField agents={props.agents} all={all} selected={agents} onAll={setAll} onChange={setAgents} none={t('With no agent, the browser is only yours.')} />
     </FormDialog>
   )
 }

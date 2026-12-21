@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Circle, Loader2, MonitorPlay, Pencil, Play, Plus, Power, Send, Smartphone, Square, SquareStack, Trash2, Triangle } from 'lucide-react'
+import { Circle, Loader2, Pencil, Play, Plus, Power, Send, Smartphone, Square, SquareStack, Trash2, Triangle } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Sign, type SignKind } from '@/components/brand'
-import { Choice } from '@/components/choices'
+import { UsersField } from '@/components/choices'
 import { ask } from '@/components/confirm'
-import { Empty, Field, FormDialog, NameSlug, PageTitle } from '@/components/form'
+import { Empty, Field, FormDialog, NameSlug, SectionTitle } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
+import { CanUse, UnitCard } from '@/components/unit-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -15,7 +16,6 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Environment, type Phone, type Phones, type PhoneState } from '@/lib/api'
 import { t } from '@/lib/i18n'
-import { toggle } from '@/lib/utils'
 
 // who names a driver in the words of the page.
 function who(actor: string, agents: Agent[]) {
@@ -74,7 +74,7 @@ export function PhoneList() {
 
   return (
     <>
-      <PageTitle
+      <SectionTitle
         title={t('Phones')}
         info={
           <>
@@ -100,51 +100,41 @@ export function PhoneList() {
         <Button onClick={() => setEditing('new')} disabled={!agents.data || !environments.data}>
           <Plus /> {t('New phone')}
         </Button>
-      </PageTitle>
+      </SectionTitle>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {data?.phones.map((p) => {
-          const state = condition(p, names)
-          return (
-            <article key={p.slug} className="glass flex min-w-0 flex-col overflow-hidden rounded-3xl">
-              <Link to={'/phones/' + p.slug} className="block p-2 pb-0" aria-label={t('Watch live')}>
-                <Preview phone={p} />
-              </Link>
-              <div className="flex min-w-0 flex-1 flex-col gap-2 p-4 pt-3">
-                <Link to={'/phones/' + p.slug} className="truncate font-medium hover:underline">
-                  {p.name}
-                </Link>
-                <span className="flex items-center gap-2 text-sm">
-                  <Sign kind={state.sign} /> {state.text}
-                </span>
-                {p.description && <p className="line-clamp-2 text-xs text-muted-foreground">{p.description}</p>}
-                <p className="truncate text-xs text-muted-foreground">
-                  {t('on {environment}', { environment: p.environment })} · {p.width}×{p.height}
-                </p>
-                <p className="truncate text-xs">
-                  <span className="text-muted-foreground">{t('Agents')}: </span>
-                  {p.all_agents ? t('All') : p.agents.join(', ') || t('only you')}
-                </p>
-                <div className="mt-auto flex items-center gap-1 pt-1">
-                  <IconButton label={t('Watch live')} icon={MonitorPlay} to={'/phones/' + p.slug} />
-                  {p.state.running || p.state.booting ? (
-                    <IconButton label={t('Stop (the apps stay)')} icon={Square} disabled={stop.isPending || p.state.booting} onClick={() => stop.mutate(p.slug)} />
-                  ) : (
-                    <IconButton label={t('Turn on')} icon={Play} disabled={start.isPending || !p.enabled} onClick={() => start.mutate(p.slug)} />
-                  )}
-                  <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(p)} />
-                  <IconButton
-                    label={t('Delete')}
-                    icon={Trash2}
-                    danger
-                    disabled={remove.isPending}
-                    onClick={() => ask(t('Delete {name}, with its apps and logins?', { name: p.name })).then((yes) => yes && remove.mutate(p.slug))}
-                  />
-                  <Switch className="ml-auto" aria-label={p.name} checked={p.enabled} disabled={enable.isPending} onCheckedChange={(enabled) => enable.mutate({ p, enabled })} />
-                </div>
-              </div>
-            </article>
-          )
-        })}
+        {data?.phones.map((p) => (
+          <UnitCard
+            key={p.slug}
+            to={'/phones/' + p.slug}
+            name={p.name}
+            picture={<Preview phone={p} />}
+            state={condition(p, names)}
+            about={p.description}
+            users={<CanUse all={p.all_agents} slugs={p.agents} agents={names} />}
+            controls={
+              <>
+                {p.state.running || p.state.booting ? (
+                  <IconButton label={t('Stop (the apps stay)')} icon={Square} disabled={stop.isPending || p.state.booting} onClick={() => stop.mutate(p.slug)} />
+                ) : (
+                  <IconButton label={t('Turn on')} icon={Play} disabled={start.isPending || !p.enabled} onClick={() => start.mutate(p.slug)} />
+                )}
+                <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(p)} />
+                <IconButton
+                  label={t('Delete')}
+                  icon={Trash2}
+                  danger
+                  disabled={remove.isPending}
+                  onClick={() => ask(t('Delete {name}, with its apps and logins?', { name: p.name })).then((yes) => yes && remove.mutate(p.slug))}
+                />
+                <Switch className="ml-2" aria-label={p.name} checked={p.enabled} disabled={enable.isPending} onCheckedChange={(enabled) => enable.mutate({ p, enabled })} />
+              </>
+            }
+          >
+            <p className="truncate text-xs text-muted-foreground">
+              {t('on {environment}', { environment: environments.data?.find((e) => e.slug === p.environment)?.name ?? p.environment })} · {p.width}×{p.height}
+            </p>
+          </UnitCard>
+        ))}
       </div>
       {data?.phones.length === 0 && <Empty>{t('No phones yet. Create one, turn it on, install and sign in to what the agents will need, and say which agents can use it.')}</Empty>}
       {editing && agents.data && environments.data && (
@@ -231,23 +221,7 @@ export function PhoneForm(props: { phone?: Phone; agents: Agent[]; environments:
           </Field>
         </>
       )}
-      <div className="grid gap-1.5">
-        <span className="text-sm leading-none font-medium">{t('Agents that can use it')}</span>
-        <div role="group" aria-label={t('Agents that can use it')} className="flex flex-wrap gap-2">
-          <Choice selected={all} onClick={() => setAll(!all)}>
-            {t('All')}
-          </Choice>
-          {!all &&
-            props.agents.map((a) => (
-              <Choice key={a.slug} selected={agents.includes(a.slug)} onClick={() => setAgents(toggle(agents, a.slug))}>
-                {a.name}
-              </Choice>
-            ))}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {all ? t('Including agents created later.') : agents.length === 0 ? t('With no agent, the phone is only yours.') : ''}
-        </p>
-      </div>
+      <UsersField agents={props.agents} all={all} selected={agents} onAll={setAll} onChange={setAgents} none={t('With no agent, the phone is only yours.')} />
     </FormDialog>
   )
 }

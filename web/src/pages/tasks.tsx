@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Mark } from '@/components/brand'
 import { Choice } from '@/components/choices'
-import { Field, FormDialog, PageTitle } from '@/components/form'
+import { Field, FormDialog, WindowHead } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
 import { Who } from '@/components/profile'
 import { useProfiles } from '@/lib/profiles'
@@ -56,8 +56,21 @@ export default function Tasks() {
   }
   return (
     <>
-      <PageTitle
+      <WindowHead
         title={t('Tasks')}
+        left={
+          <div role="group" aria-label={t('Whose')} className="flex flex-wrap gap-2">
+            <Choice selected={owner === ''} onClick={() => setOwner('')}>
+              {t('All')}
+            </Choice>
+            {profiles.data?.map((p) => (
+              <Choice key={p.handle} selected={owner === p.handle} onClick={() => setOwner(p.handle)}>
+                <Mark name={p.handle} size={14} />
+                {p.handle === me?.handle ? t('Me') : p.name}
+              </Choice>
+            ))}
+          </div>
+        }
         info={
           <>
           <p>
@@ -71,18 +84,7 @@ export default function Tasks() {
         <Button onClick={() => setCreating(true)}>
           <Plus /> {t('New task')}
         </Button>
-      </PageTitle>
-      <div role="group" aria-label={t('Whose')} className="mb-4 flex flex-wrap gap-2">
-        <Choice selected={owner === ''} onClick={() => setOwner('')}>
-          {t('All')}
-        </Choice>
-        {profiles.data?.map((p) => (
-          <Choice key={p.handle} selected={owner === p.handle} onClick={() => setOwner(p.handle)}>
-            <Mark name={p.handle} size={14} />
-            {p.handle === me?.handle ? t('Me') : p.name}
-          </Choice>
-        ))}
-      </div>
+      </WindowHead>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {columns.map((col) => {
           const cards = shown.filter((t) => t.status === col.status)

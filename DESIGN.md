@@ -141,6 +141,11 @@ nothing to draw.
   what it shows if asked to; what is pinned doesn't move; a thin line ties an agent's window to those
   of what it uses. Whatever a person does there is undone with Ctrl+Z, and Ctrl+K goes to anything.
 - The window of an agent is the conversation with it; its work and its memory are a tab away.
+- Nothing is said twice. A window's bar has its name, so what is in it starts with one line: at the left
+  what chooses or says what is shown, at the right the (i) and the actions (`WindowHead`). Every agent is
+  in one window, Now; the control has only the machines they work with.
+- What is turned on and off has one card (`UnitCard`), whatever it is: its picture, its name and how it
+  is, its facts, the marks of who may use it, and its actions with the switch last.
 - Under 768px: the agents are a row at the top, a window opens on the whole screen, and the settings'
   sections are a choice on top of them. A table's rows are cards, with the name of each column before
   its value; so they are on any screen where its columns don't fit, once its texts took more lines.

@@ -4,7 +4,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from
 import { toast } from 'sonner'
 import { createPortal } from 'react-dom'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Logo, Mark, Sign, type SignKind } from '@/components/brand'
+import { Logo, Mark, Sign } from '@/components/brand'
 import { AgentForm } from '@/components/agent-form'
 import { ask } from '@/components/confirm'
 import { DeleteAgent } from '@/components/delete-agent'
@@ -13,6 +13,7 @@ import { Info } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
 import { CardFace, memoryName, tokenCount } from '@/components/memory-card'
 import { TurnLine } from '@/components/turn'
+import { browserState } from '@/pages/browsers'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -517,19 +518,6 @@ function Glyph({ kind, size = 26 }: { kind: Exclude<Kind, 'agent'>; size?: numbe
 
 function face(kind: Kind, key: string, size = 26) {
   return kind === 'agent' ? <Mark name={key} size={size} /> : <Glyph kind={kind} size={size} />
-}
-
-// How a browser is, in a sign and a few words, as on its tab.
-function browserState(b: Browser, agents: Agent[]): { sign: SignKind; text: string } {
-  const who = (actor: string) => {
-    const s = actor.replace(/^agent:/, '')
-    return agents.find((a) => a.slug === s)?.name ?? s
-  }
-  if (b.request) return { sign: 'waiting', text: t('{name} needs you', { name: who(b.request.agent_slug) }) }
-  if (!b.state) return { sign: 'off', text: t('closed') }
-  if (b.state.driver === 'user') return { sign: 'live', text: t('open · you in control') }
-  if (b.state.driver) return { sign: 'reading', text: t('open · {name} driving', { name: who(b.state.driver) }) }
-  return { sign: 'live', text: t('open · free') }
 }
 
 // What a provider's key is, as on its tab.

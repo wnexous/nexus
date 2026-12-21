@@ -1,6 +1,9 @@
 // pages/now.tsx
 export default {
   Now: 'Agora',
+  'At work': 'Trabalhando',
+  Free: 'Livres',
+  'Switched off': 'Desligados',
   'plan: {step} ({n} of {total})': 'plano: {step} ({n} de {total})',
   '1 task': '1 tarefa',
   '{n} tasks': '{n} tarefas',

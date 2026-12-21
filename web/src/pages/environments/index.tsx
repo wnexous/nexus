@@ -1,20 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { Choice } from '@/components/choices'
-import { Empty, Field, FormDialog, NameSlug, PageTitle } from '@/components/form'
+import { Choice, UsersField } from '@/components/choices'
+import { Empty, Field, FormDialog, NameSlug, SectionTitle } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Modal } from '@/components/modal'
 import { type Agent, api, type EngineKind, type EngineThere, type Environment, type EnvironmentCheck } from '@/lib/api'
 import { t } from '@/lib/i18n'
-import { toggle } from '@/lib/utils'
 import { kinds } from './kinds'
 import { Meters } from './usage'
 import { Cpu, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
+import { CanUse, UnitCard } from '@/components/unit-card'
 import { ask } from '@/components/confirm'
 
 // body is what saving an environment sends, without changing its secret.
@@ -108,23 +107,25 @@ export function EnvironmentList() {
   const environments = useEnvironments()
   return (
     <>
-      <PageTitle title={t('Environments')} info={<About />}>
+      <SectionTitle title={t('Environments')} info={<About />}>
         <Button onClick={() => setAdding(true)} disabled={!agents.data}>
           <Plus /> {t('New environment')}
         </Button>
-      </PageTitle>
+      </SectionTitle>
       <div className="grid gap-4 md:grid-cols-2">
         {environments.data?.map((c) => (
-          <article key={c.slug} className="glass grid min-w-0 content-start gap-4 p-5">
-            <div className="min-w-0">
-              <Link to={'/environments/' + c.slug} className="block truncate font-medium hover:underline">
-                {c.name}
-              </Link>
-              <p className="mono truncate text-muted-foreground">{kinds[c.kind]?.summary(c)}</p>
-            </div>
+          <UnitCard
+            key={c.slug}
+            to={'/environments/' + c.slug}
+            name={c.name}
+            state={c.enabled ? { sign: 'live', text: t('on') } : { sign: 'off', text: t('off') }}
+            about={kinds[c.kind]?.summary(c)}
+            mono
+            users={<CanUse all={c.all_agents} slugs={[...new Set([...c.homes.map((h) => h.agent), ...c.agents])]} agents={agents.data ?? []} />}
+            controls={<EnvironmentControls environment={c} />}
+          >
             <Meters environment={c} />
-            <EnvironmentControls environment={c} />
-          </article>
+          </UnitCard>
         ))}
       </div>
       {environments.data?.length === 0 && (
@@ -296,24 +297,15 @@ export function EnvironmentForm(props: {
       )}
       <NameSlug isNew={!environment} name={environment?.name} slugHint={t("It doesn't change later. It is how agents call the environment.")} />
       <Fields key={kind} environment={environment} />
-      <div className="grid gap-1.5">
-        <span className="text-sm leading-none font-medium">{t('Who can use it')}</span>
-        <div role="group" aria-label={t('Who can use it')} className="flex flex-wrap gap-2">
-          <Choice selected={all} onClick={() => setAll(!all)}>
-            {t('All')}
-          </Choice>
-          {!all &&
-            props.agents.map((a) => (
-              <Choice key={a.slug} selected={agents.includes(a.slug)} onClick={() => setAgents(toggle(agents, a.slug))}>
-                {a.name}
-              </Choice>
-            ))}
-        </div>
-        {all && <p className="text-sm text-muted-foreground">{t('Including the agents created later.')}</p>}
-        <p className="max-w-[68ch] text-xs text-muted-foreground">
-          {t('Where each agent works, and in which folder, is chosen on the agent itself, in its form. Whoever works here can already use this environment.')}
-        </p>
-      </div>
+      <UsersField
+        agents={props.agents}
+        all={all}
+        selected={agents}
+        onAll={setAll}
+        onChange={setAgents}
+        none={t('Only the agents that work in it.')}
+        hint={t('Where each agent works, and in which folder, is chosen on the agent itself, in its form. Whoever works here can already use this environment.')}
+      />
     </FormDialog>
   )
 }

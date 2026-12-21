@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlarmClock, Brain, ChevronRight, ListChecks, Map as MapIcon, MessageSquare, Pencil, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Mark, Sign } from '@/components/brand'
 import { AgentChat } from '@/components/chat'
 import { Empty, Info } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
-import { DeleteAgent } from '@/components/delete-agent'
+import { AgentSwitch } from '@/components/agent-switch'
 import { Memory } from '@/components/memory'
 import { AgentForm } from '@/components/agent-form'
 import { useProfiles } from '@/lib/profiles'
@@ -32,7 +32,6 @@ const tabs = [
 export default function AgentPage() {
   const { slug = '' } = useParams()
   const [search] = useSearchParams()
-  const navigate = useNavigate()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const agent = agents.data?.find((a) => a.slug === slug)
   const [editing, setEditing] = useState(false)
@@ -42,16 +41,12 @@ export default function AgentPage() {
   if (agents.isSuccess && !agent) return <Empty>{t('There is no agent {slug}.', { slug })}</Empty>
   if (!agent) return null
   const head = (
-    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[var(--glass-float)] px-4 py-2.5">
-      <Mark name={agent.slug} size={36} />
-      {/* On a narrow window the tabs and buttons go to a line of their own. */}
-      <div className="grid min-w-40 flex-1 gap-0.5">
-        <h1 className="flex min-w-0 items-baseline gap-x-2 text-base leading-tight">
-          <span className="truncate">{agent.name}</span>
-          <span className="mono truncate text-xs font-normal text-muted-foreground">{agent.slug}</span>
-        </h1>
-        <TurnLine agent={agent} />
-      </div>
+    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[var(--glass-float)] px-3 py-2">
+      <Mark name={agent.slug} size={28} />
+      {/* The window's bar says its name. On a narrow window the tabs and
+          buttons go to a line of their own. */}
+      <h1 className="sr-only">{agent.name}</h1>
+      <TurnLine agent={agent} className="min-w-40 flex-1" />
       <nav aria-label={t('What to see of it')} className="flex gap-0.5 rounded-full bg-ink-2 p-0.5">
         {tabs.map((x) => (
           <Link
@@ -66,11 +61,11 @@ export default function AgentPage() {
           </Link>
         ))}
       </nav>
-      <div className="ml-auto flex">
+      <div className="ml-auto flex items-center">
         <TurnControls agent={agent} />
         <IconButton label={t('Map')} icon={MapIcon} to={`/map?sel=${encodeURIComponent('agent:' + agent.slug)}`} />
         <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(true)} />
-        <DeleteAgent agent={agent} onDeleted={() => navigate('/agents')} />
+        <AgentSwitch agent={agent} />
       </div>
       {editing && <AgentForm agent={agent} onClose={() => setEditing(false)} />}
     </header>
