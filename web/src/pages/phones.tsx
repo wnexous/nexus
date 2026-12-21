@@ -400,6 +400,9 @@ function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
     })
   }
 
+  // The phone fits the window's height, with its buttons and the field to type.
+  const fit = `min(22rem, calc((100dvh - 19rem) * ${phone.width / phone.height} + 1.25rem))`
+
   return (
     <div className="grid gap-3">
       <div className="flex min-h-8 items-center gap-2 text-sm" role="status">
@@ -421,7 +424,7 @@ function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
           </>
         )}
       </div>
-      <div className="mx-auto w-full max-w-[22rem] rounded-[2.25rem] border border-[var(--glass-border)] bg-ink-0 p-2.5 shadow-lg">
+      <div className="mx-auto w-full rounded-[2.25rem] border border-[var(--glass-border)] bg-ink-0 p-2.5 shadow-lg" style={{ maxWidth: fit }}>
         <div className="relative overflow-hidden rounded-[1.75rem] bg-ink-1" style={{ aspectRatio: `${phone.width} / ${phone.height}` }}>
           <canvas
             ref={canvas}
@@ -449,7 +452,8 @@ function Live({ phone, agents }: { phone: Phone; agents: Agent[] }) {
         </div>
       </div>
       <form
-        className="mx-auto flex w-full max-w-[22rem] items-center gap-1"
+        className="mx-auto flex w-full items-center gap-1"
+        style={{ maxWidth: fit }}
         onSubmit={(e) => {
           e.preventDefault()
           type()
