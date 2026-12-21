@@ -31,12 +31,12 @@ export function EngineChip(props: { engine: Engine; kind: string; provider: stri
           <span className={cn('mono text-sm leading-snug [overflow-wrap:anywhere]', lit ? 'text-paper' : 'text-paper-dim')}>{e.model}</span>
           {e.effort && <span className="mono text-xs text-muted-foreground">{e.effort}</span>}
         </div>
-        <div className="grid gap-1.5 text-xs text-muted-foreground">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-xs text-muted-foreground">
           <p className="truncate" title={props.provider ?? undefined}>
             {props.provider ? t('on {provider}', { provider: props.provider }) : t('without a provider: its agents wait')}
             {e.instructions && ` · ${t('own instructions')}`}
           </p>
-          <div className="flex h-5 items-center gap-1.5" title={names.join(', ')}>
+          <div className="flex h-5 min-w-0 items-center gap-1.5" title={names.join(', ')}>
             {names.length === 0 ? (
               <span className="truncate">{t('No agent uses it')}</span>
             ) : (
@@ -46,7 +46,7 @@ export function EngineChip(props: { engine: Engine; kind: string; provider: stri
                     <Mark key={slug} name={slug} size={18} className="ring-2 ring-ink-1" />
                   ))}
                 </span>
-                <span className="truncate">{names.join(', ')}</span>
+                <span className="min-w-0 truncate">{names.join(', ')}</span>
               </>
             )}
           </div>

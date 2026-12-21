@@ -96,7 +96,7 @@ const sizeOf = (path: string) => sizes[path.split(/[/?#]/)[1]] ?? [840, 640]
 
 // A window as high as what it shows: up to so much, for lists that go on and
 // on, and with the bar of its title.
-const TALLEST = 1600
+const TALLEST = 6000
 const TITLE = 36
 
 const VIEW = 'nexus.canvas.view' // where this browser was looking

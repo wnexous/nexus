@@ -359,17 +359,21 @@
   }
 }
 
-/* A table on a narrow screen: each row is a card, the same in every list. On
-   top its first cell that shows, the title, with the row's switch at its
-   right, as in a phone's settings; under it the other cells, two to a line,
-   each with the name of its column above it; last the row's buttons, at the
-   end. See Table. A cell with data-wide takes the whole line, for a text too
-   long to share it. These rules are outside the layers, so they hold
-   whatever classes a cell has. */
-@media (max-width: 767.98px) {
-  [data-slot="table-container"] {
-    overflow-x: visible;
-  }
+/* A table where its columns don't fit: first its texts take more lines. */
+[data-slot="table-container"][data-tight] [data-slot="table-cell"] {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* And on a phone, or if they still don't fit, each row is a card, the same in
+   every list. On top its first cell that shows, the title, with the row's
+   switch at its right, as in a phone's settings; under it the other cells, two
+   to a line, each with the name of its column above it; last the row's
+   buttons, at the end. See Table. A cell with data-wide takes the whole line,
+   for a text too long to share it. These rules are outside the layers, so they
+   hold whatever classes a cell has. */
+[data-slot="table-container"][data-cards] {
+  overflow-x: visible;
   [data-slot="table"],
   [data-slot="table-body"] {
     display: block;

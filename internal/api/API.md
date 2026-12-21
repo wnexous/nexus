@@ -751,7 +751,8 @@ see it only if it was given, and change it only if it was given that too.
 GET /api/canvas
 : {items, agents, people}. Each item has id, kind (window, note or area), path (of a window), text and
   color (of a note; the text of an area is its name), x, y, w, h, z, pinned (it stays where it is,
-  with its size), fit (a window as high as what it shows, up to 1600), created_by, updated_by (a person's handle or agent:<slug>),
+  with its size), fit (a window as high as what it shows, up to 6000), created_by, updated_by (a
+  person's handle or agent:<slug>),
   created_at and updated_at. agents are the agents given it: {agent_slug, can_change}. people are
   who has it open now: {id, who, name, cursor {x, y}, view {x, y, zoom}}, view being the middle of
   what they see.

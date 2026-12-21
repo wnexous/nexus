@@ -143,7 +143,8 @@ nothing to draw.
 - The window of an agent is the conversation with it; its work and its memory are a tab away.
 - Under 768px: the agents are a row at the top, a window opens on the whole screen, and the settings'
   sections are a choice on top of them. A table's rows are cards, with the name of each column before
-  its value. Nothing scrolls sideways.
+  its value; so they are on any screen where its columns don't fit, once its texts took more lines.
+  Nothing scrolls sideways.
 - What a page explains, its limits above all, is behind the (i) beside its title: a panel at the side
   on a wide screen, a drawer from the bottom on a phone.
 

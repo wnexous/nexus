@@ -3,8 +3,9 @@
 import * as React from "react"
 import { cn } from "cn"
 
-// On a narrow screen a table has no room for its columns side by side, and
-// scrolling sideways hides half of each row: there, each row is a card, with
+// Where a table has no room for its columns side by side, scrolling sideways
+// would hide half of each row: its texts take more lines (data-tight), and if
+// that isn't enough, or on a phone, each row is a card (data-cards), with
 // its first cell that shows as the title (data-title) and the others under
 // it, each under the name of its column, which is read from the header
 // (data-label). A cell with the class hidden doesn't show there. The card is
@@ -27,10 +28,34 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
         })
       }
     }
+    const box = table.parentElement!
+    const narrow = window.matchMedia("(max-width: 767.98px)")
+    const fit = () => {
+      box.removeAttribute("data-tight")
+      box.toggleAttribute("data-cards", narrow.matches)
+      const over = () => box.scrollWidth > box.clientWidth + 1
+      if (narrow.matches || !over()) return
+      box.setAttribute("data-tight", "")
+      if (over()) box.setAttribute("data-cards", "")
+    }
     label()
-    const observer = new MutationObserver(label)
-    observer.observe(table, { childList: true, subtree: true })
-    return () => observer.disconnect()
+    fit()
+    const observer = new MutationObserver(() => {
+      label()
+      fit()
+    })
+    observer.observe(table, { childList: true, characterData: true, subtree: true })
+    let width = box.clientWidth
+    const sized = new ResizeObserver(() => {
+      if (box.clientWidth === width) return
+      width = box.clientWidth
+      fit()
+    })
+    sized.observe(box)
+    return () => {
+      observer.disconnect()
+      sized.disconnect()
+    }
   }, [])
   return (
     <div
