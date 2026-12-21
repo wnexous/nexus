@@ -442,6 +442,20 @@ type PublicFile struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type PushDevice struct {
+	Endpoint  string    `json:"endpoint"`
+	Session   []byte    `json:"session"`
+	P256dh    []byte    `json:"p256dh"`
+	Auth      []byte    `json:"auth"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type PushState struct {
+	One        bool   `json:"one"`
+	PrivateKey []byte `json:"private_key"`
+	Seen       int64  `json:"seen"`
+}
+
 type Secret struct {
 	ID    int64  `json:"id"`
 	Key   string `json:"key"`

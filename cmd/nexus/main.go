@@ -33,6 +33,7 @@ import (
 	"nexus/internal/legal"
 	"nexus/internal/phone"
 	"nexus/internal/provider"
+	"nexus/internal/push"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
 	"nexus/internal/webhook"
@@ -219,6 +220,7 @@ func serve(ctx context.Context) error {
 		func() error { return cron.Run(ctx, pool) },
 		func() error { return sentinels.Run(ctx) },
 		func() error { return (&webhook.Runner{Pool: pool}).Run(ctx) },
+		func() error { return push.New(pool).Run(ctx) },
 		func() error { return (&whatsapp.Runner{Pool: pool, Files: store}).Run(ctx) },
 		func() error { return (&instagram.Runner{Pool: pool}).Run(ctx) },
 		func() error { return (&account.Runner{Pool: pool, Keeper: keeper}).Run(ctx) },

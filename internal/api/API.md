@@ -1308,6 +1308,22 @@ PUT /api/me/password
 : {current, password}: changes one's own password, which has 12 characters or more and up to 72
   bytes, and logs out everywhere else.
 
+GET /api/me/push
+: {key}: the public key of this Nexus, with which a device gives an address for notifications (Web
+  Push). A device is told of what agents answer its person, of what they say by themselves in the
+  chat, and of when an agent asks for approval, for help in a browser, or fails. What is sent goes by
+  the maker of the browser (Google, Apple, Mozilla), encrypted so that only the device reads it.
+
+PUT /api/me/push
+: A PushSubscription as the browser gives it, {endpoint, keys: {p256dh, auth}}: this device gets
+  notifications while it is logged in.
+
+DELETE /api/me/push
+: {endpoint}: it no longer does.
+
+POST /api/me/push/test
+: {endpoint}: sends one to it now. 404 if it has none on, 502 if it didn't go, and why.
+
 POST /api/me/two-step
 : {password}: starts setting up the two-step login, and answers {secret, uri}: what an
   authenticator app takes, typed or as a QR code of uri. Nothing changes until a code is given.

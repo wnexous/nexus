@@ -28,6 +28,7 @@ import (
 	"nexus/internal/instagram"
 	"nexus/internal/legal"
 	"nexus/internal/phone"
+	"nexus/internal/push"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
 )
@@ -51,6 +52,7 @@ type Server struct {
 	motor    agent.Motor       // where the Claude Agent SDK runs; nil if there is none
 	update   *update.Checker   // whether a newer Nexus was released; nil in tests
 	mux      *http.ServeMux    // the routes, to run what a person approved
+	push     *push.Pusher      // notifications on people's devices
 	// publicURL is where people outside open Nexus, for public links.
 	publicURL PublicURL
 	legal     legal.Pages     // the privacy policy and how to delete one's data, if they are served
@@ -67,7 +69,7 @@ type Server struct {
 func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor, more ...any) http.Handler {
 	s := &Server{
 		pool: pool, q: db.New(pool), hub: hub, files: files.Files{Store: store}, deno: deno,
-		logins: rate.NewLimiter(rate.Every(time.Second/2), 30), tries: newTries(), canvas: newCanvasRoom(),
+		logins: rate.NewLimiter(rate.Every(time.Second/2), 30), tries: newTries(), canvas: newCanvasRoom(), push: push.New(pool),
 	}
 	for _, part := range more {
 		switch part := part.(type) {
@@ -163,6 +165,10 @@ func (s *Server) routes() []route {
 		{"POST /api/logout", s.logout, people},
 		{"GET /api/me", s.me, people},
 		{"PUT /api/me/password", s.changePassword, inBrowser},
+		{"GET /api/me/push", s.pushKey, inBrowser},
+		{"PUT /api/me/push", s.savePushDevice, inBrowser},
+		{"DELETE /api/me/push", s.forgetPushDevice, inBrowser},
+		{"POST /api/me/push/test", s.testPushDevice, inBrowser},
 		{"POST /api/me/two-step", s.startTwoStep, inBrowser},
 		{"PUT /api/me/two-step", s.confirmTwoStep, inBrowser},
 		{"POST /api/me/two-step/off", s.stopTwoStep, inBrowser},

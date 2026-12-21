@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Field, PageTitle } from '@/components/form'
+import { Notifications } from '@/components/notifications'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,6 +15,7 @@ export default function Settings() {
   return (
     <>
       <PageTitle title={t('General')} />
+      <Notifications />
       {settings.data && <SettingsForm settings={settings.data} />}
     </>
   )

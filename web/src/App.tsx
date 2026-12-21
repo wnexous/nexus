@@ -40,6 +40,7 @@ import { language, setLanguage, t, tn } from '@/lib/i18n'
 import { Looks, looksFor } from '@/lib/marks'
 import { shortcutOf } from '@/lib/keys'
 import { framed, openWindow, placeOf, settingsAt, settingsHash } from '@/lib/places'
+import { onTouch, stayOn } from '@/lib/push'
 import { turnState, useNow } from '@/lib/turns'
 import AgentPage from '@/pages/agent'
 import Agents from '@/pages/agents'
@@ -208,6 +209,8 @@ function Around({ user, connected }: { user: User; connected: boolean }) {
   const { pathname, search, hash } = useLocation()
   const navigate = useNavigate()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  useEffect(() => void stayOn(user.handle), [user.handle])
+  useEffect(() => onTouch(navigate), [navigate])
   // Any address is something on the canvas: it opens there, and the address
   // is the canvas's again.
   useEffect(() => {
