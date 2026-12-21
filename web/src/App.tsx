@@ -266,7 +266,7 @@ function Main({ user }: { user: User }) {
             </div>
           )}
           <TabBar />
-          <FloatingChat />
+          {pathname !== '/desk' && <FloatingChat />}
           <Asker />
         </SidebarInset>
       </SidebarProvider>

@@ -42,7 +42,7 @@ func TestHandler(t *testing.T) {
 		if tt.path == "/manifest.webmanifest" && w.Header().Get("Content-Type") != "application/manifest+json" {
 			t.Errorf("manifest served as %q", w.Header().Get("Content-Type"))
 		}
-		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
 			t.Errorf("%s: no Content-Security-Policy", tt.path)
 		}
 	}

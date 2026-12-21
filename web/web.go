@@ -30,7 +30,8 @@ func handler(files fs.FS) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("X-Frame-Options", "DENY")
+		// Only Nexus itself shows its pages in a frame: the windows of the desk.
+		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("X-Robots-Tag", "noindex, nofollow") // it is nobody's to find
 		// A browser that came by HTTPS comes only by it from then on. One that
 		// came by HTTP, as inside the network, doesn't mind this.
@@ -38,7 +39,7 @@ func handler(files fs.FS) http.Handler {
 		// blob: is what the page itself makes of a file chosen in it, to show
 		// it before it is sent: a picture pasted in the chat, say.
 		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+			"img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if strings.HasPrefix(name, "assets/") { // their names change with their content
