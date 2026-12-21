@@ -1,26 +1,27 @@
 import * as THREE from 'three'
+import { Sim, type SimInit, step } from './rope-sim'
 
 // Ropes are the cables of the map as things with weight: each a chain of
 // beads held at its two ends, that falls to the floor, lies there, and never
 // passes through another cable: where two cross, one goes over. They are
 // laid along the path each cable is given, a little above the floor, and
 // fall when the map opens; a soft pull keeps each in its lane, so they stay
-// in order; once still, they sleep until the map is drawn again. Verlet
-// integration, with the length between beads kept, and a grid to find the
-// beads that touch.
+// in order; once still, they sleep until the map is drawn again. They fall
+// in a worker (rope-sim.ts), and only what is drawn is moved here; drawn
+// again, a rope whose lane is the same lies where it lay.
 
 type Rope = { id: string; start: number; count: number; r: number; dotted: boolean; hidden: boolean; off: boolean; rest: number }
 
-const step = 0.4 // between beads, along the cable: closer than a cable is thick, so none passes between two
-const gravity = -70
 const lift = 1.2 // how high cables are laid before they fall
 const slack = 1.002 // how much longer than its path a cable is
 const beadEvery = 6 // a dotted cable shows one bead in so many
 const jointEvery = 3 // a ball on one bead in so many, to round the bends
 const pickEvery = 4 // what a click finds spans so many beads
-const pull = 0.06 // how hard a cable is held to its lane, across
 
 export type RopeColors = { wire: THREE.Color; wireHi: THREE.Color; bead: THREE.Color; beadHi: THREE.Color }
+
+// Layout is where each rope lay, by its id: its lane, and its beads.
+export type Layout = Map<string, { home: Float32Array; p: Float32Array }>
 
 export class Ropes {
   readonly group = new THREE.Group()
@@ -28,18 +29,19 @@ export class Ropes {
   private build: { x: number; y: number; z: number; r: number; pin: boolean }[] = []
   private home = new Float32Array(0) // where each bead lies in its lane: x, z
   private p = new Float32Array(0) // where each bead is
-  private q = new Float32Array(0) // where it was a step ago
   private r = new Float32Array(0)
   private pin = new Uint8Array(0)
   private owner = new Int32Array(0) // the rope of each bead
-  private sleep = 0 // frames left before it sleeps; 0 is asleep
-  private frames = 0
+  private sim: Sim | null = null // the physics, here, when no worker runs it
+  private worker: Worker | null = null
+  private fresh: Float32Array | null = null // the beads the worker sent last, not yet drawn
+  private awake = false
+  private resting = false // the worker sent its last
+  private was: Layout // where the ropes lay before the map was drawn again
   private solid: THREE.InstancedMesh | null = null // a cylinder between two beads
   private joints: THREE.InstancedMesh | null = null // a ball on each bead of a solid rope
   private beads: THREE.InstancedMesh | null = null // the beads of a dotted rope
   private hits: THREE.InstancedMesh | null = null // thicker, never drawn: what a click finds
-  private head = new Int32Array(1 << 14) // the grid: the first bead of each cell
-  private next = new Int32Array(0) // and, for each bead, the next one in its cell
   private segOwner: number[] = []
   private pickOwner: number[] = []
   private jointOwner: number[] = []
@@ -47,8 +49,9 @@ export class Ropes {
   private trash: { dispose(): void }[] = []
   private colors: RopeColors
 
-  constructor(colors: RopeColors) {
+  constructor(colors: RopeColors, was: Layout = new Map()) {
     this.colors = colors
+    this.was = was
   }
 
   // add lays a rope along a path, held at both of its ends. humps are where
@@ -95,21 +98,29 @@ export class Ropes {
   finish(m: { wire: THREE.Material; bead: THREE.Material }) {
     const n = this.build.length
     this.p = new Float32Array(n * 3)
-    this.q = new Float32Array(n * 3)
     this.r = new Float32Array(n)
     this.pin = new Uint8Array(n)
     this.owner = new Int32Array(n)
     this.home = new Float32Array(n * 2)
-    this.next = new Int32Array(n)
     this.build.forEach((b, i) => {
       this.home.set([b.x, b.z], i * 2)
       this.p.set([b.x, b.y, b.z], i * 3)
-      this.q.set([b.x, b.y, b.z], i * 3)
       this.r[i] = b.r
       this.pin[i] = b.pin ? 1 : 0
     })
     this.ropes.forEach((rope, k) => this.owner.fill(k, rope.start, rope.start + rope.count))
     this.build = []
+    // A rope in the same lane as before lies where it lay, and does not fall
+    // again: if all do, nothing moves.
+    let kept = 0
+    for (const rope of this.ropes) {
+      const was = this.was.get(rope.id)
+      const home = this.home.subarray(rope.start * 2, (rope.start + rope.count) * 2)
+      if (!was || was.home.length !== home.length || home.some((v, i) => Math.abs(v - was.home[i]) > 0.01)) continue
+      this.p.set(was.p, rope.start * 3)
+      kept++
+    }
+    this.was = new Map()
     for (const [k, rope] of this.ropes.entries()) {
       if (rope.hidden) continue
       for (let i = 0; i < rope.count - 1; i++) this.segOwner.push(k)
@@ -138,14 +149,72 @@ export class Ropes {
     this.hits = make(fat, m.wire, this.pickOwner.length)
     this.hits.visible = false
     this.paint(() => false)
-    this.sleep = 240
+    this.sync()
+    this.awake = kept < this.ropes.length
+  }
+
+  // tick moves what is drawn to where the ropes are, while they move. It
+  // tells whether they did this frame. The first starts them falling, in a worker if
+  // the browser has one, or else here, a step each frame.
+  tick() {
+    if (!this.awake) return false
+    if (!this.sim && !this.worker) this.start()
+    if (this.worker) {
+      const p = this.fresh
+      if (!p) return false
+      this.fresh = null
+      this.p.set(p)
+      if (this.resting) this.awake = false
+    } else if (!this.sim!.tick()) {
+      this.awake = false
+      return false
+    }
+    this.sync()
+    return true
+  }
+
+  private start() {
+    const init: SimInit = { ropes: this.ropes.map(({ start, count, rest }) => ({ start, count, rest })), p: this.p, home: this.home, r: this.r, pin: this.pin, owner: this.owner }
+    try {
+      const w = new Worker(new URL('./rope-worker.ts', import.meta.url), { type: 'module' })
+      w.onmessage = (e: MessageEvent<{ p: Float32Array; awake: boolean }>) => {
+        this.fresh = e.data.p
+        if (e.data.awake) return
+        this.resting = true
+        w.terminate()
+      }
+      // A worker that fails goes on here, from where the beads are.
+      w.onerror = () => {
+        w.terminate()
+        if (this.worker === w) this.worker = null
+        this.sim = new Sim(init)
+      }
+      w.postMessage({ ...init, p: this.p.slice() })
+      this.worker = w
+    } catch {
+      this.sim = new Sim(init)
+    }
+  }
+
+  // settle lays the ropes still at once, here, to look at them closely.
+  settle(steps = 900) {
+    this.worker?.terminate()
+    this.worker = null
+    this.sim = new Sim({ ropes: this.ropes, p: this.p, home: this.home, r: this.r, pin: this.pin, owner: this.owner })
+    this.sim.settle(steps)
+    this.awake = false
     this.sync()
   }
 
-  // settle runs the ropes until they lie still, at once.
-  settle(steps = 900) {
-    for (let i = 0; i < steps && this.step(1 / 60) > 0.001; i++);
-    this.sync()
+  // layout is where every rope lies now, to lay them there again.
+  layout(): Layout {
+    const out: Layout = new Map()
+    for (const rope of this.ropes)
+      out.set(rope.id, {
+        home: this.home.slice(rope.start * 2, (rope.start + rope.count) * 2),
+        p: this.p.slice(rope.start * 3, (rope.start + rope.count) * 3),
+      })
+    return out
   }
 
   get picker() {
@@ -169,135 +238,6 @@ export class Ropes {
     this.jointOwner.forEach((k, i) => this.joints?.setColorAt(i, on[k] ? wireHi : wire))
     this.beadOwner.forEach((k, i) => this.beads?.setColorAt(i, on[k] ? beadHi : bead))
     for (const im of [this.solid, this.joints, this.beads]) if (im?.instanceColor) im.instanceColor.needsUpdate = true
-  }
-
-  // tick moves the ropes, while they move. It tells whether they did.
-  tick() {
-    if (this.sleep <= 0) return false
-    const moved = this.step(1 / 60)
-    this.sync()
-    // Still for a third of a second, it sleeps; and after 5 s, however it lies.
-    this.frames++
-    if (moved < 0.003 || this.frames > 300) this.sleep = Math.min(this.sleep, 20) - 1
-    else this.sleep = Math.max(this.sleep, 30)
-    return true
-  }
-
-  private step(dt: number) {
-    const { p, q, pin, r } = this
-    const n = this.r.length
-    const g = gravity * dt * dt
-    for (let i = 0; i < n; i++) {
-      if (pin[i]) continue
-      const o = i * 3
-      for (let a = 0; a < 3; a++) {
-        const v = (p[o + a] - q[o + a]) * 0.985
-        q[o + a] = p[o + a]
-        p[o + a] += v + (a === 1 ? g : 0)
-      }
-      p[o] += (this.home[i * 2] - p[o]) * pull
-      p[o + 2] += (this.home[i * 2 + 1] - p[o + 2]) * pull
-    }
-    for (let it = 0; it < 4; it++) {
-      for (const rope of this.ropes) {
-        for (let i = rope.start; i < rope.start + rope.count - 1; i++) this.keep(i, i + 1, rope.rest, 1)
-        // A little stiffness, so that a cable bends round, not in kinks.
-        for (let i = rope.start; i < rope.start + rope.count - 4; i += 2) this.keep(i, i + 4, rope.rest * 3.9, 0.3)
-      }
-      if (it % 2 === 1) this.collide()
-      // The floor, which holds a bead where it lies.
-      for (let i = 0; i < n; i++) {
-        const o = i * 3
-        if (p[o + 1] < r[i]) {
-          p[o + 1] = r[i]
-          q[o] = p[o] - (p[o] - q[o]) * 0.3
-          q[o + 2] = p[o + 2] - (p[o + 2] - q[o + 2]) * 0.3
-        }
-      }
-    }
-    let moved = 0
-    for (let i = 0; i < n * 3; i++) moved = Math.max(moved, Math.abs(p[i] - q[i]))
-    return moved
-  }
-
-  // keep holds two beads at a distance, by stiffness k.
-  private keep(i: number, j: number, rest: number, k: number) {
-    const { p, pin } = this
-    const a = i * 3
-    const b = j * 3
-    const dx = p[b] - p[a]
-    const dy = p[b + 1] - p[a + 1]
-    const dz = p[b + 2] - p[a + 2]
-    const d = Math.hypot(dx, dy, dz) || 1e-6
-    if (k < 1 && d >= rest) return // only against bending tight
-    const f = ((d - rest) / d) * k
-    const wi = pin[i] ? 0 : pin[j] ? 1 : 0.5
-    const wj = pin[j] ? 0 : pin[i] ? 1 : 0.5
-    p[a] += dx * f * wi
-    p[a + 1] += dy * f * wi
-    p[a + 2] += dz * f * wi
-    p[b] -= dx * f * wj
-    p[b + 1] -= dy * f * wj
-    p[b + 2] -= dz * f * wj
-  }
-
-  // collide parts the beads of different ropes, or far apart on one, that
-  // touch: where two cross on the floor, the one above goes up and over.
-  private collide() {
-    const { p, r, pin, owner, head, next } = this
-    const n = r.length
-    const cell = 1.6
-    const mask = head.length - 1
-    const at = (cx: number, cz: number) => (Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663)) & mask
-    head.fill(-1)
-    for (let i = 0; i < n; i++) {
-      const h = at(Math.floor(p[i * 3] / cell), Math.floor(p[i * 3 + 2] / cell))
-      next[i] = head[h]
-      head[h] = i
-    }
-    for (let i = 0; i < n; i++) {
-      const a = i * 3
-      const cx = Math.floor(p[a] / cell)
-      const cz = Math.floor(p[a + 2] / cell)
-      for (let gx = cx - 1; gx <= cx + 1; gx++)
-        for (let gz = cz - 1; gz <= cz + 1; gz++) {
-          for (let j = head[at(gx, gz)]; j >= 0; j = next[j]) {
-            if (j <= i || (owner[j] === owner[i] && Math.abs(j - i) * step < (r[i] + r[j]) * 1.6)) continue
-            const b = j * 3
-            let dx = p[b] - p[a]
-            let dy = p[b + 1] - p[a + 1]
-            let dz = p[b + 2] - p[a + 2]
-            const min = r[i] + r[j]
-            const d2 = dx * dx + dy * dy + dz * dz
-            if (d2 >= min * min) continue
-            let d = Math.sqrt(d2) || 1e-6
-            // Side by side on the floor, they would push sideways for ever:
-            // the one of the later cable goes over.
-            if (Math.abs(dy) < min * 0.5 && owner[i] !== owner[j]) {
-              const up = owner[j] > owner[i] ? 1 : -1
-              dy += up * min * 0.6
-              d = Math.hypot(dx, dy, dz)
-              dx /= d
-              dy /= d
-              dz /= d
-              d = Math.sqrt(d2)
-            } else {
-              dx /= d
-              dy /= d
-              dz /= d
-            }
-            const push = min - d
-            const wi = pin[i] ? 0 : pin[j] ? 1 : 0.5
-            const wj = pin[j] ? 0 : pin[i] ? 1 : 0.5
-            p[a] -= dx * push * wi
-            p[a + 1] -= dy * push * wi
-            p[a + 2] -= dz * push * wi
-            p[b] += dx * push * wj
-            p[b + 1] += dy * push * wj
-            p[b + 2] += dz * push * wj
-          }
-        }
-    }
   }
 
   // sync puts what is drawn where the beads are.
@@ -399,6 +339,7 @@ export class Ropes {
   }
 
   dispose() {
+    this.worker?.terminate()
     for (const x of this.trash) x.dispose()
     for (const im of [this.solid, this.joints, this.beads, this.hits]) im?.dispose()
   }

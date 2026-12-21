@@ -8,6 +8,8 @@ export default {
   '{n} engines': '{n} motores',
   'All of Nexus': 'Todo o Nexus',
   'See all': 'Ver tudo',
+  'Show names': 'Mostrar nomes',
+  'Hide names': 'Ocultar nomes',
   Map: 'Mapa',
   "All of Nexus: every agent, and everything connected to each one. Each thing is the icon of its tab, in 3D: the engine is the chip, the provider the plug, the memory the memory card, the browser the monitor with the page open in it. The agent is a block, a machine with its mark on top and its screen in front, and the environment a fenced plot. Skills don't show: they belong to everyone, and there are many.":
     'O Nexus inteiro: todos os agentes, e tudo o que está ligado a cada um. Cada coisa é o ícone da aba dela, em 3D: o motor é o chip, o provider o plugue, a memória o memory card, o navegador o monitor com a página aberta nele. O agente é um bloco, uma máquina com a marca dele no topo e a tela na frente, e o ambiente um terreno cercado. As skills não aparecem: são de todos, e são muitas.',

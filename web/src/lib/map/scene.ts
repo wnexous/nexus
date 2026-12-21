@@ -5,7 +5,8 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { t } from '@/lib/i18n'
 import { hash } from '@/lib/marks'
-import { Ropes } from './ropes'
+import { type Layout, Ropes } from './ropes'
+import { tube } from './tube'
 import { type Box, type Point, type Port, route } from './route'
 
 // The map of an agent: everything it is connected to, and what those are
@@ -87,7 +88,9 @@ const labelClass =
   'data-sel:outline-[1.5px] data-sel:outline-paper data-sel:outline-solid max-sm:gap-1.5 max-sm:rounded-xl max-sm:py-1 max-sm:pr-2 max-sm:pl-1 ' +
   // dragging a cable: what it can go to stands out, the rest fades
   'data-target:outline-[1.5px] data-target:outline-paper/80 data-target:outline-dashed [[data-linking]_&:not([data-target])]:opacity-20 ' +
-  '[[data-far]_&:not([data-hot]):not([data-sel]):not([data-lit]):not([data-target])]:p-1 [[data-far]_&:not([data-hot]):not([data-sel]):not([data-lit]):not([data-target])]:gap-0'
+  '[[data-far]_&:not([data-hot]):not([data-sel]):not([data-lit]):not([data-target])]:p-1 [[data-far]_&:not([data-hot]):not([data-sel]):not([data-lit]):not([data-target])]:gap-0 ' +
+  // names hidden: only what is hovered, chosen or wired to it keeps its own
+  '[[data-quiet]_&:not([data-hot]):not([data-sel]):not([data-lit]):not([data-target])]:hidden'
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const X = V(1, 0, 0)
@@ -240,6 +243,7 @@ export class MapScene {
   private things = new Map<string, Thing>()
   private wires: Wire[] = []
   private ropes: Ropes | null = null
+  private lay: Layout = new Map() // where the cables lay, while the map is drawn again
   private flows: Flow[] = []
   private pipes: THREE.Mesh[] = []
   private shots: Shot[] = []
@@ -758,12 +762,15 @@ export class MapScene {
 
     // Each cable is a rope with weight, laid along its path, that falls and
     // lies on the floor without passing through another.
-    const ropes = new Ropes({
-      wire: new THREE.Color(0x4a4a52),
-      wireHi: new THREE.Color(0xc4c4cc),
-      bead: new THREE.Color(0x8a8a92),
-      beadHi: new THREE.Color(0xe0e0e6),
-    })
+    const ropes = new Ropes(
+      {
+        wire: new THREE.Color(0x4a4a52),
+        wireHi: new THREE.Color(0xc4c4cc),
+        bead: new THREE.Color(0x8a8a92),
+        beadHi: new THREE.Color(0xe0e0e6),
+      },
+      this.lay,
+    )
     this.ropes = ropes
     // Where two cables cross, the later is laid over the earlier: at that
     // point it rises by the other's thickness.
@@ -876,6 +883,12 @@ export class MapScene {
     if (t) this.flyTo(t.pos.clone().setY(t.kind === 'agent' ? 16 : 12), (t.kind === 'agent' ? 230 : 170) * (this.tall() ? 1.5 : 1))
   }
 
+  // setQuiet hides the labels, but for what is hovered, chosen, wired to what
+  // is chosen, or where a dragged cable can go.
+  setQuiet(quiet: boolean) {
+    this.layer.toggleAttribute('data-quiet', quiet)
+  }
+
   // setInset keeps the middle of the view clear of what covers the stage: a
   // sheet on the right, or one from the bottom.
   setInset(right: number, bottom: number, top = 0) {
@@ -981,6 +994,8 @@ export class MapScene {
     this.world = null
     this.things = new Map()
     this.wires = []
+    // Drawn again, the cables lie where they lay.
+    if (this.ropes) this.lay = this.ropes.layout()
     this.ropes?.dispose()
     this.ropes = null
     this.flows = []
@@ -1673,40 +1688,17 @@ export class MapScene {
     return wire
   }
 
-  // hoseGeo is the glass of a hose round its rope, as it lies now.
-  private hoseGeo(rope: number, r: number, curve = this.hoseCurve(rope)) {
-    return new THREE.TubeGeometry(curve, Math.max(8, curve.points.length * 2), r, 14, false)
+  // hoseGeo is the glass of a hose round its rope, as it lies now: given the
+  // one it has, moved there.
+  private hoseGeo(rope: number, r: number, geo?: THREE.BufferGeometry) {
+    return tube(this.ropes!.points(rope, 2), r, 14, geo)
   }
 
-  private hoseCurve(rope: number) {
-    return new THREE.CatmullRomCurve3(this.ropes!.points(rope, 2), false, 'centripetal')
-  }
-
-  // redrawHoses follows the ropes of the hoses while they move: into the
-  // buffers the graphics card already has, not new ones each frame.
+  // redrawHoses follows the ropes of the hoses while they move.
   private redrawHoses() {
     for (const h of this.hoses.values()) {
-      const curve = this.hoseCurve(h.rope)
-      for (const [m, r] of [
-        [h.glass, 1.25],
-        [h.inner, 1.2],
-      ] as const) {
-        const geo = this.hoseGeo(h.rope, r, curve)
-        const old = m.geometry
-        const same = ['position', 'normal'].every((k) => old.getAttribute(k)?.count === geo.getAttribute(k).count)
-        if (!same) {
-          old.dispose()
-          m.geometry = geo
-          continue
-        }
-        for (const k of ['position', 'normal']) {
-          const a = old.getAttribute(k) as THREE.BufferAttribute
-          ;(a.array as Float32Array).set(geo.getAttribute(k).array as Float32Array)
-          a.needsUpdate = true
-        }
-        old.boundingSphere = old.boundingBox = null
-        geo.dispose()
-      }
+      h.glass.geometry = this.hoseGeo(h.rope, 1.25, h.glass.geometry)
+      h.inner.geometry = this.hoseGeo(h.rope, 1.2, h.inner.geometry)
     }
   }
 

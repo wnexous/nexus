@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Bot, Cpu, Globe, type LucideIcon, MemoryStick, Pencil, Plug, Radio, RotateCcw, Scan, Server, Trash2, Unplug, X } from 'lucide-react'
+import { ArrowUpRight, Bot, Captions, CaptionsOff, Cpu, Globe, type LucideIcon, MemoryStick, Pencil, Plug, Radio, RotateCcw, Scan, Server, Trash2, Unplug, X } from 'lucide-react'
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { createPortal } from 'react-dom'
@@ -91,6 +91,13 @@ function Floor({ agents }: { agents: Agent[] }) {
   // in view.
   const [start] = useState(() => search.get('sel'))
   const [sel, choose] = useState<string | null>(start)
+  // The names over the pieces can be hidden, for a cleaner view; the choice
+  // stays in this browser.
+  const [quiet, setQuiet] = useState(() => localStorage.getItem('map-quiet') === '1')
+  useEffect(() => {
+    scene?.setQuiet(quiet)
+    localStorage.setItem('map-quiet', quiet ? '1' : '0')
+  }, [scene, quiet])
   const [shots, setShots] = useState<Record<string, string>>({})
 
   const data: Data = {
@@ -349,6 +356,7 @@ function Floor({ agents }: { agents: Agent[] }) {
             scene?.home()
           }}
         />
+        <IconButton label={quiet ? t('Show names') : t('Hide names')} icon={quiet ? Captions : CaptionsOff} aria-pressed={quiet} onClick={() => setQuiet(!quiet)} />
         <Info title={t('Map')}>
           <p>
             {t(
