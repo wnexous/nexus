@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Mark } from '@/components/brand'
 import { Choice } from '@/components/choices'
@@ -33,7 +34,14 @@ export default function Tasks() {
   const profiles = useProfiles()
   const [owner, setOwner] = useState('')
   const [creating, setCreating] = useState(false)
-  const [open, setOpen] = useState<number>()
+  // The search opens the board at a task: id in its address.
+  const [params, setParams] = useSearchParams()
+  const [chosen, setChosen] = useState<number>()
+  const open = chosen ?? (Number(params.get('id')) || undefined)
+  const close = () => {
+    setChosen(undefined)
+    if (params.has('id')) setParams({}, { replace: true })
+  }
   const [dragging, setDragging] = useState<number>()
   const [over, setOver] = useState<TaskStatus>()
   const move = useMutation({
@@ -112,7 +120,7 @@ export default function Tasks() {
                     draggable
                     onDragStart={() => setDragging(task.id)}
                     onDragEnd={() => setDragging(undefined)}
-                    onClick={() => setOpen(task.id)}
+                    onClick={() => setChosen(task.id)}
                     className={cn(
                       'grid gap-1.5 rounded-2xl border border-[var(--glass-border)] bg-ink-2 p-3 text-left text-sm transition-colors duration-150 hover:bg-ink-3',
                       dragging === task.id && 'opacity-50',
@@ -138,7 +146,7 @@ export default function Tasks() {
         })}
       </div>
       {creating && profiles.data && <NewTask profiles={profiles.data} me={me?.handle ?? ''} onClose={() => setCreating(false)} />}
-      {open !== undefined && profiles.data && <TaskDialog id={open} profiles={profiles.data} onClose={() => setOpen(undefined)} />}
+      {open !== undefined && profiles.data && <TaskDialog id={open} profiles={profiles.data} onClose={close} />}
     </>
   )
 }

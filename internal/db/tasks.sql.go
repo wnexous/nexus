@@ -212,6 +212,67 @@ func (q *Queries) OpenTasks(ctx context.Context, owner string) ([]Task, error) {
 	return items, nil
 }
 
+const searchTasks = `-- name: SearchTasks :many
+SELECT id, title, body, status, waiting_for, owner, requester, result, position, created_at, updated_at, done_at FROM tasks t
+WHERE ($1::text IS NULL OR t.owner = $1)
+  AND ($2::text IS NULL OR t.status = $2)
+  AND (t.id = $3::bigint
+       OR to_tsvector('pt', concat_ws(' ', t.title, t.body, t.waiting_for, t.result)) @@ to_tsquery('pt', $4::text)
+       OR EXISTS (SELECT FROM task_notes n WHERE n.task_id = t.id AND to_tsvector('pt', n.text) @@ to_tsquery('pt', $4::text)))
+ORDER BY t.id = $3::bigint DESC, t.updated_at DESC
+LIMIT $5
+`
+
+type SearchTasksParams struct {
+	Owner    *string `json:"owner"`
+	Status   *string `json:"status"`
+	ID       int64   `json:"id"`
+	Words    string  `json:"words"`
+	MaxTasks int32   `json:"max_tasks"`
+}
+
+// The tasks, of any time, that say some words, or whose notes do: the latest
+// to change first. words is a tsquery; id is the task's number, if that is
+// what was asked, or 0.
+func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]Task, error) {
+	rows, err := q.db.Query(ctx, searchTasks,
+		arg.Owner,
+		arg.Status,
+		arg.ID,
+		arg.Words,
+		arg.MaxTasks,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Body,
+			&i.Status,
+			&i.WaitingFor,
+			&i.Owner,
+			&i.Requester,
+			&i.Result,
+			&i.Position,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const taskNotes = `-- name: TaskNotes :many
 SELECT id, task_id, author, text, created_at FROM task_notes WHERE task_id = $1 ORDER BY id
 `

@@ -2,21 +2,21 @@ import { Search as SearchIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Sign, type SignKind } from '@/components/brand'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { useSaid } from '@/components/said'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { plain, wordsOf } from '@/lib/words'
 
-// Thing is something of Nexus to go to, and how.
-export type Thing = { key: string; name: string; face: ReactNode; sign?: SignKind; note?: string; go: () => void }
+// Thing is something of Nexus to go to, and how. text is what it says, where
+// that is why it was found.
+export type Thing = { key: string; name: string; face: ReactNode; sign?: SignKind; note?: string; text?: ReactNode; go: () => void }
 // add is what makes another one, where there may be more.
 export type Group = { name: string; things: Thing[]; add?: { label: string; go: () => void } }
-
-// plain is a text without accents nor capitals, as people type it to find.
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 // finding keeps of the groups what has every word that was typed, with the
 // names that start with it first.
 export function finding(groups: Group[], find: string): Group[] {
-  const words = plain(find).split(/\s+/).filter(Boolean)
+  const words = wordsOf(find)
   const first = (x: Thing) => (words.length > 0 && plain(x.name).startsWith(words[0]) ? 0 : 1)
   return groups
     .map((g) => ({
@@ -26,8 +26,8 @@ export function finding(groups: Group[], find: string): Group[] {
     .filter((g) => g.things.length > 0 || (words.length === 0 && g.add))
 }
 
-// Search finds anything of Nexus by its name and goes there, by the keyboard
-// alone if one likes. over says that a window has the whole screen, which
+// Search finds anything of Nexus by its name, and what was said and written in
+// it by its words, and goes there, by the keyboard alone if one likes. over says that a window has the whole screen, which
 // is over everything: this then goes over it the same way.
 export function Search({ groups, over, onClose }: { groups: Group[]; over: boolean; onClose: () => void }) {
   const [find, setFind] = useState('')
@@ -39,7 +39,8 @@ export function Search({ groups, over, onClose }: { groups: Group[]; over: boole
     box.current.setAttribute('popover', 'manual')
     box.current.showPopover()
   }, [over])
-  const shown = finding(groups, find).filter((g) => g.things.length > 0)
+  const said = useSaid(find)
+  const shown = [...finding(groups, find), ...said.groups].filter((g) => g.things.length > 0)
   const things = shown.flatMap((g) => g.things)
   const chosen = things[Math.min(at, things.length - 1)]
   useEffect(() => {
@@ -67,7 +68,7 @@ export function Search({ groups, over, onClose }: { groups: Group[]; over: boole
             aria-controls="search-found"
             aria-activedescendant={chosen && 'search-' + chosen.key}
             aria-label={t('Search Nexus')}
-            placeholder={t('An agent, a window, a note, a setting...')}
+            placeholder={t('A name, or something that was said or written...')}
             className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
             value={find}
             onChange={(e) => {
@@ -101,10 +102,13 @@ export function Search({ groups, over, onClose }: { groups: Group[]; over: boole
                   aria-selected={x === chosen}
                   onPointerMove={() => x !== chosen && setAt(things.indexOf(x))}
                   onClick={() => go(x)}
-                  className={cn('flex h-10 min-w-0 items-center gap-3 rounded-xl px-2.5 text-left text-sm outline-none', x === chosen && 'bg-ink-3')}
+                  className={cn('flex min-h-10 min-w-0 items-center gap-3 rounded-xl px-2.5 text-left text-sm outline-none', x === chosen && 'bg-ink-3')}
                 >
                   <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">{x.face}</span>
-                  <span className="min-w-0 truncate">{x.name}</span>
+                  <span className={cn('grid min-w-0', x.text && 'flex-1 py-1.5')}>
+                    <span className="truncate">{x.name}</span>
+                    {x.text && <span className="line-clamp-2 text-xs [overflow-wrap:anywhere] text-muted-foreground">{x.text}</span>}
+                  </span>
                   <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                     {x.note}
                     {x.sign && <Sign kind={x.sign} />}
@@ -113,7 +117,11 @@ export function Search({ groups, over, onClose }: { groups: Group[]; over: boole
               ))}
             </section>
           ))}
-          {things.length === 0 && <p className="px-2.5 py-4 text-sm text-muted-foreground">{t('Nothing with that name.')}</p>}
+          {said.searching ? (
+            <p className="px-2.5 py-2 text-xs text-muted-foreground">{t('Searching…')}</p>
+          ) : (
+            things.length === 0 && <p className="px-2.5 py-4 text-sm text-muted-foreground">{t('Nothing found.')}</p>
+          )}
         </div>
       </DialogContent>
     </Dialog>

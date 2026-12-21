@@ -121,6 +121,10 @@ func (s *Server) listTasks(_ http.ResponseWriter, r *http.Request) (any, error) 
 		}
 		return nil
 	}
+	if find := param("q"); find != nil {
+		id, _ := strconv.ParseInt(strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(*find)), "T-"), 10, 64)
+		return s.q.SearchTasks(r.Context(), db.SearchTasksParams{Owner: param("owner"), Status: param("status"), Words: tsquery(*find), ID: id, MaxTasks: maxTasks})
+	}
 	return s.q.ListTasks(r.Context(), db.ListTasksParams{Owner: param("owner"), Status: param("status"), MaxTasks: maxTasks})
 }
 

@@ -33,7 +33,8 @@ export function isStopped(event: Event) {
 }
 
 // The types may be patterns, like order.*. None means all.
-export type Filters = { types: string[]; agent: string; status: string }
+// find is words the content has.
+export type Filters = { types: string[]; agent: string; status: string; find?: string }
 
 type Page = { events: Event[]; before?: string } // before: where the next page starts
 
@@ -59,6 +60,7 @@ function merge(pages: Page[], e: Event, f: Filters): Page[] {
         : p.events.filter((x) => x.id !== e.id),
     }))
   }
+  if (f.find) return pages // only the server knows if its words are there
   const [first, ...rest] = pages
   if (!first || !matches(e, f) || e.seq < (first.events[0]?.seq ?? 0)) {
     return pages
@@ -76,6 +78,7 @@ async function loadPage(f: Filters, before: string | undefined): Promise<Page> {
     const query = new URLSearchParams(f.types.map((type) => ['type', type]))
     if (f.agent) query.set('agent', f.agent)
     if (f.status) query.set('status', f.status)
+    if (f.find) query.set('q', f.find)
     if (before) query.set('before', before)
     const events = await api<Event[]>('GET', '/events?' + query)
     let page: Page = { events, before: events.length === pageSize ? events[pageSize - 1].id : undefined }

@@ -8,6 +8,19 @@ WHERE (sqlc.narg(owner)::text IS NULL OR t.owner = sqlc.narg(owner))
 ORDER BY t.status, CASE WHEN t.status = 'done' THEN -extract(epoch FROM t.done_at) ELSE t.position END, t.id
 LIMIT @max_tasks;
 
+-- name: SearchTasks :many
+-- The tasks, of any time, that say some words, or whose notes do: the latest
+-- to change first. words is a tsquery; id is the task's number, if that is
+-- what was asked, or 0.
+SELECT * FROM tasks t
+WHERE (sqlc.narg(owner)::text IS NULL OR t.owner = sqlc.narg(owner))
+  AND (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status))
+  AND (t.id = @id::bigint
+       OR to_tsvector('pt', concat_ws(' ', t.title, t.body, t.waiting_for, t.result)) @@ to_tsquery('pt', @words::text)
+       OR EXISTS (SELECT FROM task_notes n WHERE n.task_id = t.id AND to_tsvector('pt', n.text) @@ to_tsquery('pt', @words::text)))
+ORDER BY t.id = @id::bigint DESC, t.updated_at DESC
+LIMIT @max_tasks;
+
 -- name: OpenTasks :many
 -- What a profile has to do: its tasks that are not done.
 SELECT * FROM tasks WHERE owner = @owner AND status <> 'done' ORDER BY status, position, id;

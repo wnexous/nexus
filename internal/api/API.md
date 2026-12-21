@@ -16,7 +16,10 @@ GET /api/docs
 
 GET /api/events
 : The newest 100 events first. Query: type (a pattern, may repeat), status (new, pending, done),
-  agent (events from or to that agent), before (an event id, for the next page). Each has id,
+  agent (events from or to that agent), before (an event id, for the next page), q (words that the
+  content has, in any order: accents and case don't count, and the start of a word is enough), since
+  and until (a date, like 2026-12-21, or a moment, like 2026-12-21T18:00:00-03:00; until is left
+  out), limit (1 to 100). Each has id,
   event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, instagram:<slug>, nexus),
   person (the handle of the person who made it, logged in; "" otherwise), status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
   "whatsapp:<slug>": {status, reason}}. While a turn of the agent has the event, its delivery is still
@@ -243,7 +246,8 @@ waiting_for, result and note if any}. People are not told with events: they have
 
 GET /api/tasks
 : Up to 500 tasks, by column and place; those done in the last 30 days only, the newest first.
-  Query: owner (a handle), status.
+  Query: owner (a handle), status, q (words that the task or its notes have, or its number, like
+  T-12): with q, tasks done long ago come too, and the latest to change is first.
 
 POST /api/tasks
 : {title, body, owner, status, waiting_for}. owner is the caller if empty, and status todo. A task

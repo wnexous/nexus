@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { AgentChoices } from '@/components/choices'
 import { Deliveries, Source, Status } from '@/components/event'
@@ -13,12 +14,23 @@ import { Attachment } from '@/components/attachments'
 import { type Agent, api, type Event } from '@/lib/api'
 import { type Filters, isReading, isStopped, isWaiting, statusNames, useEvents, useFresh } from '@/lib/events'
 import { locale, t } from '@/lib/i18n'
+import { useLate } from '@/lib/words'
 import { message, preview } from '@/lib/attachments'
 import { Plus } from 'lucide-react'
 
+// The search opens the window at some words, and at one event: q and id in its
+// address.
 export default function Events() {
-  const [filters, setFilters] = useState<Filters>({ types: [], agent: '', status: '' })
-  const [open, setOpen] = useState<string>()
+  const [params] = useSearchParams()
+  return <List key={params.toString()} find={params.get('q') ?? ''} id={params.get('id') ?? undefined} />
+}
+
+function List({ find, id }: { find: string; id?: string }) {
+  const [filters, setFilters] = useState<Filters>({ types: [], agent: '', status: '', find })
+  const [typed, setTyped] = useState(find)
+  const late = useLate(typed.trim())
+  if (late !== filters.find) setFilters({ ...filters, find: late })
+  const [open, setOpen] = useState(id)
   const [creating, setCreating] = useState(false)
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const list = useEvents(filters)
@@ -32,7 +44,15 @@ export default function Events() {
         left={
           <>
             <Input
+              type="search"
               className="w-full sm:w-56"
+              placeholder={t('Words in the content')}
+              aria-label={t('Search in the content')}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+            <Input
+              className="w-full sm:w-44"
               placeholder={t('Type, e.g. order.*')}
               aria-label={t('Filter by type')}
               value={filters.types[0] ?? ''}

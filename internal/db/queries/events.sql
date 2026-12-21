@@ -78,6 +78,28 @@ WHERE (coalesce(cardinality(@event_types::text[]), 0) = 0 OR EXISTS (SELECT FROM
        OR EXISTS (SELECT FROM event_deliveries d WHERE d.event_id = e.id AND d.agent_slug = sqlc.narg(agent)::text))
   AND (sqlc.narg(before)::text IS NULL
        OR e.seq < (SELECT b.seq FROM events b WHERE b.id = sqlc.narg(before)::text))
+  AND (sqlc.narg(since)::timestamptz IS NULL OR e.created_at >= sqlc.narg(since))
+  AND (sqlc.narg(until)::timestamptz IS NULL OR e.created_at < sqlc.narg(until))
+ORDER BY e.seq DESC
+LIMIT @max_events;
+
+-- name: SearchEvents :many
+-- The same, of those that say some words. words is a tsquery; the words are
+-- looked for first, by their index.
+WITH said AS MATERIALIZED (
+    SELECT id FROM events
+    WHERE to_tsvector('pt', replace(left(context, 100000), '\n', ' ')) @@ to_tsquery('pt', @words::text)
+)
+SELECT e.* FROM event_feed e
+WHERE e.id IN (SELECT id FROM said)
+  AND (coalesce(cardinality(@event_types::text[]), 0) = 0 OR EXISTS (SELECT FROM unnest(@event_types::text[]) AS pattern WHERE type_matches(e.event_type, pattern)))
+  AND (sqlc.narg(status)::text IS NULL OR e.status = sqlc.narg(status))
+  AND (sqlc.narg(agent)::text IS NULL OR e.source = 'agent:' || sqlc.narg(agent)::text
+       OR EXISTS (SELECT FROM event_deliveries d WHERE d.event_id = e.id AND d.agent_slug = sqlc.narg(agent)::text))
+  AND (sqlc.narg(before)::text IS NULL
+       OR e.seq < (SELECT b.seq FROM events b WHERE b.id = sqlc.narg(before)::text))
+  AND (sqlc.narg(since)::timestamptz IS NULL OR e.created_at >= sqlc.narg(since))
+  AND (sqlc.narg(until)::timestamptz IS NULL OR e.created_at < sqlc.narg(until))
 ORDER BY e.seq DESC
 LIMIT @max_events;
 

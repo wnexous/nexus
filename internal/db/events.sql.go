@@ -318,16 +318,20 @@ WHERE (coalesce(cardinality($1::text[]), 0) = 0 OR EXISTS (SELECT FROM unnest($1
        OR EXISTS (SELECT FROM event_deliveries d WHERE d.event_id = e.id AND d.agent_slug = $3::text))
   AND ($4::text IS NULL
        OR e.seq < (SELECT b.seq FROM events b WHERE b.id = $4::text))
+  AND ($5::timestamptz IS NULL OR e.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR e.created_at < $6)
 ORDER BY e.seq DESC
-LIMIT $5
+LIMIT $7
 `
 
 type ListEventsParams struct {
-	EventTypes []string `json:"event_types"`
-	Status     *string  `json:"status"`
-	Agent      *string  `json:"agent"`
-	Before     *string  `json:"before"`
-	MaxEvents  int32    `json:"max_events"`
+	EventTypes []string   `json:"event_types"`
+	Status     *string    `json:"status"`
+	Agent      *string    `json:"agent"`
+	Before     *string    `json:"before"`
+	Since      *time.Time `json:"since"`
+	Until      *time.Time `json:"until"`
+	MaxEvents  int32      `json:"max_events"`
 }
 
 // The newest events first, of types that match any of the patterns if there
@@ -338,6 +342,8 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]Event
 		arg.Status,
 		arg.Agent,
 		arg.Before,
+		arg.Since,
+		arg.Until,
 		arg.MaxEvents,
 	)
 	if err != nil {
@@ -407,6 +413,82 @@ func (q *Queries) RetryDelivery(ctx context.Context, arg RetryDeliveryParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const searchEvents = `-- name: SearchEvents :many
+WITH said AS MATERIALIZED (
+    SELECT id FROM events
+    WHERE to_tsvector('pt', replace(left(context, 100000), '\n', ' ')) @@ to_tsquery('pt', $8::text)
+)
+SELECT e.seq, e.event_type, e.context, e.status, e.status_context, e.source, e.hops, e.created_at, e.updated_at, e.id, e.parent_ids, e.dedupe, e.person, e.deliveries FROM event_feed e
+WHERE e.id IN (SELECT id FROM said)
+  AND (coalesce(cardinality($1::text[]), 0) = 0 OR EXISTS (SELECT FROM unnest($1::text[]) AS pattern WHERE type_matches(e.event_type, pattern)))
+  AND ($2::text IS NULL OR e.status = $2)
+  AND ($3::text IS NULL OR e.source = 'agent:' || $3::text
+       OR EXISTS (SELECT FROM event_deliveries d WHERE d.event_id = e.id AND d.agent_slug = $3::text))
+  AND ($4::text IS NULL
+       OR e.seq < (SELECT b.seq FROM events b WHERE b.id = $4::text))
+  AND ($5::timestamptz IS NULL OR e.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR e.created_at < $6)
+ORDER BY e.seq DESC
+LIMIT $7
+`
+
+type SearchEventsParams struct {
+	EventTypes []string   `json:"event_types"`
+	Status     *string    `json:"status"`
+	Agent      *string    `json:"agent"`
+	Before     *string    `json:"before"`
+	Since      *time.Time `json:"since"`
+	Until      *time.Time `json:"until"`
+	MaxEvents  int32      `json:"max_events"`
+	Words      string     `json:"words"`
+}
+
+// The same, of those that say some words. words is a tsquery; the words are
+// looked for first, by their index.
+func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]EventFeed, error) {
+	rows, err := q.db.Query(ctx, searchEvents,
+		arg.EventTypes,
+		arg.Status,
+		arg.Agent,
+		arg.Before,
+		arg.Since,
+		arg.Until,
+		arg.MaxEvents,
+		arg.Words,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EventFeed{}
+	for rows.Next() {
+		var i EventFeed
+		if err := rows.Scan(
+			&i.Seq,
+			&i.EventType,
+			&i.Context,
+			&i.Status,
+			&i.StatusContext,
+			&i.Source,
+			&i.Hops,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ID,
+			&i.ParentIds,
+			&i.Dedupe,
+			&i.Person,
+			&i.Deliveries,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setAsideEvents = `-- name: SetAsideEvents :exec

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,13 +32,34 @@ func (s *Server) listEvents(_ http.ResponseWriter, r *http.Request) (any, error)
 		}
 		return nil
 	}
-	return s.q.ListEvents(r.Context(), db.ListEventsParams{
+	list := db.ListEventsParams{
 		EventTypes: r.URL.Query()["type"], // may repeat
 		Status:     param("status"),
 		Agent:      param("agent"),
 		Before:     param("before"),
 		MaxEvents:  eventsPerPage,
-	})
+	}
+	var err error
+	if list.Since, err = moment("since", param("since")); err != nil {
+		return nil, err
+	}
+	if list.Until, err = moment("until", param("until")); err != nil {
+		return nil, err
+	}
+	if limit := param("limit"); limit != nil {
+		n, err := strconv.Atoi(*limit)
+		if err != nil || n < 1 || n > eventsPerPage {
+			return nil, fail(http.StatusBadRequest, fmt.Sprintf("limit is a number, from 1 to %d", eventsPerPage))
+		}
+		list.MaxEvents = int32(n)
+	}
+	if find := param("q"); find != nil {
+		return s.q.SearchEvents(r.Context(), db.SearchEventsParams{
+			Words: tsquery(*find), EventTypes: list.EventTypes, Status: list.Status, Agent: list.Agent, Before: list.Before,
+			Since: list.Since, Until: list.Until, MaxEvents: list.MaxEvents,
+		})
+	}
+	return s.q.ListEvents(r.Context(), list)
 }
 
 func (s *Server) listEventTypes(_ http.ResponseWriter, r *http.Request) (any, error) {

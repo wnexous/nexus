@@ -26,4 +26,6 @@ export default {
   'Lowercase letters, numbers, dot, dash and _. It goes to every subscribed agent.':
     'Letras minúsculas, números, ponto, traço e _. Vai para todos os agentes inscritos.',
   'order.new': 'pedido.novo',
+  'Words in the content': 'Palavras no conteúdo',
+  'Search in the content': 'Buscar no conteúdo',
 }
