@@ -84,6 +84,15 @@ func TestPhones(t *testing.T) {
 	if s := list.Phones[1].State; !s.Running || s.Driver != "user" {
 		t.Errorf("after acting: %+v", s)
 	}
+	// A person's look at the screen, as the page's previews, takes nothing.
+	c.do("PUT", "/api/phones/zap", object{"name": "Zap", "all_agents": true, "enabled": true}, 204, nil)
+	c.do("POST", "/api/phones/zap/stop", nil, 204, nil)
+	c.do("POST", "/api/phones/zap/start", nil, 200, nil)
+	c.do("GET", "/api/phones/zap/screenshot", nil, 200, nil)
+	c.do("GET", "/api/phones", nil, 200, &list)
+	if s := list.Phones[1].State; !s.Running || s.Driver != "" {
+		t.Errorf("after a look: %+v", s)
+	}
 	c.do("POST", "/api/phones/zap/stop", nil, 204, nil)
 	c.do("GET", "/api/phones", nil, 200, &list)
 	if list.Phones[1].State.Running {

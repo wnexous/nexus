@@ -258,7 +258,7 @@ func (m *Manager) Stop(ctx context.Context, slug, who string) error {
 		return err
 	}
 	p.mu.Lock()
-	p.running, p.elements = false, nil
+	p.running, p.elements, p.driver = false, nil, ""
 	p.mu.Unlock()
 	m.Changed(slug)
 	log.Printf("phone %s: stopped by %s", slug, who)
@@ -315,11 +315,23 @@ func (m *Manager) ready(ctx context.Context, slug, who string) (*Phone, db.Phone
 	return p, row, c, nil
 }
 
-// Screenshot is what the phone shows now, as a PNG.
+// Screenshot is what the phone shows now, as a PNG. An agent's look starts
+// the phone and counts as using it; a person's, as the page's previews, only
+// looks, and finds it stopped if it is.
 func (m *Manager) Screenshot(ctx context.Context, slug, who string) ([]byte, error) {
-	_, row, c, err := m.ready(ctx, slug, who)
+	if who != User {
+		_, row, c, err := m.ready(ctx, slug, who)
+		if err != nil {
+			return nil, err
+		}
+		return run(ctx, c, adb(row)+"exec-out screencap -p", callTime)
+	}
+	row, c, err := m.where(ctx, slug)
 	if err != nil {
 		return nil, err
+	}
+	if s := m.State(slug); !s.Running || s.Booting {
+		return nil, Mistake("the phone is stopped")
 	}
 	return run(ctx, c, adb(row)+"exec-out screencap -p", callTime)
 }
