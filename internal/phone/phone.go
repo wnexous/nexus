@@ -1,0 +1,407 @@
+// Package phone is how agents and people use the phones: real Androids, each
+// a container of redroid on a server that Nexus reaches by SSH, with what was
+// installed and logged in kept in its own volume. Nexus talks to each one
+// with adb, on the server itself: the phone's port is only on that server's
+// loopback. An agent drives one with tools that read the screen as text; a
+// person watches it live and touches it at any moment.
+package phone
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"nexus/internal/connection/ssh"
+	"nexus/internal/db"
+)
+
+const (
+	// Image is the Android that a new phone runs.
+	Image = "redroid/redroid:14.0.0_64only-latest"
+	// Memory is the most memory a phone takes on its server.
+	Memory = "4g"
+	// User is the person at the web page, as a driver.
+	User = "user"
+
+	idleTime  = 30 * time.Minute // without use, a phone stops by itself
+	driveTime = 2 * time.Minute  // a person who touched it keeps it this long
+	bootTime  = 3 * time.Minute
+	pullTime  = 15 * time.Minute // the first phone of a server downloads Android
+	callTime  = 30 * time.Second
+	maxOutput = 16 << 20
+)
+
+// Mistake is what went wrong for whoever asked, said so that a model knows
+// what to do next.
+type Mistake string
+
+func (m Mistake) Error() string { return string(m) }
+
+// Manager knows the phones and runs what is done in them.
+type Manager struct {
+	pool *pgxpool.Pool
+	q    *db.Queries
+
+	mu     sync.Mutex
+	phones map[string]*Phone
+}
+
+// New returns the manager of the phones.
+func New(pool *pgxpool.Pool) *Manager {
+	return &Manager{pool: pool, q: db.New(pool), phones: map[string]*Phone{}}
+}
+
+// Phone is what Nexus knows of a phone while it runs.
+type Phone struct {
+	m    *Manager
+	slug string
+
+	acting   sync.Mutex // one action at a time
+	starting sync.Mutex
+
+	mu       sync.Mutex
+	running  bool
+	booting  bool
+	used     time.Time
+	driver   string // who acted last: an agent as agent:<slug>, or User
+	drove    time.Time
+	elements []Element // of the last screen read, by number
+	viewers  map[*Viewer]bool
+	stopLive context.CancelFunc
+	shell    *shell
+}
+
+// get returns what Nexus knows of a phone, making it if needed.
+func (m *Manager) get(slug string) *Phone {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.phones[slug]
+	if p == nil {
+		p = &Phone{m: m, slug: slug, viewers: map[*Viewer]bool{}}
+		m.phones[slug] = p
+	}
+	return p
+}
+
+// State is how a phone is now.
+type State struct {
+	Running bool   `json:"running"`
+	Booting bool   `json:"booting"`
+	Driver  string `json:"driver"`  // who acted last, while it counts: agent:<slug> or user
+	Viewers int    `json:"viewers"` // people watching it
+}
+
+// State tells how a phone is now.
+func (m *Manager) State(slug string) State {
+	p := m.get(slug)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := State{Running: p.running, Booting: p.booting, Viewers: len(p.viewers)}
+	if time.Since(p.drove) < driveTime {
+		s.Driver = p.driver
+	}
+	return s
+}
+
+// Container is the name of a phone's container, and of its volume.
+func Container(slug string) string { return "nexus-phone-" + slug }
+
+// where returns a phone's row and the server it runs on.
+func (m *Manager) where(ctx context.Context, slug string) (db.Phone, db.Connection, error) {
+	row, err := m.q.GetPhone(ctx, slug)
+	if err != nil {
+		return row, db.Connection{}, err
+	}
+	c, err := m.q.GetConnection(ctx, row.Environment)
+	return row, c, err
+}
+
+// run runs a command on a server and returns what it wrote. A command that
+// fails is an error with what it wrote to the errors.
+func run(ctx context.Context, c db.Connection, command string, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var out capped
+	result, err := ssh.Stream(ctx, c, command, strings.NewReader(""), &out)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		return nil, Mistake("the phone's server didn't answer: " + err.Error())
+	case err != nil:
+		return nil, err
+	case result.TimedOut:
+		return nil, Mistake("the phone took too long to answer")
+	case result.ExitCode != 0:
+		return out.Bytes(), failed(result.Stderr, out.String())
+	}
+	return out.Bytes(), nil
+}
+
+// failed is a command that failed, said by what it wrote.
+func failed(stderr, stdout string) error {
+	said := strings.TrimSpace(stderr)
+	if said == "" {
+		said = strings.TrimSpace(stdout)
+	}
+	if len(said) > 400 {
+		said = said[:400] + "…"
+	}
+	if said == "" {
+		said = "it failed without saying why"
+	}
+	return Mistake(said)
+}
+
+// capped keeps what a command writes, up to maxOutput.
+type capped struct{ bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.Len()+len(p) > maxOutput {
+		return 0, Mistake("the phone answered too much")
+	}
+	return c.Buffer.Write(p)
+}
+
+// quote makes s one word for a shell.
+func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// adb is the start of a command for a phone's adb, on its server: it
+// connects first, which is quick when it already is.
+func adb(row db.Phone) string {
+	at := "127.0.0.1:" + strconv.Itoa(int(row.Port))
+	return "adb connect " + at + " >/dev/null 2>&1; adb -s " + at + " "
+}
+
+// device runs a command in the phone's own shell.
+func device(row db.Phone, command string) string {
+	return adb(row) + "shell " + quote(command)
+}
+
+// needs is what a server must have for phones, checked before each start.
+const needs = `command -v docker >/dev/null || { echo "the server has no docker" >&2; exit 3; }
+command -v adb >/dev/null || { echo "the server has no adb: install it, like sudo apt install adb" >&2; exit 3; }
+grep -qw binder /proc/filesystems || { echo "the server's kernel has no binder: load it with sudo modprobe binder_linux devices=binder,hwbinder,vndbinder (on Ubuntu, from the package linux-modules-extra of its kernel)" >&2; exit 3; }
+`
+
+// Start starts a phone, making its container the first time, and waits for
+// Android to be ready.
+func (m *Manager) Start(ctx context.Context, slug, who string) error {
+	row, c, err := m.where(ctx, slug)
+	if err != nil {
+		return err
+	}
+	if !row.Enabled {
+		return Mistake("this phone is off")
+	}
+	p := m.get(slug)
+	p.starting.Lock()
+	defer p.starting.Unlock()
+	p.mu.Lock()
+	if p.running && !p.booting {
+		p.used = time.Now()
+		p.mu.Unlock()
+		return nil
+	}
+	p.booting = true
+	p.mu.Unlock()
+	m.Changed(slug)
+	defer func() {
+		p.mu.Lock()
+		p.booting = false
+		p.mu.Unlock()
+		m.Changed(slug)
+	}()
+
+	name := Container(slug)
+	start := needs + fmt.Sprintf(`if docker inspect %[1]s >/dev/null 2>&1; then docker start %[1]s >/dev/null
+else docker run -d --privileged --name %[1]s --memory %[2]s -p 127.0.0.1:%[3]d:5555 -v %[1]s:/data %[4]s androidboot.redroid_width=%[5]d androidboot.redroid_height=%[6]d androidboot.redroid_dpi=%[7]d androidboot.redroid_gpu_mode=guest >/dev/null
+fi`, name, Memory, row.Port, Image, row.Width, row.Height, row.Dpi)
+	if _, err := run(ctx, c, start, pullTime); err != nil {
+		return err
+	}
+	at := "127.0.0.1:" + strconv.Itoa(int(row.Port))
+	boot := fmt.Sprintf(`for i in $(seq %d); do
+adb connect %[2]s >/dev/null 2>&1
+[ "$(adb -s %[2]s shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && exit 0
+sleep 1
+done
+echo "Android didn't finish starting" >&2; exit 1`, int(bootTime/time.Second)-10, at)
+	if _, err := run(ctx, c, boot, bootTime); err != nil {
+		return err
+	}
+	// The screen never goes off by itself: nobody holds this phone.
+	run(ctx, c, device(row, "settings put system screen_off_timeout 2147483647; svc power stayon true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"), callTime)
+	p.mu.Lock()
+	p.running, p.used = true, time.Now()
+	p.mu.Unlock()
+	log.Printf("phone %s: started by %s", slug, who)
+	return nil
+}
+
+// Stop stops a phone. What it has is kept, for the next start.
+func (m *Manager) Stop(ctx context.Context, slug, who string) error {
+	_, c, err := m.where(ctx, slug)
+	if err != nil {
+		return err
+	}
+	p := m.get(slug)
+	p.endLive()
+	_, err = run(ctx, c, "docker stop -t 15 "+Container(slug)+" >/dev/null 2>&1; true", time.Minute)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.running, p.elements = false, nil
+	p.mu.Unlock()
+	m.Changed(slug)
+	log.Printf("phone %s: stopped by %s", slug, who)
+	return nil
+}
+
+// Forget deletes a phone's container and what it had: apps, logins, files.
+func (m *Manager) Forget(ctx context.Context, slug string) error {
+	_, c, err := m.where(ctx, slug)
+	if err != nil {
+		return err
+	}
+	p := m.get(slug)
+	p.endLive()
+	name := Container(slug)
+	if _, err := run(ctx, c, "docker rm -f "+name+" >/dev/null 2>&1; docker volume rm "+name+" >/dev/null 2>&1; true", time.Minute); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	delete(m.phones, slug)
+	m.mu.Unlock()
+	return nil
+}
+
+// ready returns a phone that is running, for who acts in it: an agent's
+// action waits for no person, and a person's takes it.
+func (m *Manager) ready(ctx context.Context, slug, who string) (*Phone, db.Phone, db.Connection, error) {
+	row, c, err := m.where(ctx, slug)
+	if err != nil {
+		return nil, row, c, err
+	}
+	if !row.Enabled {
+		return nil, row, c, Mistake("this phone is off")
+	}
+	p := m.get(slug)
+	p.mu.Lock()
+	running, driver, drove := p.running && !p.booting, p.driver, p.drove
+	p.mu.Unlock()
+	if who != User && driver == User && time.Since(drove) < driveTime {
+		return nil, row, c, Mistake("the owner is using this phone right now. Don't wait: end your turn, or do something else, and try again later")
+	}
+	if !running {
+		if err := m.Start(ctx, slug, who); err != nil {
+			return nil, row, c, err
+		}
+	}
+	p.mu.Lock()
+	changed := p.driver != who || time.Since(p.drove) >= driveTime
+	p.driver, p.drove, p.used = who, time.Now(), time.Now()
+	p.mu.Unlock()
+	if changed {
+		m.Changed(slug)
+	}
+	return p, row, c, nil
+}
+
+// Screenshot is what the phone shows now, as a PNG.
+func (m *Manager) Screenshot(ctx context.Context, slug, who string) ([]byte, error) {
+	_, row, c, err := m.ready(ctx, slug, who)
+	if err != nil {
+		return nil, err
+	}
+	return run(ctx, c, adb(row)+"exec-out screencap -p", callTime)
+}
+
+// Run keeps the phones until ctx ends: it learns which were left running and
+// stops the ones nobody uses.
+func (m *Manager) Run(ctx context.Context) error {
+	m.find(ctx)
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+		m.mu.Lock()
+		var idle []string
+		for slug, p := range m.phones {
+			p.mu.Lock()
+			if p.running && !p.booting && len(p.viewers) == 0 && time.Since(p.used) > idleTime {
+				idle = append(idle, slug)
+			}
+			p.mu.Unlock()
+		}
+		m.mu.Unlock()
+		for _, slug := range idle {
+			if err := m.Stop(ctx, slug, "nexus"); err != nil && ctx.Err() == nil {
+				log.Printf("phone %s: stopping it, unused: %v", slug, err)
+			}
+		}
+	}
+}
+
+var running = regexp.MustCompile(`^nexus-phone-([a-z0-9][a-z0-9_-]*)$`)
+
+// find learns which phones are running, on each server that has one.
+func (m *Manager) find(ctx context.Context) {
+	rows, err := m.q.ListPhones(ctx)
+	if err != nil {
+		log.Printf("phones: %v", err)
+		return
+	}
+	servers := map[string]bool{}
+	for _, row := range rows {
+		servers[row.Environment] = true
+	}
+	for server := range servers {
+		c, err := m.q.GetConnection(ctx, server)
+		if err != nil {
+			continue
+		}
+		out, err := run(ctx, c, `docker ps --filter name=nexus-phone- --format '{{.Names}}'`, callTime)
+		if err != nil {
+			log.Printf("phones: on %s: %v", server, err)
+			continue
+		}
+		for line := range strings.Lines(string(out)) {
+			if match := running.FindStringSubmatch(strings.TrimSpace(line)); match != nil {
+				p := m.get(match[1])
+				p.mu.Lock()
+				p.running, p.used = true, time.Now()
+				p.mu.Unlock()
+			}
+		}
+	}
+}
+
+// Changed tells the web app that a phone changed.
+func (m *Manager) Changed(slug string) {
+	if _, err := m.pool.Exec(context.Background(), "SELECT pg_notify('phones', $1)", slug); err != nil {
+		log.Printf("phone %s: %v", slug, err)
+	}
+}
+
+// Drop forgets a phone that was deleted while Nexus knew it.
+func (m *Manager) Drop(slug string) {
+	m.mu.Lock()
+	p := m.phones[slug]
+	delete(m.phones, slug)
+	m.mu.Unlock()
+	if p != nil {
+		p.endLive()
+	}
+}

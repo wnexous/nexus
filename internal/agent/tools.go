@@ -19,6 +19,7 @@ import (
 	"nexus/internal/index"
 	"nexus/internal/instagram"
 	"nexus/internal/llm"
+	"nexus/internal/phone"
 	"nexus/internal/whatsapp"
 )
 
@@ -38,6 +39,7 @@ type turn struct {
 	tools      toolset          // the tools the agent has in this turn
 	index      *index.Index     // of what the files say; nil if it isn't set up
 	browsers   *browser.Manager // nil if there are none
+	phones     *phone.Manager   // nil if they aren't set up
 	// background runs what outlives the turn, like a command in the
 	// background; the runner waits for it before it stops.
 	background func(func())

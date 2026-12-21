@@ -27,6 +27,7 @@ import (
 	"nexus/internal/index"
 	"nexus/internal/instagram"
 	"nexus/internal/legal"
+	"nexus/internal/phone"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
 )
@@ -44,6 +45,7 @@ type Server struct {
 	address  ClientAddress     // the headers that tell who calls
 	index    *index.Index      // of what the files say; nil if it isn't set up
 	browsers *browser.Manager  // the browsers; nil if there are none
+	phones   *phone.Manager    // the phones
 	motor    agent.Motor       // where the Claude Agent SDK runs; nil if there is none
 	update   *update.Checker   // whether a newer Nexus was released; nil in tests
 	mux      *http.ServeMux    // the routes, to run what a person approved
@@ -71,6 +73,8 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 			s.index = part
 		case *browser.Manager:
 			s.browsers = part
+		case *phone.Manager:
+			s.phones = part
 		case agent.Motor:
 			s.motor = part
 		case *update.Checker:
@@ -87,6 +91,9 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 	}
 	if s.accounts == nil {
 		s.accounts = &account.Keeper{}
+	}
+	if s.phones == nil {
+		s.phones = phone.New(pool)
 	}
 	mux := http.NewServeMux()
 	s.mux = mux
@@ -108,6 +115,7 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 	mux.HandleFunc("GET "+callbackPath, s.accountCallback)
 	mux.Handle("GET /ws", s.loggedIn(all, false, s.live))
 	mux.Handle("GET /ws/browsers/{slug}", s.loggedIn(people, false, s.liveBrowser))
+	mux.Handle("GET /ws/phones/{slug}", s.loggedIn(people, false, s.livePhone))
 	mux.HandleFunc("/api/", handle(func(http.ResponseWriter, *http.Request) (any, error) {
 		return nil, fail(http.StatusNotFound, "not found")
 	}))
@@ -250,6 +258,14 @@ func (s *Server) routes() []route {
 		{"DELETE /api/folders/{path...}", s.deleteFolder, all},
 		{"PUT /api/uploads/{path...}", s.uploadFile, all},
 
+		{"GET /api/phones", s.listPhones, all},
+		{"POST /api/phones", s.createPhone, all},
+		{"PUT /api/phones/{slug}", s.updatePhone, all},
+		{"DELETE /api/phones/{slug}", s.deletePhone, all},
+		{"POST /api/phones/{slug}/start", s.startPhone, all},
+		{"POST /api/phones/{slug}/stop", s.stopPhone, all},
+		{"POST /api/phones/{slug}/act", s.actPhone, all},
+		{"GET /api/phones/{slug}/screenshot", s.phoneScreenshot, all},
 		{"GET /api/browsers", s.listBrowsers, all},
 		{"POST /api/browsers", s.createBrowser, all},
 		{"PUT /api/browsers/{slug}", s.updateBrowser, all},
@@ -378,9 +394,12 @@ func explain(err error) failure {
 	var pg *pgconn.PgError
 	var mistake files.Mistake
 	var browsing browser.Mistake
+	var phoning phone.Mistake
 	switch {
 	case errors.As(err, &browsing):
 		return failure{http.StatusConflict, browsing.Error()}
+	case errors.As(err, &phoning):
+		return failure{http.StatusConflict, phoning.Error()}
 	case errors.As(err, &f):
 		return f
 	case errors.Is(err, files.ErrNotFound):
@@ -393,6 +412,8 @@ func explain(err error) failure {
 		switch pg.Code {
 		case "23505": // unique_violation
 			return failure{http.StatusConflict, "already exists"}
+		case "23001": // restrict_violation
+			return failure{http.StatusConflict, "it is still in use (" + pg.ConstraintName + ")"}
 		case "23503": // foreign_key_violation
 			return failure{http.StatusBadRequest, "refers to something that doesn't exist (" + pg.ConstraintName + ")"}
 		case "23514": // check_violation

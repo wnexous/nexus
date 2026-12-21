@@ -331,6 +331,32 @@ export type BrowserWatcher = {
   last_error: string
 }
 
+// A phone: a real Android in a container on an environment, with its apps
+// and logins kept, which agents drive and people watch and touch.
+export type Phone = {
+  slug: string
+  name: string
+  description: string // for agents: what it is for
+  environment: string // the environment it runs on
+  port: number // of its adb, on that server's loopback
+  width: number
+  height: number
+  dpi: number
+  enabled: boolean
+  agents: string[] // that may use it
+  all_agents: boolean
+  state: PhoneState
+}
+
+export type PhoneState = {
+  running: boolean
+  booting: boolean
+  driver: string // "", user or agent:<slug>: who acted last, while it counts
+  viewers: number
+}
+
+export type Phones = { phones: Phone[]; image: string; memory: string }
+
 export type BrowserRequest = { id: string; browser_slug: string; agent_slug: string; reason: string; created_at: string }
 
 export type BrowserAction = { id: number; at: string; actor: string; kind: string; url: string; detail: string }

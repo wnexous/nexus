@@ -47,7 +47,7 @@ func (h *Hub) run(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, "LISTEN events; LISTEN turns; LISTEN tasks; LISTEN approvals; LISTEN browsers"); err != nil {
+	if _, err := conn.Exec(ctx, "LISTEN events; LISTEN turns; LISTEN tasks; LISTEN approvals; LISTEN browsers; LISTEN phones"); err != nil {
 		return err
 	}
 	close(h.ready)
@@ -66,6 +66,9 @@ func (h *Hub) run(ctx context.Context) error {
 		} else if n.Channel == "browsers" {
 			// Whoever shows the browsers reads them again.
 			changed = map[string]any{"browser": n.Payload}
+		} else if n.Channel == "phones" {
+			// Whoever shows the phones reads them again.
+			changed = map[string]any{"phone": n.Payload}
 		} else if n.Channel == "turns" {
 			turn, err := q.GetTurn(ctx, n.Payload)
 			if errors.Is(err, pgx.ErrNoRows) {

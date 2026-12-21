@@ -352,6 +352,26 @@ type MapPlace struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type Phone struct {
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Environment string    `json:"environment"`
+	Port        int32     `json:"port"`
+	Width       int32     `json:"width"`
+	Height      int32     `json:"height"`
+	Dpi         int32     `json:"dpi"`
+	Enabled     bool      `json:"enabled"`
+	AllAgents   bool      `json:"all_agents"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type PhoneAgent struct {
+	PhoneSlug string `json:"phone_slug"`
+	AgentSlug string `json:"agent_slug"`
+}
+
 type Profile struct {
 	Handle   string `json:"handle"`
 	Kind     string `json:"kind"`

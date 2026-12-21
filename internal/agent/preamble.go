@@ -20,12 +20,12 @@ import (
 // changes between two calls, so that a provider's cache serves it and a
 // model's kept reasoning stays valid. servers are the SSH servers the agent
 // may use, numbers the WhatsApp numbers that are on, accounts the Instagram
-// accounts that are on, and browsers the browsers the agent may use, all
-// sorted. work is the server the agent works
+// accounts that are on, browsers the browsers the agent may use and phones
+// its phones, all sorted. work is the server the agent works
 // on, and dir the folder its commands start in there; either may be "".
 // language is the one of its profile, which it writes in. linked are the
 // Google and Microsoft accounts that are on.
-func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers []string, work, dir, language string, linked ...Linked) string {
+func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers, phones []string, work, dir, language string, linked ...Linked) string {
 	var sb strings.Builder
 	sb.WriteString(`# Nexus
 You run inside Nexus. Three kinds of text reach you:
@@ -98,6 +98,12 @@ it again because of a pause.
 			"  browser_key on the numbers of the page. What has no number, like a canvas or something to drag, takes\n"+
 			"  browser_mouse at points of the picture that browser_see shows. For a login, a code or a captcha, ask the\n"+
 			"  owner: browser_ask.\n", strings.Join(browsers, ", "))
+	}
+	if len(phones) > 0 {
+		fmt.Fprintf(&sb, "- Use a real Android phone (%s), which keeps its apps and logins: phone_open an app, then phone_tap,\n"+
+			"  phone_type, phone_swipe and phone_key on the numbers of the screen; phone_see shows it as a picture.\n"+
+			"  Install an app with phone_install. For a login, a code or a captcha, emit to the owner: they see the\n"+
+			"  phone live on the Celulares page and touch it.\n", strings.Join(phones, ", "))
 	}
 	sb.WriteString(`- Read a web page or search the web: web_fetch.
 - Keep notes and files: fs_list, fs_read, fs_write, fs_append, fs_delete. Find a file by what it
@@ -175,6 +181,14 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 			browsers = append(browsers, b.Slug)
 		}
 	}
+	myPhones, err := q.AgentPhones(ctx, slug)
+	if err != nil {
+		return "", err
+	}
+	phones := make([]string, len(myPhones))
+	for i, p := range myPhones {
+		phones[i] = p.Slug
+	}
 	me, err := q.GetAgent(ctx, slug)
 	if err != nil {
 		return "", err
@@ -205,5 +219,5 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 			linked = append(linked, Linked{Slug: a.Slug, Kind: kinds[a.Integration], Email: a.Email, Services: a.Services})
 		}
 	}
-	return Preamble(servers, numbers, accounts, browsers, work, me.Workdir, profile.Language, linked...), nil
+	return Preamble(servers, numbers, accounts, browsers, phones, work, me.Workdir, profile.Language, linked...), nil
 }

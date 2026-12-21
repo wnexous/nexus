@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
+import { ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
 import { Fragment, lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Logo, Mark, Sign, Wordmark } from '@/components/brand'
@@ -30,6 +30,7 @@ import { turnState, useNow } from '@/lib/turns'
 import { useLive } from '@/lib/events'
 import AgentPage from '@/pages/agent'
 import BrowsersPage from '@/pages/browsers'
+import PhonesPage from '@/pages/phones'
 import Agents from '@/pages/agents'
 import Engines from '@/pages/engines'
 import Environments from '@/pages/environments'
@@ -101,6 +102,7 @@ const groups: { name?: string; pages: Page[] }[] = [
       { path: '/skills', name: 'Skills', icon: Sparkles, element: <Skills /> },
       { path: '/environments', name: 'Environments', icon: Server, element: <Environments /> },
       { path: '/browsers', name: 'Browsers', icon: Globe, element: <BrowsersPage /> },
+      { path: '/phones', name: 'Phones', icon: Smartphone, element: <PhonesPage /> },
     ],
   },
   {
@@ -134,6 +136,7 @@ const renamed: Record<string, string> = {
   arquivos: 'files',
   ambientes: 'environments',
   navegadores: 'browsers',
+  celulares: 'phones',
   eventos: 'events',
   sentinelas: 'sentinels',
   integracoes: 'integrations',
@@ -199,6 +202,7 @@ function Main({ user }: { user: User }) {
                   <Route key={page.path} path={page.path} element={page.element} />
                 ))}
                 <Route path="/browsers/:slug" element={<BrowsersPage />} />
+                <Route path="/phones/:slug" element={<PhonesPage />} />
                 <Route path="/integrations/:slug" element={<Integrations />} />
                 {Object.keys(renamed).map((old) => (
                   <Route key={old} path={`/${old}/*`} element={<Renamed />} />

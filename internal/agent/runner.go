@@ -18,6 +18,7 @@ import (
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/index"
+	"nexus/internal/phone"
 )
 
 // lockID is the Postgres advisory lock held by the one running core.
@@ -35,6 +36,7 @@ type Runner struct {
 	API      http.Handler     // the web app's, which agents use as people do; nil if it isn't set up
 	Index    *index.Index     // of what the files say, for fs_search; nil if it isn't set up
 	Browsers *browser.Manager // the browsers agents drive; nil if there are none
+	Phones   *phone.Manager   // the phones agents drive; nil if they aren't set up
 	Motor    Motor            // where the Claude Agent SDK runs, for the engines of that kind; nil if there is none
 
 	workers sync.WaitGroup

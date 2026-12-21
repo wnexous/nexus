@@ -235,6 +235,15 @@ func (run *run) setUp(ctx context.Context, resuming bool, events *[]db.Event) (e
 			grants = append(grants, "browser")
 		}
 	}
+	if r.Phones != nil {
+		phones, err := q.AgentPhones(ctx, agent.Slug)
+		if err != nil {
+			return err
+		}
+		if len(phones) > 0 {
+			grants = append(grants, "phone")
+		}
+	}
 	run.set = toolsFor(grants...)
 	if run.preamble, err = PreambleOf(ctx, q, agent.Slug, r.Browsers != nil); err != nil {
 		return err
@@ -304,6 +313,7 @@ func (run *run) setUp(ctx context.Context, resuming bool, events *[]db.Event) (e
 	run.t.handler = r.API
 	run.t.index = r.Index
 	run.t.browsers = r.Browsers
+	run.t.phones = r.Phones
 	run.t.background = func(f func()) { r.workers.Go(f) }
 	run.t.look = func(ctx context.Context, question, mediaType, name string, data []byte) (string, error) {
 		reply, err := run.client.Chat(ctx, llm.Request{

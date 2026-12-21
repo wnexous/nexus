@@ -671,6 +671,63 @@ GET /ws/browsers/{slug}
   accept, text}. Coordinates are pixels of the picture, which has the size of the tab's page:
   1280x800 unless it was given another.
 
+## Phones
+
+Real Androids (redroid, Android 14) that agents drive and people watch and touch. Each is a
+container, nexus-phone-<slug>, on an SSH environment, with a volume of the same name where its apps,
+logins and files stay. Nexus talks to it with adb on that server, where its port is only on the
+loopback: the server needs Docker, adb and the kernel's binder module. The first phone of a server
+downloads Android. A phone uses up to 4 GB of its server's memory while on, and stops by itself
+after 30 minutes with nobody acting in it or watching it. There is no Play Store: apps come from
+APKs. Typing takes only ASCII. Whoever acted last is its driver for 2 minutes: an agent gets 409
+while a person is.
+
+GET /api/phones
+: {phones, image (the Android a new phone runs), memory}. Each phone has slug, name, description
+  (for agents: what it is for), environment, port (of its adb, on that server), width, height, dpi,
+  enabled, agents (who may use it), all_agents and state: {running, booting, driver ("", user or
+  agent:<slug>), viewers}.
+
+POST /api/phones
+: {slug, name, description, environment (an SSH environment's slug), width (720 if not given),
+  height (1440), dpi (320), agents, all_agents}. It doesn't start: the first action does. The
+  screen's size never changes.
+
+PUT /api/phones/{slug}
+: {name, description, agents, all_agents, enabled}. Turned off, it stops. An agent that changes
+  who may use it waits for a person's approval.
+
+DELETE /api/phones/{slug}
+: Deletes the phone, its container and its volume: its apps and logins are lost. An agent waits
+  for a person's approval.
+
+POST /api/phones/{slug}/start
+: Starts it, making its container the first time, and waits for Android, up to 3 minutes. Answers
+  its state.
+
+POST /api/phones/{slug}/stop
+: Stops it. What it has is kept.
+
+POST /api/phones/{slug}/act
+: Does in it what the agents' phone tools do, starting it if it is stopped, and answers {text}: the
+  screen as text, with what can be touched numbered, like [3] button "OK". {action, ...}: read;
+  tap {ref, or x and y; long, double}; type {ref (the field, whose text it replaces; optional),
+  text, enter}; swipe {direction (up, down, left, right), or x, y, x2, y2; ms}; key {key (back,
+  home, recents, enter, delete, tab, escape, space, up, down, left, right, power, volume_up,
+  volume_down, menu, search, or a KEYCODE_ name), times}; open {app (a package) or url}; apps (the
+  packages that open from the launcher); install {file (an APK of the files, up to 20 MB) or url
+  (an APK's address, downloaded by the phone's server)}. ref is a number of the last screen read.
+  An agent may act only in a phone it was given.
+
+GET /api/phones/{slug}/screenshot
+: A PNG of the screen. 409 if it is stopped.
+
+GET /ws/phones/{slug}
+: A WebSocket, for people: the phone live. Binary messages are PNGs of the screen, sent when it
+  changes; text ones are its state, as in GET /api/phones, or {error}. It takes what the person
+  does, as JSON, in pixels of the screen: {t: "tap", x, y}, {t: "long", x, y}, {t: "swipe", x, y,
+  x2, y2, ms}, {t: "key", key} and {t: "text", text}. Doing something makes the person the driver.
+
 ## Files
 
 The files, in a bucket with two folders. memory/ has the memories, each a folder of its own, of no

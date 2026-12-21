@@ -104,6 +104,26 @@ export function doingText(doing: string | null) {
       return t('resizing the page')
     case 'browser_close':
       return t('closing the browser')
+    case 'phone_list':
+      return t('looking at the phones')
+    case 'phone_open':
+      return t('opening an app on the phone')
+    case 'phone_read':
+      return t('reading the phone screen')
+    case 'phone_tap':
+      return t('touching the phone screen')
+    case 'phone_type':
+      return t('typing on the phone')
+    case 'phone_swipe':
+      return t('swiping on the phone')
+    case 'phone_key':
+      return t('pressing a key on the phone')
+    case 'phone_see':
+      return t('looking at the phone screen')
+    case 'phone_install':
+      return t('installing an app on the phone')
+    case 'phone_close':
+      return t('stopping the phone')
     case 'nexus_api':
       return t('calling the API: {call}', { call: rest })
     case 'plan':

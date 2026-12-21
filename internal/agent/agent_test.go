@@ -2547,9 +2547,9 @@ func TestNudge(t *testing.T) {
 // in every call.
 func TestPreamble(t *testing.T) {
 	numbers := []db.Whatsapp{{Slug: "vendas", Name: "Vendas\nda loja"}}
-	with := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, "", "", "en")
+	with := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, "", "", "en")
 	for range 100 {
-		if Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, "", "", "en") != with {
+		if Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, "", "", "en") != with {
 			t.Fatal("the same grants gave another preamble")
 		}
 	}
@@ -2561,14 +2561,14 @@ func TestPreamble(t *testing.T) {
 	if strings.Contains(with, "place of work") {
 		t.Errorf("with no place of work: %s", with)
 	}
-	at := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, "zeus", "~/loja\nx", "en")
+	at := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, "zeus", "~/loja\nx", "en")
 	if !strings.Contains(at, "  Your place of work is zeus: your commands there start in the folder ~/loja x.\n") {
 		t.Errorf("with a place of work: %s", at)
 	}
-	if home := Preamble([]string{"hermes"}, nil, nil, nil, "hermes", "", "en"); !strings.Contains(home, "  Your place of work is hermes.\n") {
+	if home := Preamble([]string{"hermes"}, nil, nil, nil, nil, "hermes", "", "en"); !strings.Contains(home, "  Your place of work is hermes.\n") {
 		t.Errorf("with a place of work and no folder: %s", home)
 	}
-	without := Preamble(nil, nil, nil, nil, "", "", "en")
+	without := Preamble(nil, nil, nil, nil, nil, "", "", "en")
 	if strings.Contains(without, "enviar") || strings.Contains(without, "ssh") && !strings.Contains(without, "ssh:<server>") ||
 		!strings.Contains(without, "There is no WhatsApp number here, so you can't send WhatsApp.\nYou were given no SSH server, so you can't run commands on servers.\n") {
 		t.Errorf("without grants: %s", without)
@@ -2576,7 +2576,7 @@ func TestPreamble(t *testing.T) {
 	if !strings.Contains(without, "Your language is English, as your profile says.") {
 		t.Errorf("in English: %s", without)
 	}
-	if pt := Preamble(nil, nil, nil, nil, "", "", "pt-BR"); !strings.Contains(pt, "Your language is Brazilian Portuguese (pt-BR), as your profile says.") {
+	if pt := Preamble(nil, nil, nil, nil, nil, "", "", "pt-BR"); !strings.Contains(pt, "Your language is Brazilian Portuguese (pt-BR), as your profile says.") {
 		t.Errorf("in Portuguese: %s", pt)
 	}
 
@@ -2745,7 +2745,7 @@ func TestRecap(t *testing.T) {
 
 // An Instagram account that is on is how an agent can answer there.
 func TestPreambleInstagram(t *testing.T) {
-	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, "", "", "en")
+	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, nil, "", "", "en")
 	if !strings.Contains(p, "- Send on Instagram as @lumen.store: emit with event_type instagram.loja.send.") ||
 		!strings.Contains(p, "instagram.loja.send_failed") || !strings.Contains(p, `"private": true`) {
 		t.Errorf("the preamble: %s", p)

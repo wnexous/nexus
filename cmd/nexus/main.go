@@ -31,6 +31,7 @@ import (
 	"nexus/internal/index"
 	"nexus/internal/instagram"
 	"nexus/internal/legal"
+	"nexus/internal/phone"
 	"nexus/internal/provider"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
@@ -162,7 +163,9 @@ func serve(ctx context.Context) error {
 	browsers := browser.New(pool, os.Getenv("NEXUS_BROWSER_URL"), os.Getenv("NEXUS_BROWSER_TOKEN"))
 	// The Claude Agent SDK runs in a container of its own too, if there is one.
 	motor := agent.MotorAt(os.Getenv("NEXUS_ENGINE_URL"), os.Getenv("NEXUS_ENGINE_TOKEN"))
-	runner := &agent.Runner{Pool: pool, Connect: provider.Dial, Files: store, Index: search, Browsers: browsers, Motor: motor}
+	// The phones run on the environments, which Nexus reaches by SSH.
+	phones := phone.New(pool)
+	runner := &agent.Runner{Pool: pool, Connect: provider.Dial, Files: store, Index: search, Browsers: browsers, Phones: phones, Motor: motor}
 	mux := http.NewServeMux()
 	// The sentinels' scripts run in a sandbox of their own, if there is one:
 	// here, a script could read this server's environment.
@@ -177,7 +180,7 @@ func serve(ctx context.Context) error {
 	updates := &update.Checker{Current: nexus.Version(), Repo: os.Getenv("NEXUS_UPDATE_REPO"), Off: os.Getenv("NEXUS_UPDATE_CHECK") == "off"}
 	// The tokens of the Google and Microsoft accounts, for the API and for their emails.
 	keeper := &account.Keeper{}
-	more := []any{search, browsers, updates, keeper}
+	more := []any{search, browsers, phones, updates, keeper}
 	if motor != nil {
 		more = append(more, motor) // not a nil in an interface
 	}
@@ -219,6 +222,7 @@ func serve(ctx context.Context) error {
 		func() error { return (&whatsapp.Runner{Pool: pool, Files: store}).Run(ctx) },
 		func() error { return (&instagram.Runner{Pool: pool}).Run(ctx) },
 		func() error { return (&account.Runner{Pool: pool, Keeper: keeper}).Run(ctx) },
+		func() error { return phones.Run(ctx) },
 		func() error {
 			if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 				return err
