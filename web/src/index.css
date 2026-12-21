@@ -504,8 +504,44 @@
 .desk .react-flow__node-window:not(.selected) {
   cursor: default;
 }
+/* Every window and note resizes by its edges and corners; the corners show
+   on the one under the mouse, or chosen. */
+.desk .react-flow__resize-control.line {
+  border-color: transparent;
+  z-index: 1;
+}
+.desk .react-flow__resize-control.line.left,
+.desk .react-flow__resize-control.line.right {
+  width: 12px;
+}
+.desk .react-flow__resize-control.line.top,
+.desk .react-flow__resize-control.line.bottom {
+  height: 12px;
+}
+.desk .react-flow__resize-control.handle {
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.desk .react-flow__node:hover .react-flow__resize-control.handle,
+.desk .react-flow__node.selected .react-flow__resize-control.handle {
+  background: rgb(245 245 247 / 0.75);
+  box-shadow: 0 0 0 3px rgb(0 0 0 / 0.35);
+}
+/* Over the bar of tabs, on a phone. */
+.desk .react-flow__panel.canvas-tools {
+  margin-bottom: 1rem;
+}
+@media (max-width: 767px) {
+  .desk .react-flow__panel.canvas-tools {
+    margin-bottom: 6rem;
+  }
+}
 .note-plain {
-  background: oklch(0.3 0.006 260 / 0.92);
+  background: oklch(0.3 0.006 260);
   color: var(--paper);
 }
 .note-yellow {

@@ -394,7 +394,7 @@ function Stage({ pages }: { pages: DeskPage[] }) {
           proOptions={{ hideAttribution: true }}
           forceColorMode="dark"
         >
-          <Background variant={BackgroundVariant.Dots} gap={28} size={1.2} color="var(--ink-5)" />
+          <Background variant={BackgroundVariant.Dots} gap={28} size={1.4} color="rgb(255 255 255 / 0.13)" />
           <ViewportPortal>
             <div className="pointer-events-none absolute top-0 left-0" style={{ zIndex: 2147483000 }}>
               {others
@@ -408,7 +408,7 @@ function Stage({ pages }: { pages: DeskPage[] }) {
             </div>
           </ViewportPortal>
 
-          <Panel position="bottom-center" className="mb-24 md:mb-4">
+          <Panel position="bottom-center" className="canvas-tools">
             <div className="glass-float flex items-center gap-1 rounded-full p-1.5">
               <Button size="sm" className="rounded-full" onClick={() => setChoosing(true)}>
                 <Plus /> {t('Window')}
@@ -425,7 +425,7 @@ function Stage({ pages }: { pages: DeskPage[] }) {
             </div>
           </Panel>
 
-          <Panel position="top-right" className="mt-14">
+          <Panel position="top-right" style={{ marginTop: 64 }}>
             <div className="flex flex-col items-end gap-1.5">
               {others.length > 0 && (
                 <div className="glass-pill flex items-center gap-1 p-1">
@@ -459,7 +459,7 @@ function Stage({ pages }: { pages: DeskPage[] }) {
           </Panel>
 
           {empty && (
-            <Panel position="top-center" className="pointer-events-none mt-[30vh]">
+            <Panel position="top-center" className="pointer-events-none" style={{ marginTop: '30vh' }}>
               <p className="text-center text-sm text-muted-foreground">
                 {t('The desk is empty. Open a window or put a note, below; a double click puts a note there.')}
               </p>
@@ -561,17 +561,15 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
     })
   }
   return (
+    <>
+    <NodeResizer
+      minWidth={280}
+      minHeight={180}
+      onResizeStart={() => board.sizing(item.id, null)}
+      onResize={(_, p) => board.sizing(item.id, p)}
+      onResizeEnd={(_, p) => board.sizing(item.id, p, true)}
+    />
     <div className={`glass-float flex size-full flex-col overflow-hidden rounded-2xl ${selected ? 'ring-1 ring-paper/40' : ''}`}>
-      <NodeResizer
-        isVisible={selected}
-        minWidth={280}
-        minHeight={180}
-        lineClassName="!border-transparent"
-        handleClassName="!size-2.5 !rounded-sm !border-0 !bg-paper/70"
-        onResizeStart={() => board.sizing(item.id, null)}
-        onResize={(_, p) => board.sizing(item.id, p)}
-        onResizeEnd={(_, p) => board.sizing(item.id, p, true)}
-      />
       <div className="canvas-handle flex h-9 shrink-0 cursor-grab items-center gap-2 border-b pr-1 pl-3 active:cursor-grabbing">
         <span className="min-w-0 truncate text-sm font-medium">{board.names(item.path)}</span>
         <span className="nodrag ml-auto flex shrink-0 items-center">
@@ -581,6 +579,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
       </div>
       <iframe ref={frame} src={src} title={board.names(item.path)} onLoad={watch} className="nodrag nowheel min-h-0 flex-1 border-0 bg-transparent" />
     </div>
+    </>
   )
 }
 
@@ -589,6 +588,7 @@ function NoteNode({ data, selected }: NodeProps<ItemNode>) {
   const board = useBoard()
   const item = data.item
   const [text, setText] = useState(item.text)
+  const [focused, setFocused] = useState(false)
   const writing = useRef(false)
   const timer = useRef(0)
   useEffect(() => {
@@ -600,18 +600,15 @@ function NoteNode({ data, selected }: NodeProps<ItemNode>) {
     timer.current = window.setTimeout(() => board.save(item.id, { text: value }), 400)
   }
   return (
-    <div className={`canvas-note note-${item.color || 'plain'} flex size-full flex-col rounded-2xl p-1 shadow-lg ${selected ? 'ring-1 ring-paper/50' : ''}`}>
+    <div className={`canvas-note note-${item.color || 'plain'} flex size-full flex-col rounded-2xl px-1 pb-1 shadow-lg ${selected ? 'ring-1 ring-paper/50' : ''}`}>
       <NodeResizer
-        isVisible={selected}
         minWidth={120}
         minHeight={80}
-        lineClassName="!border-transparent"
-        handleClassName="!size-2.5 !rounded-sm !border-0 !bg-paper/70"
         onResizeStart={() => board.sizing(item.id, null)}
         onResize={(_, p) => board.sizing(item.id, p)}
         onResizeEnd={(_, p) => board.sizing(item.id, p, true)}
       />
-      <NodeToolbar isVisible={selected} position={Position.Top} className="glass-pill flex items-center gap-1 p-1">
+      <NodeToolbar isVisible={selected || focused} position={Position.Top} className="glass-pill flex items-center gap-1 p-1">
         {noteColors.map((c) => (
           <button
             key={c || 'plain'}
@@ -629,18 +626,23 @@ function NoteNode({ data, selected }: NodeProps<ItemNode>) {
           onClick={() => (item.text.trim() ? ask(t('Delete this note?')) : Promise.resolve(true)).then((yes) => yes && board.remove(item.id))}
         />
       </NodeToolbar>
+      <div className="h-4 shrink-0 cursor-grab active:cursor-grabbing" aria-hidden />
       <textarea
         aria-label={t('Note')}
         placeholder={t('Write here')}
         value={text}
         onChange={(e) => change(e.target.value)}
-        onFocus={() => (writing.current = true)}
+        onFocus={() => {
+          writing.current = true
+          setFocused(true)
+        }}
         onBlur={() => {
           writing.current = false
+          window.setTimeout(() => setFocused(false), 200) // a click on the colors comes first
           window.clearTimeout(timer.current)
           if (text !== item.text) board.save(item.id, { text })
         }}
-        className="nodrag nowheel size-full resize-none rounded-xl bg-transparent p-2.5 text-sm leading-relaxed outline-none placeholder:text-current/40"
+        className="nodrag nowheel min-h-0 flex-1 resize-none rounded-xl bg-transparent px-2.5 pb-2.5 text-sm leading-relaxed outline-none placeholder:text-current/40"
       />
     </div>
   )
