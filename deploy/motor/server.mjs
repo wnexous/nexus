@@ -17,7 +17,7 @@
 // It holds nothing of Nexus: no database, no files, no keys but the token of
 // the model, which comes with each turn and is kept only in the memory of
 // that turn's process.
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync } from 'node:fs'
 import http from 'node:http'
@@ -220,6 +220,33 @@ function parts(text, images, image) {
   return out
 }
 
+// A Claude plan has limits, of five hours and of a week, and Nexus shows how
+// they are. Claude Code tells of one when it hears of it from the model's
+// servers, often without the part used (heard); and it may be asked of all,
+// which calls no model but works only with a token that may see the account
+// (told). It is asked at most every five minutes for a token, and every six
+// hours for one that may not.
+const heard = (i) =>
+  /^(five_hour|seven_day)/.test(i?.rateLimitType ?? '') && i.rateLimitType !== 'seven_day_overage_included'
+    ? [{ name: i.rateLimitType, used: i.utilization ?? null, status: i.status ?? '', resets_at: Math.round(i.resetsAt ?? 0) }]
+    : []
+function told(limits) {
+  const one = (name, w) => (w && w.utilization != null ? [{ name, used: (w.utilization_precise ?? w.utilization) / 100, status: '', resets_at: Math.round(Date.parse(w.resets_at) / 1000) || 0 }] : [])
+  return [
+    ...['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'].flatMap((name) => one(name, limits?.[name])),
+    ...(limits?.model_scoped ?? []).flatMap((w) => one('model:' + w.display_name, w)),
+  ]
+}
+const nextAsk = new Map() // by the token's hash
+async function askLimits(q, token) {
+  const id = createHash('sha256').update(token).digest('hex')
+  if (Date.now() < (nextAsk.get(id) ?? 0)) return []
+  nextAsk.set(id, Date.now() + 5 * 60_000)
+  const said = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+  if (!said?.rate_limits_available) nextAsk.set(id, Date.now() + 6 * 60 * 60_000)
+  return told(said?.rate_limits)
+}
+
 function run(ws) {
   const send = (frame) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(frame))
   const input = new Channel()
@@ -399,7 +426,16 @@ function run(ws) {
       options.env = { PATH: process.env.PATH, HOME: home, TZ: process.env.TZ, CLAUDE_CONFIG_DIR: join(home, 'claude'), ...m.auth }
     }
     q = claudeSDK.query({ prompt: input, options })
-    for await (const message of q) send({ type: 'message', message })
+    const plan = m.auth?.CLAUDE_CODE_OAUTH_TOKEN
+    const limits = (list) => list.length > 0 && send({ type: 'limits', limits: list })
+    let looked = !plan
+    for await (const message of q) {
+      if (message.type === 'rate_limit_event') limits(heard(message.rate_limit_info))
+      else send({ type: 'message', message })
+      if (looked || message.type !== 'assistant') continue
+      looked = true // beside the turn, which never waits for it
+      askLimits(q, plan).then(limits, (error) => console.error(`motor: the plan's limits: ${String(error?.message ?? error).slice(0, 200)}`))
+    }
     send({ type: 'done' })
     ws.close()
   }

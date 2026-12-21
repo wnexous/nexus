@@ -7,6 +7,7 @@ import {
   Cpu,
   Eye,
   Folder,
+  Gauge,
   KeyRound,
   KeySquare,
   List,
@@ -44,6 +45,7 @@ import AgentPage from '@/pages/agent'
 import Agents from '@/pages/agents'
 import { BrowserWindow } from '@/pages/browsers'
 import Control from '@/pages/control'
+import Spending from '@/pages/spending'
 import Crons from '@/pages/crons'
 import Engines from '@/pages/engines'
 import { EnvironmentWindow } from '@/pages/environments/window'
@@ -76,6 +78,7 @@ type Page = Section & { element: ReactNode }
 const windows: Page[] = [
   { path: '/now', name: 'Now', icon: Activity, element: <Now /> },
   { path: '/control', name: 'Control', icon: SlidersHorizontal, element: <Control /> },
+  { path: '/usage', name: 'Spending', icon: Gauge, element: <Spending /> },
   { path: '/chat', name: 'Chat', icon: MessageSquare, element: <ChatPage /> },
   { path: '/tasks', name: 'Tasks', icon: SquareKanban, element: <Tasks /> },
   { path: '/files', name: 'Files', icon: Folder, element: <Files /> },

@@ -33,5 +33,6 @@ export default {
   'There is nothing at this address. The canvas is open around this window.': 'Não tem nada neste endereço. O canvas está aberto em volta desta janela.',
   'There is no such setting.': 'Essa configuração não existe.',
   'Control': 'Controle',
+  'Spending': 'Consumo',
   'General': 'Geral',
 }

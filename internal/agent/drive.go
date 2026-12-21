@@ -536,6 +536,9 @@ func (d *driven) take(ctx context.Context, f claude.Frame) (done bool, err error
 			return true, d.ended(ctx)
 		}
 		return true, fmt.Errorf("the engine (%s) ended the run before the turn did", engine.Kinds[run.engine.Kind].Name)
+	case "limits":
+		d.limits(ctx, f.Limits)
+		return false, nil
 	case "message":
 	default:
 		return false, nil
@@ -578,6 +581,24 @@ func (d *driven) take(ctx context.Context, f claude.Frame) (done bool, err error
 		return d.result(ctx, m)
 	}
 	return false, nil
+}
+
+// limits keeps what the plan said of its limits, for people to see. No turn
+// fails for it.
+func (d *driven) limits(ctx context.Context, limits []claude.Limit) {
+	for _, l := range limits {
+		if l.Name == "" {
+			continue
+		}
+		set := db.SetLimitParams{ProviderSlug: d.run.session.ProviderSlug, Name: l.Name, Used: l.Used, Status: l.Status}
+		if l.ResetsAt > 0 {
+			at := time.Unix(l.ResetsAt, 0)
+			set.ResetsAt = &at
+		}
+		if err := d.run.q.SetLimit(ctx, set); err != nil && ctx.Err() == nil {
+			log.Printf("agent %s: keeping the limit %s of %s: %v", d.run.session.AgentSlug, l.Name, set.ProviderSlug, err)
+		}
+	}
 }
 
 // assistant keeps what the model said and called, and counts the call to it.

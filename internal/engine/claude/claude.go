@@ -224,8 +224,17 @@ type Image struct {
 	Data      string `json:"data"` // in base64
 }
 
+// Limit is what the plan a run is on said of one of its limits.
+type Limit struct {
+	Name     string   `json:"name"`      // five_hour, seven_day, or of one model: model:<its name>
+	Used     *float64 `json:"used"`      // 0 to 1; nil if it wasn't told
+	Status   string   `json:"status"`    // allowed, allowed_warning or rejected; "" if it wasn't told
+	ResetsAt int64    `json:"resets_at"` // unix seconds; 0 if it wasn't told
+}
+
 // Frame is what the motor says: a message of the SDK ("message"), a call of
-// one of Nexus's tools ("call") or the end ("done").
+// one of Nexus's tools ("call"), what the plan said of its limits ("limits")
+// or the end ("done").
 type Frame struct {
 	Type    string          `json:"type"`
 	Message json.RawMessage `json:"message,omitempty"`
@@ -233,6 +242,7 @@ type Frame struct {
 	Name    string          `json:"name,omitempty"`
 	Input   json.RawMessage `json:"input,omitempty"`
 	Meta    json.RawMessage `json:"meta,omitempty"`
+	Limits  []Limit         `json:"limits,omitempty"`
 
 	Args   []string          `json:"args,omitempty"`
 	Env    map[string]string `json:"env,omitempty"`

@@ -266,7 +266,7 @@ func TestNeedsLogin(t *testing.T) {
 			"GET /api/secrets", "PUT /api/secrets/X", "DELETE /api/secrets/X",
 			"GET /api/tokens", "POST /api/tokens", "DELETE /api/tokens/1",
 			"GET /api/webhooks", "POST /api/webhooks", "PUT /api/webhooks/x", "DELETE /api/webhooks/x", "POST /api/webhooks/x/test",
-			"GET /ws",
+			"GET /api/usage", "GET /ws",
 		} {
 			method, path, _ := strings.Cut(route, " ")
 			c.do(method, path, object{}, 401, nil)

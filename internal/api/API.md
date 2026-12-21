@@ -319,6 +319,19 @@ GET /api/providers/{slug}/login
 DELETE /api/providers/{slug}/login
 : Signs the plan out: Codex, or agy, forgets it. Deleting the provider does the same.
 
+## Usage
+
+GET /api/usage
+: What the agents spent of the models since the start of today, or, with ?days=7, of the last days (up
+  to 31, today counted): {since, agents, limits}. agents has a line for each agent, provider and model: {agent,
+  provider, model, turns, calls (to the model), read, cached, written}, in tokens; cached is the part
+  of read that came from the provider's cache, which costs a tenth or less of the rest. limits is
+  what each subscription said last of its limits: {provider_slug, name (five_hour, seven_day, or of
+  one model: seven_day_opus, model:<its name>), used (0 to 1, or null if it wasn't told), status
+  (allowed, allowed_warning, rejected, or empty), resets_at, seen_at}. They are heard in the turns
+  that run on it, and no model is called to ask for them. Only a Claude plan's are heard: Google
+  allows its own to be seen only in its app, and a ChatGPT plan's aren't read yet.
+
 ## Engines
 
 What makes agents think: a loop that reads what arrives, calls a model and runs its tools. An

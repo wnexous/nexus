@@ -285,6 +285,22 @@ export type Environment = {
   homes: { agent: string; dir: string }[] // the agents that work there, each with the folder it starts in
 }
 
+// What the agents spent of the models since a moment, in tokens: cached is the
+// part of read that came from the provider's cache. And what each
+// subscription said last of its limits.
+export type Spent = {
+  since: string
+  agents: { agent: string; provider: string; model: string; turns: number; calls: number; read: number; cached: number; written: number }[]
+  limits: {
+    provider_slug: string
+    name: string // five_hour, seven_day, or of one model: seven_day_opus, model:<its name>
+    used: number | null // 0 to 1; null if it wasn't told
+    status: string // allowed, allowed_warning, rejected, or empty
+    resets_at: string | null
+    seen_at: string
+  }[]
+}
+
 // What an environment uses of its machine, in bytes, and what it told lately.
 export type Usage = {
   at: string

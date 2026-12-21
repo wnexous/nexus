@@ -396,6 +396,48 @@ func TestDriveNudgeAndOrder(t *testing.T) {
 
 // A turn told to stop interrupts the SDK and ends as stopped; a motor that
 // is out makes the turn wait, and it goes on later.
+// What a plan says of its limits is kept as it comes, and fails no turn.
+func TestDriveLimits(t *testing.T) {
+	soon := time.Now().Add(time.Hour).Unix()
+	part := func(f float64) *float64 { return &f }
+	r, q, _, _ := onSDK(t, func(_ int, run *fakeRun) {
+		run.heard()
+		for _, limits := range [][]claude.Limit{
+			{{Name: "five_hour", Used: part(0.42), ResetsAt: soon}, {Name: "seven_day", Used: part(0.9), ResetsAt: soon}, {}},
+			// Told again without the part used: the same limit keeps it, one that started over doesn't.
+			{{Name: "five_hour", Status: "allowed", ResetsAt: soon + 1}, {Name: "seven_day", Status: "allowed_warning", ResetsAt: soon + 7*86400}},
+			{{Name: "model:Fable", Status: "rejected"}},
+		} {
+			run.out <- claude.Frame{Type: "limits", Limits: limits}
+		}
+		run.assistant("m1", useBlock("tu1", "mcp__nexus__emit", object{"event_type": "chat", "context": "oi"}))
+		run.call(1, "tu1", "emit", object{"event_type": "chat", "context": "oi"})
+		run.result("")
+	})
+	send(t, q, "ana", "oi")
+	turn1(t, r, "ana")
+	got, err := q.ListLimits(ctx)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("limits: %+v, %v", got, err)
+	}
+	if l := got[0]; l.ProviderSlug != "plano" || l.Name != "five_hour" || l.Used == nil || *l.Used != 0.42 || l.Status != "allowed" || l.ResetsAt.Unix() != soon+1 {
+		t.Errorf("five hours: %+v", l)
+	}
+	if l := got[1]; l.Name != "model:Fable" || l.Status != "rejected" || l.ResetsAt != nil {
+		t.Errorf("a model's: %+v", l)
+	}
+	if l := got[2]; l.Name != "seven_day" || l.Used != nil || l.Status != "allowed_warning" {
+		t.Errorf("a week that started over: %+v", l)
+	}
+	spent, err := q.Spent(ctx, time.Now().Add(-time.Hour))
+	if err != nil || len(spent) != 1 {
+		t.Fatalf("spent: %+v, %v", spent, err)
+	}
+	if s := spent[0]; s.Agent != "ana" || s.Provider != "plano" || s.Turns != 1 || s.Calls != 1 || s.Read != 115 || s.Cached != 100 || s.Written != 7 {
+		t.Errorf("spent: %+v", s)
+	}
+}
+
 func TestDriveStopAndDown(t *testing.T) {
 	var pool *pgxpool.Pool
 	r, q, pool, motor := onSDK(t, func(n int, run *fakeRun) {

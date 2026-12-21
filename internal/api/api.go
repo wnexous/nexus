@@ -249,6 +249,8 @@ func (s *Server) routes() []route {
 		{"GET /api/environments/{slug}/usage", s.environmentUsage, all},
 		{"POST /api/environments/{slug}/engines/{kind}", s.installEngine, all},
 
+		{"GET /api/usage", s.spent, all},
+
 		{"GET /api/search", s.search, all},
 		{"GET /api/files", s.listFiles, all},
 		{"GET /api/public", s.listPublic, all},

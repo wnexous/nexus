@@ -426,6 +426,15 @@ type Provider struct {
 	Kind      string    `json:"kind"`
 }
 
+type ProviderLimit struct {
+	ProviderSlug string     `json:"provider_slug"`
+	Name         string     `json:"name"`
+	Used         *float64   `json:"used"`
+	Status       string     `json:"status"`
+	ResetsAt     *time.Time `json:"resets_at"`
+	SeenAt       time.Time  `json:"seen_at"`
+}
+
 type PublicFile struct {
 	Token     string    `json:"token"`
 	Path      string    `json:"path"`
