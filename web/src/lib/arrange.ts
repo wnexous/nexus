@@ -2,7 +2,7 @@
 // dragged takes its place by the others.
 
 export type Rect = { x: number; y: number; w: number; h: number }
-export type Spot = Rect & { id: string; area?: boolean }
+export type Spot = Rect & { id: string; area?: boolean; pinned?: boolean }
 
 export const GAP = 24 // between one thing and the next
 
