@@ -101,7 +101,7 @@ export default function Events() {
                 onPointerEnter={(event) => event.pointerType === 'mouse' && see(e.id)}
               >
                 <TableCell className="hidden sm:table-cell">
-                  <Source source={e.source} size={22} />
+                  <Source source={e.source} person={e.person} size={22} />
                 </TableCell>
                 <TableCell className="truncate">
                   <button
@@ -114,7 +114,7 @@ export default function Events() {
                   </button>
                   {/* On a phone, who and when go under the type. */}
                   <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground sm:hidden">
-                    <Source source={e.source} size={18} />
+                    <Source source={e.source} person={e.person} size={18} />
                     <span className="shrink-0">{when(e.created_at)}</span>
                   </span>
                 </TableCell>

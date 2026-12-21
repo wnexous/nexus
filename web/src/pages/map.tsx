@@ -1136,7 +1136,7 @@ function PipeSheet({ agent, onClose }: { agent?: Agent; onClose: () => void }) {
                     )}
                   </div>
                   <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                    <Source source={e.source} size={18} />
+                    <Source source={e.source} person={e.person} size={18} />
                     <span className="shrink-0">{new Date(e.created_at).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}</span>
                   </div>
                   {e.context && <p className="line-clamp-2 text-[13px] leading-[18px] break-words text-paper-dim">{preview(e.context)}</p>}

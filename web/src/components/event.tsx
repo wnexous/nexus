@@ -1,13 +1,13 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Mark, Sign } from '@/components/brand'
-import { api, type DeliveryStatus, type Event, type User } from '@/lib/api'
+import { api, type DeliveryStatus, type Event } from '@/lib/api'
 import { locale, t, tn } from '@/lib/i18n'
 import { statusNames } from '@/lib/events'
 import { useProfiles } from '@/lib/profiles'
 import { reasonText } from '@/lib/turns'
 import { cn } from '@/lib/utils'
-import { Camera, Clock, Eye, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
+import { Camera, Clock, Eye, Globe, Mail, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 
 // reading: an agent's turn has the event and has not finished; it is still new
@@ -37,21 +37,23 @@ const sourceIcons: Record<string, LucideIcon> = {
   instagram: Camera,
   ssh: SquareTerminal,
   webhook: Webhook,
+  account: Mail,
+  browser: Globe,
 }
 
 // Source shows who created an event: an agent by its mark, the others by
 // the icon of their kind.
-export function Source({ source, size = 20, bare }: { source: string; size?: number; bare?: boolean }) {
-  const me = useQueryClient().getQueryData<User | null>(['me'])
+export function Source({ source, person: who, size = 20, bare }: { source: string; person?: string; size?: number; bare?: boolean }) {
   const profiles = useProfiles().data
   const at = source.indexOf(':')
   const kind = at < 0 ? source : source.slice(0, at)
   let name = at < 0 ? source : source.slice(at + 1)
   const Icon = sourceIcons[kind]
-  // A person's events show as the user's, while there is one person: the
-  // source doesn't say who yet. When it does, the mark goes by the author.
-  const person = kind === 'user' && me ? me.handle : undefined
+  // An event of a person says who it was; one that came by the API, with a
+  // token, is of no person.
+  const person = kind === 'user' ? who : undefined
   if (person) name = person
+  else if (kind === 'user') name = t('user')
   // bare: the icon alone, for a picture of its own.
   if (bare) {
     return Icon ? <Icon className="size-[45%]" aria-label={source} /> : <span className="text-[10px] font-semibold uppercase">{kind.slice(0, 1)}</span>

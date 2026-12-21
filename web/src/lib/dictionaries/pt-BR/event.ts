@@ -1,5 +1,6 @@
 // components/event.tsx
 export default {
+  user: 'usuário',
   reading: 'lendo',
   waiting: 'esperando',
   stopped: 'parado',

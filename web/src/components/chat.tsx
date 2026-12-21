@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Mark, Sign } from '@/components/brand'
+import { Markdown } from '@/components/markdown'
 import { Attachment, Chips, Recorder } from '@/components/attachments'
 import { Choice } from '@/components/choices'
 import { Deliveries, Source, Status } from '@/components/event'
@@ -784,9 +785,7 @@ function Working({ agent }: { agent: Agent }) {
         </p>
         <div className="grid w-fit max-w-full min-w-0 gap-1.5 rounded-[1.25rem] rounded-tl-md border border-dashed border-[var(--glass-border)] px-3.5 py-2 text-paper-dim">
           {agent.said.map((line) => (
-            <p key={line.at} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {line.text}
-            </p>
+            <Markdown key={line.at} text={line.text} />
           ))}
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-ocre">
             <Sign kind="reading" />
@@ -806,7 +805,7 @@ function Working({ agent }: { agent: Agent }) {
 // on the left the rest, with who wrote it once for a group of messages.
 function Message({ event, first }: { event: Event; first: boolean }) {
   const mine = event.source === 'user'
-  const { text, files } = message(event.context)
+  const { text, files, plain } = message(event.context)
   const profiles = useProfiles().data
   const at = event.source.indexOf(':')
   const handle = at < 0 ? '' : event.source.slice(at + 1)
@@ -830,15 +829,16 @@ function Message({ event, first }: { event: Event; first: boolean }) {
           </p>
         )}
         {(text || files.length === 0) && (
-          <p
+          <div
             className={cn(
               'w-fit max-w-full min-w-0 rounded-[1.25rem] px-3.5 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]',
               mine ? 'bg-paper text-ink-0' : 'border border-[var(--glass-border)] bg-ink-2',
               first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
             )}
           >
-            {text || t('(no content)')}
-          </p>
+            {/* What isn't a message, but data, shows as it is. */}
+            {!text ? t('(no content)') : plain === false ? text : <Markdown text={text} className="whitespace-normal" />}
+          </div>
         )}
         {files.map((f) => (
           <Attachment key={f.file} file={f} />
