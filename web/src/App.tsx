@@ -39,7 +39,7 @@ import { tell, useTall } from '@/lib/frame'
 import { language, setLanguage, t, tn } from '@/lib/i18n'
 import { Looks, looksFor } from '@/lib/marks'
 import { shortcutOf } from '@/lib/keys'
-import { framed, openWindow, placeOf, settingsAt, settingsHash } from '@/lib/places'
+import { framed, general, openWindow, placeOf, settingsAt, settingsHash } from '@/lib/places'
 import { onTouch, stayOn } from '@/lib/push'
 import { turnState, useNow } from '@/lib/turns'
 import AgentPage from '@/pages/agent'
@@ -91,7 +91,7 @@ const windows: Page[] = [
 // then the agents, where events come from, what makes agents think, and who
 // and what enters.
 const settings: Page[][] = [
-  [{ path: '/settings', name: 'General', icon: SettingsIcon, element: <Settings /> }],
+  [{ path: general, name: 'General', icon: SettingsIcon, element: <Settings /> }],
   [
     { path: '/agents', name: 'Agents', icon: Bot, element: <Agents /> },
     { path: '/memories', name: 'Memories', icon: MemoryStick, element: <Memories /> },
@@ -119,6 +119,7 @@ const settingsRoutes = (
     {settings.flat().map((page) => (
       <Route key={page.path} path={page.path} element={page.element} />
     ))}
+    <Route path="/settings" element={<Settings />} />
     <Route path="/integrations/:slug" element={<Integrations />} />
   </>
 )

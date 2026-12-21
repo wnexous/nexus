@@ -24,7 +24,8 @@ func TestPushDevices(t *testing.T) {
 	}
 	mine, _ := ecdh.P256().GenerateKey(rand.Reader)
 	keys := object{"p256dh": base64.RawURLEncoding.EncodeToString(mine.PublicKey().Bytes()), "auth": base64.RawURLEncoding.EncodeToString(make([]byte, 16))}
-	here := object{"endpoint": "https://127.0.0.1:9/push/x", "keys": keys}
+	// As JSON.stringify gives a PushSubscription, in every browser.
+	here := object{"endpoint": "https://127.0.0.1:9/push/x", "expirationTime": nil, "keys": keys}
 	for _, bad := range []object{
 		{"endpoint": "http://push.example/x", "keys": keys}, {"endpoint": "", "keys": keys},
 		{"endpoint": "https://push.example/x", "keys": object{"p256dh": "AAAA", "auth": keys["auth"]}},

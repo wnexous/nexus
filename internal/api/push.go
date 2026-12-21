@@ -24,6 +24,7 @@ func (s *Server) pushKey(_ http.ResponseWriter, r *http.Request) (any, error) {
 func (s *Server) savePushDevice(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct { // as a browser's PushSubscription says it
 		Endpoint string `json:"endpoint"`
+		Expires  any    `json:"expirationTime"` // null in all of them: its maker tells when it is gone
 		Keys     struct {
 			P256dh string `json:"p256dh"`
 			Auth   string `json:"auth"`

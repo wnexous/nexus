@@ -1,5 +1,6 @@
 import { Info as InfoIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { Slot } from 'radix-ui'
+import { type ReactNode, useId, useState } from 'react'
 import { Mark } from '@/components/brand'
 import { IconButton } from '@/components/icon-button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -11,7 +12,22 @@ import { Label } from '@/components/ui/label'
 import { t } from '@/lib/i18n'
 import { slugify } from '@/lib/utils'
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+// Field is a field with its label. A short hint shows under it; what takes a
+// paragraph is info, behind an (i), and then the field is one element.
+export function Field({ label, hint, info, children }: { label: string; hint?: string; info?: string; children: ReactNode }) {
+  const id = useId()
+  if (info)
+    return (
+      <div className="grid gap-1">
+        <span className="flex items-center gap-1">
+          <Label htmlFor={id}>{label}</Label>
+          <Info title={label}>
+            <p>{info}</p>
+          </Info>
+        </span>
+        <Slot.Root id={id}>{children}</Slot.Root>
+      </div>
+    )
   return (
     <div className="grid gap-1.5">
       <Label className="grid gap-1.5">

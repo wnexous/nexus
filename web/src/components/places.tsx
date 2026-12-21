@@ -11,14 +11,14 @@ export function Places({ children }: { children: ReactNode }) {
   const value = useMemo(() => {
     const { navigator } = context
     const text = (to: To) => (typeof to === 'string' ? to : createPath(to))
-    const elsewhere = (to: To) => {
+    const elsewhere = (to: To, instead = false) => {
       const place = placeOf(text(to))
       if (!place) return false
       if (framed) {
         if (thingOf(place.path) === thingOf(window.location.pathname)) return false
         tell({ nexus: 'open', path: place.path })
       } else if (place.kind === 'window') openWindow(place.path)
-      else navigator.push({ pathname: '/', search: '', hash: settingsHash(place.path) })
+      else navigator[instead ? 'replace' : 'push']({ pathname: '/', search: '', hash: settingsHash(place.path) })
       return true
     }
     return {
@@ -29,7 +29,7 @@ export function Places({ children }: { children: ReactNode }) {
         go: (n: number) => navigator.go(n),
         push: (...[to, ...rest]: Parameters<typeof navigator.push>) => void (elsewhere(to) || navigator.push(to, ...rest)),
         // In a window, an address that takes the place of another is of it.
-        replace: (...[to, ...rest]: Parameters<typeof navigator.replace>) => void ((!framed && elsewhere(to)) || navigator.replace(to, ...rest)),
+        replace: (...[to, ...rest]: Parameters<typeof navigator.replace>) => void ((!framed && elsewhere(to, true)) || navigator.replace(to, ...rest)),
       },
     }
   }, [context])

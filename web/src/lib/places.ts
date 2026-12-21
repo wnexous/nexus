@@ -55,11 +55,15 @@ export function thingOf(address: string) {
   return '/' + (each.includes(first) ? `${first}/${slug}` : first)
 }
 
-// The settings open over the canvas, with their section after the #.
-export const settingsHash = (path: string) => '#settings' + (path.startsWith('/settings') ? '' : path)
+// The settings open over the canvas, with their section after the #. With
+// none, a phone shows the list of them, and a wide screen the general ones,
+// beside the list.
+export const general = '/settings/general'
+export const settingsHash = (path: string) => '#settings' + path.replace(/^\/settings(?=[/?#]|$)/, '').replace(/^[?#].*$/s, '')
 export function settingsAt(hash: string) {
-  const [, path] = hash.match(/^#settings(\/.*)?$/s) ?? []
-  return path ?? (hash === '#settings' ? '/settings' : null)
+  const [all, path] = hash.match(/^#settings(\/.*)?$/s) ?? []
+  if (!all) return null
+  return path === '/general' ? general : (path ?? '/settings')
 }
 
 // A window that takes the whole screen is after the # too, so that going

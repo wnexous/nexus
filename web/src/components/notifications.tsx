@@ -15,14 +15,18 @@ export function Notifications() {
   const handle = client.getQueryData<User | null>(['me'])?.handle ?? ''
   const on = useQuery({ queryKey: ['notifications', handle], queryFn: () => isOn(handle) })
   const why = whyNot()
-  const change = useMutation({
-    mutationFn: async (to: boolean) => (to ? await turnOn(handle) : (await turnOff(), true)),
-    onSuccess: (done) => !done && toast.warning(t("You didn't allow notifications, so they stay off.")),
-    onSettled: () => client.invalidateQueries({ queryKey: ['notifications'] }),
-  })
   const test = useMutation({
     mutationFn: tryOut,
     onSuccess: () => toast.success(t('Sent: it shows up in a moment.')),
+    onSettled: () => client.invalidateQueries({ queryKey: ['notifications'] }),
+  })
+  const change = useMutation({
+    mutationFn: async (to: boolean) => (to ? await turnOn(handle) : (await turnOff(), true)),
+    // One goes at once, so that who turned it on sees it work.
+    onSuccess: (done, to) => {
+      if (!done) toast.warning(t("You didn't allow notifications, so they stay off."))
+      else if (to) test.mutate()
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ['notifications'] }),
   })
   return (
