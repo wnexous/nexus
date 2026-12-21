@@ -412,7 +412,10 @@ func TestDriveLimits(t *testing.T) {
 		}
 		run.assistant("m1", useBlock("tu1", "mcp__nexus__emit", object{"event_type": "chat", "context": "oi"}))
 		run.call(1, "tu1", "emit", object{"event_type": "chat", "context": "oi"})
-		run.result("")
+		run.assistant("m2", textBlock("ok"))
+		// The calls told 14 written, before they ended; the turn tells all.
+		run.message(object{"type": "result", "subtype": "success", "session_id": "S1", "result": "ok", "usage": object{"output_tokens": 900}})
+		run.next()
 	})
 	send(t, q, "ana", "oi")
 	turn1(t, r, "ana")
@@ -433,7 +436,7 @@ func TestDriveLimits(t *testing.T) {
 	if err != nil || len(spent) != 1 {
 		t.Fatalf("spent: %+v, %v", spent, err)
 	}
-	if s := spent[0]; s.Agent != "ana" || s.Provider != "plano" || s.Turns != 1 || s.Calls != 1 || s.Read != 115 || s.Cached != 100 || s.Written != 7 {
+	if s := spent[0]; s.Agent != "ana" || s.Provider != "plano" || s.Turns != 1 || s.Calls != 2 || s.Read != 230 || s.Cached != 200 || s.Written != 900 {
 		t.Errorf("spent: %+v", s)
 	}
 }

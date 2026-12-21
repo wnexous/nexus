@@ -243,7 +243,10 @@ async function askLimits(q, token) {
   if (Date.now() < (nextAsk.get(id) ?? 0)) return []
   nextAsk.set(id, Date.now() + 5 * 60_000)
   const said = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
-  if (!said?.rate_limits_available) nextAsk.set(id, Date.now() + 6 * 60 * 60_000)
+  if (!said?.rate_limits_available) {
+    nextAsk.set(id, Date.now() + 6 * 60 * 60_000)
+    console.log("motor: a plan's token may not see its limits; what the turns tell of them is still kept")
+  }
   return told(said?.rate_limits)
 }
 

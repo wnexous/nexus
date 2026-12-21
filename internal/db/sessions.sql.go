@@ -42,6 +42,24 @@ func (q *Queries) AddMessage(ctx context.Context, arg AddMessageParams) error {
 	return err
 }
 
+const addMessageWritten = `-- name: AddMessageWritten :exec
+UPDATE session_messages SET tokens_out = coalesce(tokens_out, 0) + $1::integer
+WHERE session_id = $2 AND seq = $3
+`
+
+type AddMessageWrittenParams struct {
+	More      int32 `json:"more"`
+	SessionID int64 `json:"session_id"`
+	Seq       int32 `json:"seq"`
+}
+
+// More that the model wrote in a turn than its calls told, kept with one of
+// them.
+func (q *Queries) AddMessageWritten(ctx context.Context, arg AddMessageWrittenParams) error {
+	_, err := q.db.Exec(ctx, addMessageWritten, arg.More, arg.SessionID, arg.Seq)
+	return err
+}
+
 const closeSession = `-- name: CloseSession :exec
 UPDATE agent_sessions SET closed_at = now() WHERE agent_slug = $1 AND closed_at IS NULL
 `

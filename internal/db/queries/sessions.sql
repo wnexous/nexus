@@ -61,6 +61,12 @@ RETURNING *;
 -- The seq of the first message a turn has in a session; 0 if it has none.
 SELECT coalesce(min(seq), 0)::int FROM session_messages WHERE session_id = @session_id AND turn_id = @turn_id::text;
 
+-- name: AddMessageWritten :exec
+-- More that the model wrote in a turn than its calls told, kept with one of
+-- them.
+UPDATE session_messages SET tokens_out = coalesce(tokens_out, 0) + @more::integer
+WHERE session_id = @session_id AND seq = @seq;
+
 -- name: SetMessageTokens :exec
 -- The tokens of a call to the model that told them only after what it wrote
 -- was kept.

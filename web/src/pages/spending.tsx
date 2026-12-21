@@ -51,7 +51,7 @@ export default function Spending() {
         info={
           <>
             <p>{t('The numbers are tokens that were new to the model: what it read outside the cache and what it wrote. What came from the cache is apart, since it costs a tenth or less.')}</p>
-            <p>{t("The limits are the ones each subscription tells during the agents' turns; Nexus spends nothing to ask. A subscription may be used outside Nexus too, and that counts in its limit but not in the tokens here.")}</p>
+            <p>{t("The limits are the ones each subscription tells during the agents' turns; Nexus spends nothing to ask. They may come without the part used: then it only says whether there is room, and when the limit starts over. A subscription may be used outside Nexus too, and that counts in its limit but not in the tokens here.")}</p>
             <p>{t("A Google AI plan never tells: Google allows its limits to be seen only in its own app. A ChatGPT plan's aren't read yet.")}</p>
           </>
         }

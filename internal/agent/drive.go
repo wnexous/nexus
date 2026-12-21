@@ -280,6 +280,8 @@ type driven struct {
 	waiting []claude.Frame // calls that came before the message that made them
 	counted map[string]bool
 	said    int32  // where the last thing the model wrote or called is kept; 0 if it wrote nothing yet
+	wrote   int    // tokens its calls told as written since the last result
+	wroteAt int32  // where the last of those is kept
 	stopped string // why the run was told to stop; "" if it wasn't
 	off     bool   // the agent was switched off
 }
@@ -497,7 +499,12 @@ type sdkMessage struct {
 	Errors    []string `json:"errors"`
 	Queued    int      `json:"queued_turn_count"`
 	Status    *int     `json:"api_error_status"`
-	Message   struct {
+	// Usage is of a result: all that the turn spent. Claude's SDK tells
+	// what a call wrote before the call ends, so only this has it whole.
+	Usage struct {
+		Out int `json:"output_tokens"`
+	} `json:"usage"`
+	Message struct {
 		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 		Usage   struct {
@@ -647,6 +654,7 @@ func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 		// what it wrote: they go with the last of that.
 		if u := m.Message.Usage; first && d.said > 0 && u.In+u.Out+u.Read+u.Written > 0 {
 			d.counted[m.Message.ID] = true
+			d.wrote, d.wroteAt = d.wrote+u.Out, d.said
 			in, out, cached := int32(u.In+u.Read+u.Written), int32(u.Out), int32(u.Read)
 			return run.q.SetMessageTokens(ctx, db.SetMessageTokensParams{SessionID: run.session.ID, Seq: d.said, TokensIn: &in, TokensOut: &out, TokensCached: &cached})
 		}
@@ -669,6 +677,9 @@ func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 		return err
 	}
 	d.said = run.seq
+	if first {
+		d.wrote, d.wroteAt = d.wrote+m.Message.Usage.Out, run.seq
+	}
 	for _, id := range ids {
 		d.uses[id].at = run.seq
 	}
@@ -869,6 +880,12 @@ func flat(content json.RawMessage) string {
 // Nexus has something to ask first, or more is waiting to be read.
 func (d *driven) result(ctx context.Context, m sdkMessage) (done bool, err error) {
 	run := d.run
+	if more := m.Usage.Out - d.wrote; more > 0 && d.wroteAt > 0 {
+		if err := run.q.AddMessageWritten(ctx, db.AddMessageWrittenParams{SessionID: run.session.ID, Seq: d.wroteAt, More: int32(more)}); err != nil {
+			return true, err
+		}
+	}
+	d.wrote, d.wroteAt = 0, 0
 	if d.stopped != "" || d.off {
 		if strings.HasPrefix(d.stopped, "it made the same call") {
 			return true, run.stop(ctx, d.stopped, "pending")
