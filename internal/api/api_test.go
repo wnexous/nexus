@@ -323,6 +323,21 @@ func TestAgents(t *testing.T) {
 		c.do("POST", "/api/agents", agentBody(tt.changes), tt.status, nil)
 	}
 
+	var one struct {
+		Slug       string
+		Prompt     string
+		EventTypes []string `json:"event_types"`
+	}
+	c.do("PUT", "/api/agents/ana/event-types", object{"event_types": []string{"a", "account.*.email", "a"}}, 200, nil)
+	c.do("PUT", "/api/agents/ana/event-types", object{"event_types": []string{"Not Valid"}}, 400, nil)
+	c.do("PUT", "/api/agents/nobody/event-types", object{"event_types": []string{"a"}}, 404, nil)
+	c.do("GET", "/api/agents/ana", nil, 200, &one)
+	if one.Slug != "ana" || one.Prompt == "" || strings.Join(one.EventTypes, ",") != "a,account.*.email" {
+		t.Errorf("GET /api/agents/ana = %+v", one)
+	}
+	c.do("GET", "/api/agents/nobody", nil, 404, nil)
+	c.do("PUT", "/api/agents/ana/event-types", object{"event_types": []string{"b.*", "a"}}, 200, nil)
+
 	list := func() []db.ListAgentsRow {
 		t.Helper()
 		var agents []db.ListAgentsRow

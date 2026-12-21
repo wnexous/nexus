@@ -111,6 +111,13 @@ POST /api/agents
   prompt files from templates, in a new memory plugged into it to read and write: memory/<slug>/, or
   memory/<slug>-2/ and on if that is taken. It is a memory like any other, of no agent.
 
+GET /api/agents/{slug}
+: One agent, whole, as GET /api/agents has each.
+
+PUT /api/agents/{slug}/event-types
+: {event_types}: only its subscriptions, all of them (patterns like account.*.email too), leaving the
+  rest of the agent as it is; it answers {event_types}.
+
 PUT /api/agents/{slug}
 : {name, prompt, rules, engine_slug, event_types, enabled, environment_slug, workdir}. An
   empty rules keeps them; a null environment_slug or workdir keeps it, and an

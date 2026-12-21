@@ -367,6 +367,30 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error
 	return agent, err
 }
 
+// setEventTypes changes only what the agent is subscribed to: all of it.
+func (s *Server) setEventTypes(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		EventTypes []string `json:"event_types"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	slug := r.PathValue("slug")
+	err := s.inTx(r.Context(), func(q *db.Queries) error {
+		if _, err := q.GetAgent(r.Context(), slug); err != nil {
+			return err
+		}
+		if err := q.RemoveOtherSubscriptions(r.Context(), db.RemoveOtherSubscriptionsParams{AgentSlug: slug, EventTypes: in.EventTypes}); err != nil {
+			return err
+		}
+		return q.AddSubscriptions(r.Context(), db.AddSubscriptionsParams{AgentSlug: slug, EventTypes: in.EventTypes})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"event_types": slices.Compact(slices.Sorted(slices.Values(in.EventTypes)))}, nil
+}
+
 func (s *Server) newSession(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if turn := caller.TurnOf(r.Context()); turn.Agent == r.PathValue("slug") && turn.NewSession != nil {
 		turn.NewSession() // its own: after the turn

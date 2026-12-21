@@ -173,7 +173,9 @@ func (s *Server) routes() []route {
 
 		{"GET /api/agents", s.listAgents, all},
 		{"POST /api/agents", s.createAgent, all},
+		{"GET /api/agents/{slug}", s.getAgent, all},
 		{"PUT /api/agents/{slug}", s.updateAgent, all},
+		{"PUT /api/agents/{slug}/event-types", s.setEventTypes, all},
 		{"DELETE /api/agents/{slug}", s.deleteAgent, all},
 		{"GET /api/memories", s.memories, all},
 		{"GET /api/agents/{slug}/memory", s.memory, all},

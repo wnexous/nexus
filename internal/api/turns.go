@@ -129,6 +129,20 @@ func (s *Server) listAgents(_ http.ResponseWriter, r *http.Request) (any, error)
 	return out, nil
 }
 
+// getAgent is one agent, as the list has it.
+func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) (any, error) {
+	all, err := s.listAgents(w, r)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range all.([]agentView) {
+		if a.Slug == r.PathValue("slug") {
+			return a, nil
+		}
+	}
+	return nil, pgx.ErrNoRows
+}
+
 func (s *Server) listTurns(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return s.q.AgentTurns(r.Context(), db.AgentTurnsParams{Agent: r.PathValue("slug"), MaxTurns: turnsPerPage})
 }
