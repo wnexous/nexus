@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"nexus/internal/browser/cdp"
 )
@@ -84,6 +86,7 @@ func (b *Browser) Unwatch(v *Viewer) {
 		t = nil
 	} else {
 		b.casting = nil
+		b.unwatched = time.Now()
 	}
 	b.mu.Unlock()
 	if t != nil {
@@ -120,18 +123,21 @@ func (b *Browser) frame(e cdp.Event) {
 		return
 	}
 	go b.call(context.Background(), e.Session, "Page.screencastFrameAck", map[string]int{"sessionId": p.SessionID}, nil)
+	jpeg, err := base64.StdEncoding.DecodeString(p.Data)
+	if err != nil {
+		return
+	}
 	b.mu.Lock()
 	current := b.casting != nil && b.casting.session == e.Session
+	if current {
+		b.casting.shot = jpeg
+	}
 	viewers := make([]*Viewer, 0, len(b.viewers))
 	for v := range b.viewers {
 		viewers = append(viewers, v)
 	}
 	b.mu.Unlock()
 	if !current || len(viewers) == 0 {
-		return
-	}
-	jpeg, err := base64.StdEncoding.DecodeString(p.Data)
-	if err != nil {
 		return
 	}
 	for _, v := range viewers {
@@ -256,9 +262,37 @@ func (b *Browser) Input(ctx context.Context, in Input) error {
 	return nil
 }
 
-// Go is a person opening an address, or going back, forward or again.
+// blank is a person opening a new tab with no page yet, as Chrome's + does.
+func (m *Manager) blank(ctx context.Context, slug string) error {
+	b, err := m.Open(ctx, slug, User)
+	if err != nil {
+		return err
+	}
+	b.drive(User)
+	b.acting.Lock()
+	defer b.acting.Unlock()
+	b.mu.Lock()
+	n := len(b.tabs)
+	b.mu.Unlock()
+	if n >= MaxTabs {
+		return Mistake(fmt.Sprintf("this browser has %d tabs, the most it may have: close one first", MaxTabs))
+	}
+	t, err := b.newTab(ctx, "about:blank")
+	if err != nil {
+		return err
+	}
+	b.show(t)
+	b.m.record(b.slug, User, "open", "", "a new tab")
+	return nil
+}
+
+// Go is a person opening an address, or going back, forward or again; "new"
+// opens a new tab with no page.
 func (m *Manager) Go(ctx context.Context, slug, to string, newTab bool) error {
 	to = strings.TrimSpace(to)
+	if to == "new" {
+		return m.blank(ctx, slug)
+	}
 	if to != "back" && to != "forward" && to != "reload" && !strings.Contains(to, "://") && !strings.HasPrefix(to, "data:") {
 		to = "https://" + to
 	}

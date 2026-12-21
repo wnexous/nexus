@@ -616,13 +616,18 @@ POST /api/browsers/{slug}/act
   another agent drives. As a person, it takes the browser.
 
 POST /api/browsers/{slug}/go
-: For a person at the page: {url, new_tab} opens an address without waiting for the page.
+: For a person at the page: {url, new_tab} opens an address without waiting for the page; url
+  "new" opens a new tab with no page, as Chrome's +.
 
 GET /api/browsers/{slug}/screenshot
-: A JPEG of the current tab, 1280x800.
+: A JPEG of the current tab, at its page's size. ?tab=<n> is that tab: Chrome draws only the tab
+  that is seen, so of another one it is the last picture taken while it was seen, and 409 if it
+  has none yet.
 
 POST /api/browsers/{slug}/take
-: The person calling drives from now on. Only for people.
+: The person calling drives from now on. Only for people. It is given back by itself 15 to 45
+  seconds after the person stops watching the browser, and after 2 minutes of doing nothing in
+  it while watching, unless an agent's request for help is open.
 
 POST /api/browsers/{slug}/give
 : {note}. The person is done: the agent that asked for the browser, or that was driving when the

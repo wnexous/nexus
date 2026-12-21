@@ -31,6 +31,7 @@ type Browser struct {
 	last      int       // the number of the newest tab
 	driver    string    // who may act now: "", User or agent:<slug>
 	drove     time.Time // the driver's last action
+	unwatched time.Time // when the last person stopped watching it
 	waiting   string    // the agent to tell when the person gives the browser back
 	did       did       // what the person did since taking it
 	used      time.Time // anyone's last action
@@ -70,6 +71,7 @@ type Tab struct {
 	stopped time.Time // when the last page finished coming
 	crashed bool
 	dialog  *Dialog
+	shot    []byte // the last picture of its page, JPEG: Chrome draws only the tab that is seen
 
 	// The numbers of the page's elements: one stays with its element while
 	// the page lives.
@@ -527,13 +529,23 @@ func (b *Browser) doing() string {
 }
 
 // tick is the browser's turn of the clock: a person who left without giving
-// it back gives it back, and a browser nobody uses closes.
+// it back gives it back, and so does one who watches but does nothing, unless
+// an agent asked them for help; and a browser nobody uses closes.
 func (b *Browser) tick(ctx context.Context) {
 	b.mu.Lock()
+	now := time.Now()
 	watched := len(b.viewers) > 0
-	left := b.driver == User && !watched && time.Since(b.drove) > driveTime
-	unused := !watched && !b.keep && time.Since(b.used) > b.idle
+	left, idle := gone(watched, now, b.unwatched, b.drove)
+	if b.driver != User {
+		left, idle = false, false
+	}
+	unused := !watched && !b.keep && now.Sub(b.used) > b.idle
 	b.mu.Unlock()
+	if idle {
+		if _, err := b.m.q.OpenBrowserRequest(ctx, b.slug); err == nil {
+			left = false // asked for help: the person may be finding a code
+		}
+	}
 	if left {
 		b.Give(ctx, "")
 	}
@@ -547,6 +559,17 @@ func (b *Browser) tick(ctx context.Context) {
 	if err := b.m.Close(ctx, b.slug, "nexus"); err != nil {
 		return
 	}
+}
+
+// gone says whether a person who drives a browser let it go: they stopped
+// watching it a while ago (left), or watch it and did nothing in it for
+// driveTime (idle).
+func gone(watched bool, now, unwatched, drove time.Time) (left, idle bool) {
+	if !watched {
+		return now.Sub(unwatched) > leaveTime && now.Sub(drove) > leaveTime, false
+	}
+	idle = now.Sub(drove) > driveTime
+	return idle, idle
 }
 
 // State is how a browser is now, for the web app.

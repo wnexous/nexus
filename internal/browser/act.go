@@ -1023,9 +1023,28 @@ func (b *Browser) Answer(ctx context.Context, accept bool, text string) error {
 
 // Screenshot is a JPEG of the current tab.
 func (b *Browser) Screenshot(ctx context.Context) ([]byte, error) {
-	t := b.tab(0)
+	return b.ScreenshotTab(ctx, 0)
+}
+
+// ScreenshotTab is a picture of a tab's page, JPEG; n 0 is the current tab.
+// Chrome draws only the tab that is seen, so of another one it is the last
+// picture taken while it was seen, if there is one.
+func (b *Browser) ScreenshotTab(ctx context.Context, n int) ([]byte, error) {
+	t := b.tab(n)
 	if t == nil {
-		return nil, Mistake("the browser has no tab")
+		if n == 0 {
+			return nil, Mistake("the browser has no tab")
+		}
+		return nil, Mistake(fmt.Sprintf("there is no tab %d", n))
+	}
+	b.mu.Lock()
+	seen, kept := t == b.current, t.shot
+	b.mu.Unlock()
+	if !seen {
+		if kept == nil {
+			return nil, Mistake(fmt.Sprintf("there is no picture of tab %d yet: there is one once it has been seen", n))
+		}
+		return kept, nil
 	}
 	var shot struct {
 		Data string `json:"data"`
@@ -1033,7 +1052,13 @@ func (b *Browser) Screenshot(ctx context.Context) ([]byte, error) {
 	if err := b.call(ctx, t.session, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 70}, &shot); err != nil {
 		return nil, err
 	}
-	return base64.StdEncoding.DecodeString(shot.Data)
+	jpeg, err := base64.StdEncoding.DecodeString(shot.Data)
+	if err == nil {
+		b.mu.Lock()
+		t.shot = jpeg
+		b.mu.Unlock()
+	}
+	return jpeg, err
 }
 
 // secretFields are the fields whose value is never told.

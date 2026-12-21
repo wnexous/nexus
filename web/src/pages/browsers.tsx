@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Copy, Eraser, Monitor, MonitorPlay, Pencil, Play, Plus, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Eraser, Globe, Loader2, Monitor, MonitorPlay, Pencil, Play, Plus, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Browser, type BrowserAction, type Browsers, type BrowserState, type BrowserWatcher } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
-import { toggle } from '@/lib/utils'
+import { cn, toggle } from '@/lib/utils'
 import { ask } from '@/components/confirm'
 import { megabytes, useMemory } from '@/lib/browser-memory'
 import { Chart, Share, Usage } from './browser-memory'
@@ -127,85 +127,77 @@ export default function BrowsersPage() {
       <div className="mb-4 text-sm text-muted-foreground">
         <Host data={data} />
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('Name')}</TableHead>
-            <TableHead>{t('State')}</TableHead>
-            <TableHead>{t('Usage')}</TableHead>
-            <TableHead>{t('Agents')}</TableHead>
-            <TableHead />
-            <TableHead>{t('Active')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {data?.browsers.map((b) => {
-            const state = condition(b, names)
-            return (
-              <TableRow key={b.slug} data-state={b.slug === slug ? 'selected' : undefined}>
-                <TableCell className="space-y-1 whitespace-normal">
-                  <Link to={'/browsers/' + b.slug} className="font-medium hover:underline">
-                    {b.name}
-                  </Link>
-                  {(b.keep_open || b.notifications || b.watchers.length > 0) && (
-                    <p className="flex flex-wrap gap-x-3 text-xs text-paper-dim">
-                      {b.keep_open && <span>{t('always open')}</span>}
-                      {b.notifications && <span>{t('notifications become events')}</span>}
-                      {b.watchers.length > 0 && <span>{tn(b.watchers.length, '1 watcher', '{n} watchers')}</span>}
-                    </p>
-                  )}
-                  {b.description && <p className="max-w-[48ch] text-xs text-muted-foreground">{b.description}</p>}
-                </TableCell>
-                <TableCell>
-                  <span className={`flex items-center gap-2 ${state.tone ?? ''}`}>
-                    <Sign kind={state.sign} /> {state.text}
-                  </span>
-                </TableCell>
-                <TableCell className="text-xs text-muted-foreground">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {data?.browsers.map((b) => {
+          const state = condition(b, names)
+          return (
+            <article
+              key={b.slug}
+              className={cn('glass flex min-w-0 flex-col overflow-hidden rounded-3xl', b.slug === slug && 'outline-[1.5px] outline-paper outline-solid')}
+            >
+              <Link to={'/browsers/' + b.slug} className="block p-2 pb-0" aria-label={t('Watch live')}>
+                <Preview browser={b} />
+              </Link>
+              <div className="flex min-w-0 flex-1 flex-col gap-2 p-4 pt-3">
+                <Link to={'/browsers/' + b.slug} className="truncate font-medium hover:underline">
+                  {b.name}
+                </Link>
+                <span className={cn('flex items-center gap-2 text-sm', state.tone)}>
+                  <Sign kind={state.sign} /> {state.text}
+                </span>
+                {(b.keep_open || b.notifications || b.watchers.length > 0) && (
+                  <p className="flex flex-wrap gap-x-3 text-xs text-paper-dim">
+                    {b.keep_open && <span>{t('always open')}</span>}
+                    {b.notifications && <span>{t('notifications become events')}</span>}
+                    {b.watchers.length > 0 && <span>{tn(b.watchers.length, '1 watcher', '{n} watchers')}</span>}
+                  </p>
+                )}
+                {b.description && <p className="line-clamp-2 text-xs text-muted-foreground">{b.description}</p>}
+                <div className="text-xs text-muted-foreground">
                   <Usage browser={b} memory={memory.data} limit={memory.data?.limit || limitOf(data)} now={memory.dataUpdatedAt / 1000} />
-                </TableCell>
-                <TableCell className="whitespace-normal">{b.all_agents ? t('All') : b.agents.join(', ') || t('only you')}</TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <IconButton label={t('Watch live')} icon={MonitorPlay} to={'/browsers/' + b.slug} />
-                    {b.state ? (
-                      <IconButton label={t('Close (the logins stay)')} icon={Square} disabled={stop.isPending} onClick={() => stop.mutate(b.slug)} />
-                    ) : (
-                      <IconButton label={t('Open')} icon={Play} disabled={start.isPending || !b.enabled || !data.host} onClick={() => start.mutate(b.slug)} />
-                    )}
-                    <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(b)} />
-                    <IconButton label={t('Duplicate, with the logins')} icon={Copy} disabled={!agents.data || !data.host} onClick={() => setCopying(b)} />
-                    <IconButton
-                      label={t('Delete the data (the logins are lost)')}
-                      icon={Eraser}
-                      danger
-                      disabled={forget.isPending || !data.host}
-                      onClick={() =>
-                        ask(t('Delete the data of {name}? The logins saved in it are lost.', { name: b.name })).then((yes) => yes && forget.mutate(b.slug))
-                      }
-                    />
-                    <IconButton
-                      label={t('Delete')}
-                      icon={Trash2}
-                      danger
-                      disabled={remove.isPending}
-                      onClick={() => ask(t('Delete {name} and the logins saved in it?', { name: b.name })).then((yes) => yes && remove.mutate(b.slug))}
-                    />
-                  </div>
-                </TableCell>
-                <TableCell>
+                </div>
+                <p className="truncate text-xs">
+                  <span className="text-muted-foreground">{t('Agents')}: </span>
+                  {b.all_agents ? t('All') : b.agents.join(', ') || t('only you')}
+                </p>
+                <div className="mt-auto flex items-center gap-1 pt-1">
+                  <IconButton label={t('Watch live')} icon={MonitorPlay} to={'/browsers/' + b.slug} />
+                  {b.state ? (
+                    <IconButton label={t('Close (the logins stay)')} icon={Square} disabled={stop.isPending} onClick={() => stop.mutate(b.slug)} />
+                  ) : (
+                    <IconButton label={t('Open')} icon={Play} disabled={start.isPending || !b.enabled || !data.host} onClick={() => start.mutate(b.slug)} />
+                  )}
+                  <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(b)} />
+                  <IconButton label={t('Duplicate, with the logins')} icon={Copy} disabled={!agents.data || !data.host} onClick={() => setCopying(b)} />
+                  <IconButton
+                    label={t('Delete the data (the logins are lost)')}
+                    icon={Eraser}
+                    danger
+                    disabled={forget.isPending || !data.host}
+                    onClick={() =>
+                      ask(t('Delete the data of {name}? The logins saved in it are lost.', { name: b.name })).then((yes) => yes && forget.mutate(b.slug))
+                    }
+                  />
+                  <IconButton
+                    label={t('Delete')}
+                    icon={Trash2}
+                    danger
+                    disabled={remove.isPending}
+                    onClick={() => ask(t('Delete {name} and the logins saved in it?', { name: b.name })).then((yes) => yes && remove.mutate(b.slug))}
+                  />
                   <Switch
+                    className="ml-auto"
                     aria-label={b.name}
                     checked={b.enabled}
                     disabled={enable.isPending}
                     onCheckedChange={(enabled) => enable.mutate({ b, enabled })}
                   />
-                </TableCell>
-              </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
       {data?.browsers.length === 0 && (
         <Empty>{t('No browsers yet. Create one, open it, sign in to what the agents will need and say which agents can use it.')}</Empty>
       )}
@@ -237,6 +229,56 @@ export default function BrowsersPage() {
         />
       )}
     </>
+  )
+}
+
+// Preview is a browser's open tabs, in pictures: the one that is seen
+// first. Of a tab that isn't seen, the picture is the last one taken while it
+// was. They come again every 20 seconds while the page is in view.
+function Preview({ browser }: { browser: Browser }) {
+  const [at, setAt] = useState(() => Date.now())
+  useEffect(() => {
+    const every = window.setInterval(() => document.hidden || setAt(Date.now()), 20_000)
+    return () => clearInterval(every)
+  }, [])
+  const tabs = [...(browser.state?.tabs ?? [])].sort((a, b) => Number(b.current) - Number(a.current)).slice(0, 4)
+  return (
+    <div className="relative aspect-[16/10] overflow-hidden rounded-2xl bg-ink-1">
+      {!browser.state ? (
+        <div className="grid size-full place-items-center text-sm text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <Sign kind="off" /> {t('closed')}
+          </span>
+        </div>
+      ) : tabs.length === 0 ? (
+        <div className="grid size-full place-items-center text-sm text-muted-foreground">{t('no tabs')}</div>
+      ) : (
+        <div className={cn('grid size-full gap-1', tabs.length > 1 && 'grid-cols-2', tabs.length > 2 && 'grid-rows-2')}>
+          {tabs.map((tab, i) => (
+            <Shot
+              key={tab.n}
+              src={`/api/browsers/${browser.slug}/screenshot?tab=${tab.n}&at=${at}`}
+              title={tab.title || tab.url || t('new tab')}
+              className={tabs.length === 3 && i === 0 ? 'row-span-2' : undefined}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Shot is the picture of a tab with its title over it, or only the title
+// when there is no picture of it yet.
+function Shot({ src, title, className }: { src: string; title: string; className?: string }) {
+  const [failed, setFailed] = useState('')
+  return (
+    <div className={cn('relative min-h-0 overflow-hidden bg-ink-2', className)}>
+      {failed !== src && <img src={src} alt="" loading="lazy" className="size-full object-cover object-top" onError={() => setFailed(src)} />}
+      <span className="absolute inset-x-1.5 bottom-1.5 truncate rounded-full bg-ink-0/75 px-2 py-0.5 text-[11px] text-paper backdrop-blur-sm" title={title}>
+        {title}
+      </span>
+    </div>
   )
 }
 
@@ -421,19 +463,32 @@ const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey
 
 const buttons = ['left', 'middle', 'right']
 
+// destination is what the address bar opens: an address as it is, and other
+// text as a Google search, as Chrome does.
+function destination(text: string) {
+  const s = text.trim()
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s === 'about:blank') return s
+  const host = /^(localhost|[^\s/?#:]+\.[a-z]{2,}|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i
+  if (!/\s/.test(s) && host.test(s)) return s
+  return 'https://www.google.com/search?q=' + encodeURIComponent(s)
+}
+
 // Live shows a browser as it is now, and passes on what the person does on
-// its picture. The first click or key takes the browser from an agent.
+// its picture. Doing anything in it while someone else, or no one, drives
+// asks first whether to take control; the person gives it back, or it goes
+// back by itself when they leave or do nothing for a while.
 function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
   const client = useQueryClient()
   const canvas = useRef<HTMLCanvasElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
+  const bar = useRef<HTMLInputElement>(null)
   const socket = useRef<WebSocket>(null)
   const moved = useRef(0)
   const [state, setState] = useState<BrowserState | undefined>(browser.state ?? undefined)
   const [connected, setConnected] = useState(false)
   const [address, setAddress] = useState('')
   const [typing, setTyping] = useState(false) // the person is writing an address
-  const [newTab, setNewTab] = useState(false)
+  const [asking, setAsking] = useState<{ then: () => void } | null>(null) // whether to take control, before doing this
   const [note, setNote] = useState('')
   const [answer, setAnswer] = useState('')
   const slug = browser.slug
@@ -483,11 +538,21 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
     }
   }, [slug, client])
 
+  const driver = state?.driver ?? ''
+  const mine = driver === 'user'
+  const driving = useRef(mine)
+  useEffect(() => {
+    driving.current = mine
+  }, [mine])
   const send = (input: Record<string, unknown>) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(input))
   }
+  // guard does something in the browser at once if the person drives it, and
+  // else asks first.
+  const guard = (then: () => void) => (mine ? then() : setAsking({ then }))
   const current = state?.tabs.find((t) => t.current)
-  const shown = typing ? address : (current?.url ?? '')
+  const blank = (url?: string) => !url || url === 'about:blank'
+  const shown = typing ? address : blank(current?.url) ? '' : (current?.url ?? '')
   // The picture has the size of the tab's page, which may be a phone's.
   const width = current?.width || WIDTH
   const height = current?.height || HEIGHT
@@ -501,20 +566,26 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
   }
   const mouse = (type: string) => (e: MouseEvent) => {
     if (type === 'mouseMoved') {
-      if (Date.now() - moved.current < 40) return
+      if (!mine || Date.now() - moved.current < 40) return
       moved.current = Date.now()
     } else {
       e.preventDefault()
+      if (!mine) {
+        if (type === 'mousePressed') guard(() => keys.current?.focus({ preventScroll: true }))
+        return
+      }
       keys.current?.focus({ preventScroll: true })
     }
     send({ t: 'mouse', type, ...point(e), button: type === 'mouseMoved' ? 'none' : buttons[e.button], buttons: e.buttons, clicks: e.detail || 1, mods: mods(e) })
   }
   // The wheel must not scroll the Nexus page too, and React listens to it in a
-  // way that can't say so.
+  // way that can't say so. While the person doesn't drive, it scrolls the
+  // Nexus page.
   useEffect(() => {
     const c = canvas.current
     if (!c) return
     const wheel = (e: WheelEvent) => {
+      if (!driving.current) return
       e.preventDefault()
       const box = c.getBoundingClientRect()
       const x = ((e.clientX - box.left) * size.current.width) / box.width
@@ -530,6 +601,7 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
   // Letters, accents and pastes come composed in the hidden field, and go as
   // text; the other keys go as keys.
   const key = (type: 'keyDown' | 'keyUp') => (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!mine) return
     const command = e.ctrlKey || e.metaKey || e.altKey
     if (e.key === 'Dead' || e.nativeEvent.isComposing || (e.key.length === 1 && !command)) return
     if (command && e.key.toLowerCase() === 'v') return // a paste: its text comes by itself
@@ -540,13 +612,21 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
     if ((e.nativeEvent as InputEvent).isComposing) return
     const text = e.currentTarget.value
     e.currentTarget.value = ''
-    if (text) send({ t: 'text', text })
+    if (text && mine) send({ t: 'text', text })
   }
-  const go = (url: string) => {
-    send({ t: 'nav', url, n: newTab ? -1 : 0 })
-    setTyping(false)
-    setNewTab(false)
-  }
+  const go = (url: string) =>
+    guard(() => {
+      send({ t: 'nav', url, n: 0 })
+      setTyping(false)
+    })
+  // A new tab, as Chrome's +: with no page, and the address bar ready.
+  const another = () =>
+    guard(() => {
+      send({ t: 'nav', url: 'new', n: 0 })
+      setAddress('')
+      setTyping(true)
+      bar.current?.focus()
+    })
 
   const give = useMutation({
     mutationFn: () => api('POST', `/browsers/${slug}/give`, { note }),
@@ -561,10 +641,15 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
     onSuccess: () => setNote(''),
     onSettled: () => client.invalidateQueries({ queryKey: ['browsers'] }),
   })
-  const driver = state?.driver ?? ''
   const noteField = (placeholder: string) => (
     <Input className="h-7 w-64 max-w-full" placeholder={placeholder} value={note} onChange={(e) => setNote(e.target.value)} aria-label={t('Note for the agent')} />
   )
+  const takeOver = async () => {
+    const then = asking?.then
+    setAsking(null)
+    await take.mutateAsync()
+    then?.()
+  }
 
   return (
     <div className="space-y-2">
@@ -585,10 +670,10 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
               </Button>
             </span>
           </>
-        ) : driver === 'user' ? (
+        ) : mine ? (
           <>
             <Sign kind="live" />
-            <span>{t('You are in control.')}</span>
+            <span>{t('You are in control. It goes back by itself if you leave or do nothing for 2 minutes.')}</span>
             <span className="ml-auto flex flex-wrap items-center gap-2">
               {state?.waiting && noteField(t('Note (optional)'))}
               <Button size="sm" disabled={give.isPending} onClick={() => give.mutate()}>
@@ -599,8 +684,8 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
         ) : driver ? (
           <>
             <Sign kind="reading" />
-            <span>{t('{name} is driving. A click of yours on the page takes over right away.', { name: who(driver, agents) })}</span>
-            <Button size="sm" variant="outline" className="ml-auto" disabled={take.isPending} onClick={() => take.mutate()}>
+            <span>{t('{name} is driving. To use it, click the page and take control.', { name: who(driver, agents) })}</span>
+            <Button size="sm" variant="outline" className="ml-auto" disabled={take.isPending} onClick={() => setAsking({ then: () => {} })}>
               {t('Take over')}
             </Button>
           </>
@@ -611,126 +696,165 @@ function Live({ browser, agents }: { browser: Browser; agents: Agent[] }) {
           </>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-1">
-        {state?.tabs.map((tab) => (
-          <span key={tab.n} className={`flex max-w-56 items-center rounded-full border text-xs ${tab.current ? 'border-transparent bg-ink-3 text-paper' : 'text-muted-foreground'}`}>
-            <button type="button" className="min-w-0 truncate py-1 pr-1 pl-2" onClick={() => send({ t: 'tab', n: tab.n })} title={tab.url}>
-              {tab.loading ? '… ' : ''}
-              {tab.title || tab.url || t('new tab')}
-            </button>
-            <button type="button" className="px-1.5 py-1 text-muted-foreground hover:text-paper" aria-label={t('Close the tab {title}', { title: tab.title })} onClick={() => send({ t: 'closetab', n: tab.n })}>
-              <X className="size-3" />
-            </button>
-          </span>
-        ))}
-      </div>
-      <form
-        className="flex items-center gap-1"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (shown.trim()) go(shown.trim())
-        }}
-      >
-        <IconButton type="button" label={t('Back')} icon={ArrowLeft} onClick={() => go('back')} />
-        <IconButton type="button" label={t('Forward')} icon={ArrowRight} onClick={() => go('forward')} />
-        <IconButton type="button" label={t('Reload')} icon={RotateCw} onClick={() => go('reload')} />
-        <Input
-          className="h-7 min-w-0 flex-1 font-mono text-xs"
-          aria-label={t('Address')}
-          placeholder={t('Address, like example.com')}
-          value={shown}
-          onFocus={() => {
-            setAddress(current?.url ?? '')
-            setTyping(true)
-          }}
-          onBlur={() => setTyping(false)}
-          onChange={(e) => setAddress(e.target.value)}
-        />
-        {sizes.map((sz) => (
+      <div className="mx-auto overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-ink-1" style={{ maxWidth: Math.max(width, 640) }}>
+        {/* The tabs, as Chrome's: the one seen joins the bar under it. */}
+        <div className="flex items-end gap-px overflow-x-auto px-2 pt-2" role="tablist" aria-label={t('Tabs')}>
+          {state?.tabs.map((tab) => (
+            <div
+              key={tab.n}
+              role="tab"
+              aria-selected={tab.current}
+              className={cn(
+                'group relative flex h-9 w-56 min-w-28 shrink items-center gap-2 rounded-t-xl pr-1.5 pl-3 text-xs',
+                tab.current ? 'bg-ink-3 text-paper' : 'text-muted-foreground hover:bg-ink-2',
+              )}
+            >
+              {tab.loading ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <Globe className="size-3.5 shrink-0" />}
+              <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => guard(() => send({ t: 'tab', n: tab.n }))} title={tab.url}>
+                {tab.title || (blank(tab.url) ? t('New tab') : tab.url)}
+              </button>
+              <button
+                type="button"
+                className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink-1 hover:text-paper"
+                aria-label={t('Close the tab {title}', { title: tab.title })}
+                onClick={() => guard(() => send({ t: 'closetab', n: tab.n }))}
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          ))}
           <IconButton
-            key={sz.name}
-            type="button"
-            label={t('View as {size} ({w}×{h})', { size: t(sz.name), w: sz.w, h: sz.h })}
-            icon={sz.icon}
-            className={width === sz.w && height === sz.h ? 'bg-ink-3 text-ocre' : undefined}
-            aria-pressed={width === sz.w && height === sz.h}
-            onClick={() => send({ t: 'size', w: sz.w, h: sz.h, mobile: sz.mobile })}
+            label={t('New tab')}
+            icon={Plus}
+            className="mb-1 ml-1 size-7 shrink-0 rounded-full"
+            onClick={another}
           />
-        ))}
-        <IconButton
-          type="button"
-          label={newTab ? t('The address will open in a new tab') : t('Open the next address in a new tab')}
-          icon={Plus}
-          className={newTab ? 'bg-ink-3 text-ocre' : undefined}
-          aria-pressed={newTab}
-          onClick={() => setNewTab(!newTab)}
-        />
-      </form>
-      <div className="relative mx-auto overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-ink-1" style={{ maxWidth: width }}>
-        <canvas
-          ref={canvas}
-          width={width}
-          height={height}
-          className="block h-auto w-full cursor-default"
-          onMouseDown={mouse('mousePressed')}
-          onMouseUp={mouse('mouseReleased')}
-          onMouseMove={mouse('mouseMoved')}
-          onContextMenu={(e) => e.preventDefault()}
-        />
-        <textarea
-          ref={keys}
-          className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
-          aria-label={t('Browser keyboard')}
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          onKeyDown={key('keyDown')}
-          onKeyUp={key('keyUp')}
-          onInput={typed}
-          onCompositionEnd={typed}
-        />
-        {state?.cursor && driver.startsWith('agent:') && (
-          <span
-            className="pointer-events-none absolute flex -translate-x-1 -translate-y-1 items-center gap-1"
-            style={{ left: `${(state.cursor.x / width) * 100}%`, top: `${(state.cursor.y / height) * 100}%` }}
-          >
-            <span className="size-2.5 rounded-full bg-ocre ring-2 ring-ink-0" />
-            <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-semibold text-ink-0">
-              {who(driver, agents)}
-              {state.cursor.label ? ` · ${state.cursor.label}` : ''}
+        </div>
+        <form
+          className="flex items-center gap-1 bg-ink-3 px-2 py-1.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (shown.trim()) go(destination(shown))
+          }}
+        >
+          <IconButton type="button" label={t('Back')} icon={ArrowLeft} onClick={() => go('back')} />
+          <IconButton type="button" label={t('Forward')} icon={ArrowRight} onClick={() => go('forward')} />
+          <IconButton type="button" label={t('Reload')} icon={RotateCw} onClick={() => go('reload')} />
+          <Input
+            ref={bar}
+            className="h-8 min-w-0 flex-1 rounded-full border-transparent bg-ink-1 px-4 text-[13px]"
+            aria-label={t('Address')}
+            placeholder={t('Search Google or type a URL')}
+            value={shown}
+            onFocus={(e) => {
+              setAddress(blank(current?.url) ? '' : (current?.url ?? ''))
+              setTyping(true)
+              e.currentTarget.select()
+            }}
+            onBlur={() => setTyping(false)}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+          {sizes.map((sz) => (
+            <IconButton
+              key={sz.name}
+              type="button"
+              label={t('View as {size} ({w}×{h})', { size: t(sz.name), w: sz.w, h: sz.h })}
+              icon={sz.icon}
+              className={width === sz.w && height === sz.h ? 'bg-ink-1 text-ocre' : undefined}
+              aria-pressed={width === sz.w && height === sz.h}
+              onClick={() => guard(() => send({ t: 'size', w: sz.w, h: sz.h, mobile: sz.mobile }))}
+            />
+          ))}
+        </form>
+        <div className="relative mx-auto" style={{ maxWidth: width }}>
+          <canvas
+            ref={canvas}
+            width={width}
+            height={height}
+            className={cn('block h-auto w-full', mine ? 'cursor-default' : 'cursor-pointer')}
+            onMouseDown={mouse('mousePressed')}
+            onMouseUp={mouse('mouseReleased')}
+            onMouseMove={mouse('mouseMoved')}
+            onContextMenu={(e) => e.preventDefault()}
+          />
+          <textarea
+            ref={keys}
+            className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
+            aria-label={t('Browser keyboard')}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            onKeyDown={key('keyDown')}
+            onKeyUp={key('keyUp')}
+            onInput={typed}
+            onCompositionEnd={typed}
+          />
+          {state?.cursor && driver.startsWith('agent:') && (
+            <span
+              className="pointer-events-none absolute flex -translate-x-1 -translate-y-1 items-center gap-1"
+              style={{ left: `${(state.cursor.x / width) * 100}%`, top: `${(state.cursor.y / height) * 100}%` }}
+            >
+              <span className="size-2.5 rounded-full bg-ocre ring-2 ring-ink-0" />
+              <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-semibold text-ink-0">
+                {who(driver, agents)}
+                {state.cursor.label ? ` · ${state.cursor.label}` : ''}
+              </span>
             </span>
-          </span>
-        )}
-        {state?.dialog && (
-          <div className="absolute inset-0 grid place-items-center bg-ink-0/70 p-4">
-            <div className="glass-float grid w-full max-w-md gap-3 rounded-3xl p-5 text-sm">
-              <p className="label-caps text-muted-foreground">{t('The page asks')}</p>
-              <p className="break-words whitespace-pre-wrap">{state.dialog.message}</p>
-              {state.dialog.type === 'prompt' && <Input value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label={t('Answer')} autoFocus />}
-              <div className="flex justify-end gap-2">
-                {state.dialog.type !== 'alert' && (
-                  <Button size="sm" variant="outline" onClick={() => send({ t: 'dialog', accept: false })}>
-                    {t('Cancel')}
+          )}
+          {state?.dialog && mine && (
+            <div className="absolute inset-0 grid place-items-center bg-ink-0/70 p-4">
+              <div className="glass-float grid w-full max-w-md gap-3 rounded-3xl p-5 text-sm">
+                <p className="label-caps text-muted-foreground">{t('The page asks')}</p>
+                <p className="break-words whitespace-pre-wrap">{state.dialog.message}</p>
+                {state.dialog.type === 'prompt' && <Input value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label={t('Answer')} autoFocus />}
+                <div className="flex justify-end gap-2">
+                  {state.dialog.type !== 'alert' && (
+                    <Button size="sm" variant="outline" onClick={() => send({ t: 'dialog', accept: false })}>
+                      {t('Cancel')}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      send({ t: 'dialog', accept: true, text: answer })
+                      setAnswer('')
+                    }}
+                  >
+                    OK
                   </Button>
-                )}
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    send({ t: 'dialog', accept: true, text: answer })
-                    setAnswer('')
-                  }}
-                >
-                  OK
-                </Button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-        {!connected && (
-          <div className="absolute inset-x-0 top-0 bg-ink-0/80 px-3 py-1.5 text-xs text-muted-foreground" role="status">
-            {t("Connecting to the browser's picture…")}
-          </div>
-        )}
+          )}
+          {asking && (
+            <div className="absolute inset-0 grid place-items-center bg-ink-0/70 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label={t('Take control?')}>
+              <div className="glass-float grid w-full max-w-sm gap-3 rounded-3xl p-5 text-sm">
+                <p className="text-base font-semibold">{t('Take control?')}</p>
+                <p className="text-muted-foreground">
+                  {driver
+                    ? t('{name} is using this browser. While you use it, it waits, and it is told when you give it back.', { name: who(driver, agents) })
+                    : browser.request
+                      ? t('{name} asked for your help here. While you use it, no agent acts in it.', { name: who(browser.request.agent_slug, agents) })
+                      : t('While you use it, no agent acts in it.')}{' '}
+                  {t('It goes back by itself if you leave or do nothing for 2 minutes.')}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setAsking(null)}>
+                    {t('Cancel')}
+                  </Button>
+                  <Button size="sm" autoFocus disabled={take.isPending} onClick={takeOver}>
+                    {t('Take control')}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+          {!connected && (
+            <div className="absolute inset-x-0 top-0 bg-ink-0/80 px-3 py-1.5 text-xs text-muted-foreground" role="status">
+              {t("Connecting to the browser's picture…")}
+            </div>
+          )}
+        </div>
       </div>
       <p className="text-xs text-muted-foreground">
         {t(

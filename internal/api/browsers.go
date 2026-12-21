@@ -361,7 +361,14 @@ func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any,
 	if b == nil {
 		return nil, fail(http.StatusConflict, "the browser is closed")
 	}
-	shot, err := b.Screenshot(r.Context())
+	// ?tab=<n> is that tab; without it, the one that is seen.
+	tab := 0
+	if v := r.URL.Query().Get("tab"); v != "" {
+		if tab, err = strconv.Atoi(v); err != nil || tab < 0 {
+			return nil, fail(http.StatusBadRequest, "tab is the number of a tab")
+		}
+	}
+	shot, err := b.ScreenshotTab(r.Context(), tab)
 	if err != nil {
 		return nil, err
 	}

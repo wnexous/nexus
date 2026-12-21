@@ -40,6 +40,9 @@ const (
 	callTime   = 20 * time.Second
 	// driveTime is how long a driver that does nothing still drives.
 	driveTime = 2 * time.Minute
+	// leaveTime is how long after a person stops watching a browser they
+	// drive it is theirs still, as for a page loaded again.
+	leaveTime = 15 * time.Second
 	// User is the person at the web page, as a driver and as an actor.
 	User = "user"
 )
