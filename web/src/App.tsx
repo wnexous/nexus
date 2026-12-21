@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppWindow, ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
+import { Activity, AppWindow, ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
 import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { ApprovalRow } from '@/components/approvals'
@@ -41,6 +41,7 @@ import Crons from '@/pages/crons'
 import Events from '@/pages/events'
 import Files from '@/pages/files'
 import Integrations from '@/pages/integrations'
+import Now from '@/pages/now'
 import Memories from '@/pages/memories'
 import Login, { ChoosePassword } from '@/pages/login'
 import Providers from '@/pages/providers'
@@ -127,6 +128,9 @@ const groups: { name?: string; pages: Page[] }[] = [
 
 const pages = groups.flatMap((g) => g.pages)
 
+// Pages that aren't in the menu: they open in windows of the desk.
+const deskPages: Page[] = [{ path: '/now', name: 'Now', icon: Activity, element: <Now /> }]
+
 // The addresses Nexus had in Portuguese, before it spoke English, and the
 // home page, which the desk took the place of: they still open, at the new
 // one.
@@ -166,7 +170,7 @@ const Desk = lazy(() => import('@/pages/desk'))
 function DeskRoute() {
   return (
     <Suspense fallback={null}>
-      <Desk pages={pages.map(({ path, name, icon }) => ({ path, name, icon }))} />
+      <Desk pages={[...deskPages, ...pages].map(({ path, name, icon }) => ({ path, name, icon }))} />
     </Suspense>
   )
 }
@@ -175,7 +179,7 @@ function DeskRoute() {
 function PageRoutes() {
   return (
     <Routes>
-      {pages.map((page) => (
+      {[...pages, ...deskPages].map((page) => (
         <Route key={page.path} path={page.path} element={page.element} />
       ))}
       <Route path="/browsers/:slug" element={<BrowsersPage />} />
