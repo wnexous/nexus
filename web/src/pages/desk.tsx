@@ -21,7 +21,6 @@ import {
   FoldVertical,
   Frame,
   Globe,
-  LayoutGrid,
   Loader2,
   Maximize2,
   Minimize2,
@@ -59,7 +58,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { type Agent, api, type Browsers, type Canvas, type CanvasItem, type CanvasPeer, type Environment, type Phones } from '@/lib/api'
-import { arrange, GAP, type Guide, isIn, type Rect as Box, snap, type Spot } from '@/lib/arrange'
+import { GAP, type Guide, isIn, type Rect as Box, snap, type Spot } from '@/lib/arrange'
 import { type Patch, useItems } from '@/lib/desk'
 import type { Told } from '@/lib/frame'
 import { t } from '@/lib/i18n'
@@ -525,13 +524,6 @@ function Stage({ windows, sections }: Known) {
         : { x: view.x + view.w * 0.2, y: view.y + view.h * 0.2, w: Math.max(300, view.w * 0.6), h: Math.max(200, view.h * 0.6) }
     create({ kind: 'area', text: '', color: 'blue', ...at }).then((item) => item && setNaming(item.id))
   }
-  const tidy = () => {
-    const changes = arrange(nodes.map(spotOf)).map(({ id, x, y, w, h }) => ({ id: Number(id), x, y, ...(items.get(Number(id))?.kind === 'area' && { w, h }) }))
-    if (changes.length === 0) return void toast(t('Everything is in order already.'))
-    desk.change(...changes)
-    toast(t('Everything was put in order, for everyone.'), { action: { label: t('Undo'), onClick: desk.undo } })
-    window.setTimeout(() => flow.fitView({ padding: 0.15, maxZoom: 1, duration: 350 }), 60)
-  }
 
   // A window that takes the whole screen does it only for who asked: it is
   // in the address, and going back leaves it.
@@ -768,7 +760,6 @@ function Stage({ windows, sections }: Known) {
               <IconButton label={t('Note')} icon={StickyNote} onClick={() => note()} />
               <IconButton label={t('Area')} icon={Frame} hint={t('Area: a named ground that takes its windows along')} className="max-md:hidden" onClick={area} />
               <IconButton label={t('Search')} icon={SearchIcon} hint={t('Search: Ctrl+K')} onClick={() => setSearching(true)} />
-              <IconButton label={t('Put in order')} icon={LayoutGrid} hint={t('Put in order: no window over another')} className="max-md:hidden" onClick={tidy} />
               <span className="mx-1 h-5 w-px bg-border" />
               <IconButton label={t('Zoom out')} icon={ZoomOut} className="max-md:hidden" onClick={() => flow.zoomOut({ duration: 150 })} />
               <IconButton label={t('Zoom in')} icon={ZoomIn} className="max-md:hidden" onClick={() => flow.zoomIn({ duration: 150 })} />
