@@ -83,7 +83,7 @@ const createSession = `-- name: CreateSession :one
 INSERT INTO agent_sessions (agent_slug, system, tools, provider_slug, model, effort, files, tools_seen, engine_kind)
 VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::jsonb, '{}'),
         coalesce($8::jsonb, '{}'), coalesce(nullif($9::text, ''), 'nexus'))
-RETURNING id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt
+RETURNING id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt, engine_heard
 `
 
 type CreateSessionParams struct {
@@ -127,12 +127,13 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (A
 		&i.EngineKind,
 		&i.EngineSession,
 		&i.EnginePrompt,
+		&i.EngineHeard,
 	)
 	return i, err
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt FROM agent_sessions WHERE id = $1
+SELECT id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt, engine_heard FROM agent_sessions WHERE id = $1
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (AgentSession, error) {
@@ -154,6 +155,7 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (AgentSession, error
 		&i.EngineKind,
 		&i.EngineSession,
 		&i.EnginePrompt,
+		&i.EngineHeard,
 	)
 	return i, err
 }
@@ -171,7 +173,7 @@ func (q *Queries) LockSession(ctx context.Context, id int64) (int64, error) {
 }
 
 const openSession = `-- name: OpenSession :one
-SELECT id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt FROM agent_sessions WHERE agent_slug = $1 AND closed_at IS NULL
+SELECT id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt, engine_heard FROM agent_sessions WHERE agent_slug = $1 AND closed_at IS NULL
 `
 
 // The agent's current session; no rows if it has none.
@@ -194,6 +196,7 @@ func (q *Queries) OpenSession(ctx context.Context, agentSlug string) (AgentSessi
 		&i.EngineKind,
 		&i.EngineSession,
 		&i.EnginePrompt,
+		&i.EngineHeard,
 	)
 	return i, err
 }
@@ -204,7 +207,7 @@ UPDATE agent_sessions s SET system = $1, provider_slug = $2, model = $3, effort 
         THEN (SELECT coalesce(max(seq), 0) FROM session_messages m WHERE m.session_id = s.id)
         ELSE plain_until END
 WHERE id = $6
-RETURNING id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt
+RETURNING id, agent_slug, system, tools, provider_slug, model, effort, created_at, closed_at, files, tools_seen, plain_until, engine_kind, engine_session, engine_prompt, engine_heard
 `
 
 type RetuneSessionParams struct {
@@ -244,6 +247,7 @@ func (q *Queries) RetuneSession(ctx context.Context, arg RetuneSessionParams) (A
 		&i.EngineKind,
 		&i.EngineSession,
 		&i.EnginePrompt,
+		&i.EngineHeard,
 	)
 	return i, err
 }
@@ -282,6 +286,21 @@ func (q *Queries) SessionMessages(ctx context.Context, sessionID int64) ([]Sessi
 		return nil, err
 	}
 	return items, nil
+}
+
+const setEngineHeard = `-- name: SetEngineHeard :exec
+UPDATE agent_sessions SET engine_heard = $1 WHERE id = $2 AND engine_heard < $1
+`
+
+type SetEngineHeardParams struct {
+	EngineHeard int32 `json:"engine_heard"`
+	ID          int64 `json:"id"`
+}
+
+// The last message of the session that its engine is known to have read.
+func (q *Queries) SetEngineHeard(ctx context.Context, arg SetEngineHeardParams) error {
+	_, err := q.db.Exec(ctx, setEngineHeard, arg.EngineHeard, arg.ID)
+	return err
 }
 
 const setEnginePrompt = `-- name: SetEnginePrompt :exec

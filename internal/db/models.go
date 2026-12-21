@@ -68,6 +68,7 @@ type AgentSession struct {
 	EngineKind    string          `json:"engine_kind"`
 	EngineSession string          `json:"engine_session"`
 	EnginePrompt  string          `json:"engine_prompt"`
+	EngineHeard   int32           `json:"engine_heard"`
 }
 
 type ApiToken struct {

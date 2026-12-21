@@ -20,6 +20,10 @@ UPDATE agent_sessions SET engine_session = @engine_session WHERE id = @id;
 -- the conversation has it.
 UPDATE agent_sessions SET engine_prompt = @engine_prompt WHERE id = @id;
 
+-- name: SetEngineHeard :exec
+-- The last message of the session that its engine is known to have read.
+UPDATE agent_sessions SET engine_heard = @engine_heard WHERE id = @id AND engine_heard < @engine_heard;
+
 -- name: CloseSession :exec
 -- The agent's next turn starts a new session.
 UPDATE agent_sessions SET closed_at = now() WHERE agent_slug = @agent_slug AND closed_at IS NULL;

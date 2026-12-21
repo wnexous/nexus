@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -170,6 +171,9 @@ func promptSum(instructions, system string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// promptChanged starts that note.
+const promptChanged = nexus + "What Nexus tells you at the start of this conversation changed"
+
 // promptNote tells the model what Nexus says at the start of its
 // conversation now, when that changed since the conversation began: Claude
 // Code keeps the words it began with at the top, and they can't change
@@ -183,7 +187,7 @@ func (run *run) promptNote(place *db.Connection, dir, instructions string) strin
 	if instructions != "" {
 		text = instructions + "\n\n" + text
 	}
-	return nexus + "What Nexus tells you at the start of this conversation changed since it began, and the version at the top is the old one. " +
+	return promptChanged + " since it began, and the version at the top is the old one. " +
 		"This is how it reads now, and it counts over the one at the top, from now on, even where you did otherwise before:\n\n" + text
 }
 
@@ -213,14 +217,17 @@ func (run *run) drive(ctx context.Context) error {
 		return fmt.Errorf("an engine of kind %s runs in the motor, which isn't set up here: Nexus needs NEXUS_ENGINE_URL and the motor it names", run.engine.Kind)
 	}
 	// What to say first: the turn's opening, or, for a turn that goes on,
-	// the note that says it was interrupted, which is the last thing saved.
+	// what the engine didn't read before it stopped, and the note that says
+	// it was interrupted, which is the last thing saved.
 	opening := run.first
 	if opening != "" {
 		if err := run.say(ctx); err != nil {
 			return err
 		}
-	} else if said, ok := lastSaid(run.messages); ok {
-		opening = said
+	} else if told, err := run.told(ctx); err != nil {
+		return err
+	} else if told != "" {
+		opening = told
 	} else {
 		note := nexus + "This turn goes on now."
 		if err := run.append(ctx, llm.User(note), nil); err != nil {
@@ -238,28 +245,40 @@ func (run *run) drive(ctx context.Context) error {
 			return err
 		}
 		run.session.EngineSession = ""
-		note := nexus + "The conversation you had before could not be found where it was kept, so you start afresh here. Your files and your memory are as you left them: read what you need.\n\n" + opening
+		told, err := run.told(ctx) // all of the turn: the new conversation has none of it
+		if err != nil {
+			return err
+		}
+		note := nexus + "The conversation you had before could not be found where it was kept, so you start afresh here. Your files and your memory are as you left them: read what you need."
 		if err := run.append(ctx, llm.User(note), nil); err != nil {
 			return err
 		}
-		err = run.driveOnce(ctx, note)
+		return run.driveOnce(ctx, note+"\n\n"+told)
 	}
 	return err
 }
 
-// lastSaid is the last message, if a user said it.
-func lastSaid(messages []json.RawMessage) (string, bool) {
-	if len(messages) < 2 {
-		return "", false
+// told is what Nexus told the model in this turn that the engine's
+// conversation is not known to have: all of it, if the conversation is new.
+func (run *run) told(ctx context.Context) (string, error) {
+	fresh := run.session.EngineSession == ""
+	after := run.session.EngineHeard
+	if fresh {
+		after = 0
 	}
-	var m struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
+	texts, err := run.q.TurnTold(ctx, db.TurnToldParams{TurnID: &run.turn.ID, After: after})
+	if err != nil {
+		return "", err
 	}
-	if json.Unmarshal(messages[len(messages)-1], &m) != nil || m.Role != "user" || m.Content == "" {
-		return "", false
+	if fresh {
+		// A new conversation begins with what Nexus says now.
+		texts = slices.DeleteFunc(texts, func(text string) bool { return strings.HasPrefix(text, promptChanged) })
 	}
-	return m.Content, true
+	if len(texts) > 1 {
+		// It may have read some of it and stopped before it wrote a word.
+		texts = append(texts, nexus+"Some of this may be in the conversation already: an event with the same id is the same event, told again.")
+	}
+	return strings.Join(texts, "\n\n"), nil
 }
 
 // use is a call the model made: where it is in the conversation, which is
@@ -277,14 +296,63 @@ type driven struct {
 	run     *run
 	sdk     SDKRun
 	uses    map[string]*use
-	order   []string       // the ids of the uses, as they came
-	waiting []claude.Frame // calls that came before the message that made them
-	counted map[string]bool
-	said    int32  // where the last thing the model wrote or called is kept; 0 if it wrote nothing yet
-	wrote   int    // tokens its calls told as written since the last result
-	wroteAt int32  // where the last of those is kept
-	stopped string // why the run was told to stop; "" if it wasn't
-	off     bool   // the agent was switched off
+	order   []string        // the ids of the uses, as they came
+	waiting []claude.Frame  // calls that came before the message that made them
+	begun   map[string]bool // the calls to the model that said something
+	counted map[string]bool // those whose tokens are kept
+	said    int32           // where the last thing the model wrote or called is kept; 0 if it wrote nothing yet
+	wrote   int             // tokens its calls told as written since the last result
+	wroteAt int32           // where the last of those is kept
+	stopped string          // why the run was told to stop; "" if it wasn't
+	off     bool            // the agent was switched off
+	unread  []unread
+}
+
+// unread is a message that Nexus said to the engine and that the engine is
+// not known to have read.
+type unread struct {
+	seq   int32
+	calls int // how many calls to the model must begin until it is sure
+}
+
+// A message said to an engine that waits is read by the next call to the
+// model. One said while it works may have come just after a call began, and
+// is sure to be read only by the one after; Codex and Antigravity read it
+// when their round is over, which no call tells.
+const (
+	atOnce     = 1
+	whileWorks = 2
+	afterRound = math.MaxInt
+)
+
+// say says to the engine what the session has as its last message.
+func (d *driven) say(ctx context.Context, text string, calls int) error {
+	if err := d.sdk.Say(ctx, text, nil); err != nil {
+		return fmt.Errorf("%w: %v", claude.ErrDown, err)
+	}
+	d.unread = append(d.unread, unread{d.run.seq, calls})
+	return nil
+}
+
+// called counts a call to the model, which read what waited for it.
+func (d *driven) called(ctx context.Context) error {
+	n := 0
+	for i := range d.unread {
+		if d.unread[i].calls--; d.unread[i].calls <= 0 && n == i {
+			n++
+		}
+	}
+	return d.read(ctx, n)
+}
+
+// read keeps that the engine read the first n of the messages it had not.
+func (d *driven) read(ctx context.Context, n int) error {
+	if n <= 0 {
+		return nil
+	}
+	heard := d.unread[n-1].seq
+	d.unread = d.unread[n:]
+	return d.run.q.SetEngineHeard(ctx, db.SetEngineHeardParams{ID: d.run.session.ID, EngineHeard: heard})
 }
 
 func (run *run) driveOnce(ctx context.Context, opening string) error {
@@ -386,8 +454,9 @@ func (run *run) driveOnce(ctx context.Context, opening string) error {
 		return err
 	}
 	defer sdk.Close()
-	if err := sdk.Say(ctx, opening, nil); err != nil {
-		return fmt.Errorf("%w: %v", claude.ErrDown, err)
+	d := &driven{run: run, sdk: sdk, uses: map[string]*use{}, begun: map[string]bool{}, counted: map[string]bool{}}
+	if err := d.say(ctx, opening, atOnce); err != nil {
+		return err
 	}
 	if sum != run.session.EnginePrompt {
 		if err := run.q.SetEnginePrompt(ctx, db.SetEnginePromptParams{ID: run.session.ID, EnginePrompt: sum}); err != nil {
@@ -395,7 +464,6 @@ func (run *run) driveOnce(ctx context.Context, opening string) error {
 		}
 		run.session.EnginePrompt = sum
 	}
-	d := &driven{run: run, sdk: sdk, uses: map[string]*use{}, counted: map[string]bool{}}
 	return d.listen(ctx)
 }
 
@@ -617,6 +685,16 @@ func KeepLimit(ctx context.Context, q *db.Queries, provider string, l claude.Lim
 // assistant keeps what the model said and called, and counts the call to it.
 func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 	run := d.run
+	var blocks []block
+	json.Unmarshal(m.Message.Content, &blocks)
+	if id := m.Message.ID; m.Error != "" || id != "" && !d.begun[id] && len(blocks) > 0 {
+		// It answered, if only with its reasoning or a refusal: it read what
+		// waited. What has no blocks only tells tokens.
+		d.begun[id] = true
+		if err := d.called(ctx); err != nil {
+			return err
+		}
+	}
 	if m.Error != "" {
 		// The model's account or its servers refused: some of it passes.
 		text := "the model's provider answered " + m.Error
@@ -630,8 +708,6 @@ func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 			return errors.New(text + ": check the provider's token or key, and its account")
 		}
 	}
-	var blocks []block
-	json.Unmarshal(m.Message.Content, &blocks)
 	var text []string
 	var calls []llm.ToolCall
 	var ids []string
@@ -655,10 +731,11 @@ func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 	// tokens go with the first piece that is kept.
 	first := m.Message.ID != "" && !d.counted[m.Message.ID]
 	if len(text) == 0 && len(calls) == 0 {
-		// Only its reasoning, which stays with the SDK; or the tokens of a
-		// call to the model whose engine tells them when the call ends, after
-		// what it wrote: they go with the last of that.
-		if u := m.Message.Usage; first && d.said > 0 && u.In+u.Out+u.Read+u.Written > 0 {
+		// Only its reasoning, which stays with the SDK: the call counts with
+		// the piece that comes next. Or, with no blocks, the tokens of a call
+		// whose engine tells them when it ends, after what it wrote: they go
+		// with the last of that.
+		if u := m.Message.Usage; len(blocks) == 0 && first && d.said > 0 && u.In+u.Out+u.Read+u.Written > 0 {
 			d.counted[m.Message.ID] = true
 			d.wrote, d.wroteAt = d.wrote+u.Out, d.said
 			in, out, cached := int32(u.In+u.Read+u.Written), int32(u.Out), int32(u.Read)
@@ -828,10 +905,11 @@ func (d *driven) arrived(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := d.sdk.Say(ctx, note, nil); err != nil {
-		return fmt.Errorf("%w: %v", claude.ErrDown, err)
+	calls := whileWorks
+	if run.engine.Kind == kindCodex || run.engine.Kind == kindAntigravity {
+		calls = afterRound
 	}
-	return nil
+	return d.say(ctx, note, calls)
 }
 
 // results keeps the results of Claude Code's own tools, which ran where the
@@ -909,6 +987,9 @@ func (d *driven) result(ctx context.Context, m sdkMessage) (done bool, err error
 		}
 		return true, fmt.Errorf("the engine (%s) ended the turn with %s: %s", engine.Kinds[run.engine.Kind].Name, m.Subtype, clean(why))
 	}
+	if err := d.read(ctx, len(d.unread)-m.Queued); err != nil {
+		return true, err
+	}
 	if m.Queued > 0 {
 		return false, nil // what Nexus said meanwhile is read next
 	}
@@ -932,8 +1013,8 @@ func (d *driven) result(ctx context.Context, m sdkMessage) (done bool, err error
 			return true, err
 		}
 		run.turn.Reviewed = run.turn.Reviewed || asked != nil
-		if err := d.sdk.Say(ctx, note, nil); err != nil {
-			return true, fmt.Errorf("%w: %v", claude.ErrDown, err)
+		if err := d.say(ctx, note, atOnce); err != nil {
+			return true, err
 		}
 		return false, run.doing(ctx, "model")
 	}

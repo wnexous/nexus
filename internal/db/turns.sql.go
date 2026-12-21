@@ -447,6 +447,39 @@ func (q *Queries) TurnSaid(ctx context.Context, arg TurnSaidParams) ([]TurnSaidR
 	return items, nil
 }
 
+const turnTold = `-- name: TurnTold :many
+SELECT (m.body::jsonb->>'content')::text AS text
+FROM session_messages m
+WHERE m.turn_id = $1 AND m.seq > $2 AND m.body::jsonb->>'role' = 'user' AND jsonb_typeof(m.body::jsonb->'content') = 'string'
+ORDER BY m.seq
+`
+
+type TurnToldParams struct {
+	TurnID *string `json:"turn_id"`
+	After  int32   `json:"after"`
+}
+
+// What Nexus told the model in a turn, after a message of its session.
+func (q *Queries) TurnTold(ctx context.Context, arg TurnToldParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, turnTold, arg.TurnID, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		items = append(items, text)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const unstallTurn = `-- name: UnstallTurn :exec
 UPDATE turns SET stalled = greatest(stalled - 1, 0) WHERE id = $1
 `

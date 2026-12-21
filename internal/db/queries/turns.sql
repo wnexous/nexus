@@ -93,6 +93,13 @@ LIMIT @max_messages;
 -- When a turn last wrote a message; no rows if it wrote none.
 SELECT created_at FROM session_messages WHERE turn_id = @turn_id ORDER BY created_at DESC LIMIT 1;
 
+-- name: TurnTold :many
+-- What Nexus told the model in a turn, after a message of its session.
+SELECT (m.body::jsonb->>'content')::text AS text
+FROM session_messages m
+WHERE m.turn_id = @turn_id AND m.seq > @after AND m.body::jsonb->>'role' = 'user' AND jsonb_typeof(m.body::jsonb->'content') = 'string'
+ORDER BY m.seq;
+
 -- name: TurnSaid :many
 -- What the model wrote as text in a turn, the newest first: what the agent
 -- says while it works, which who watches it sees.

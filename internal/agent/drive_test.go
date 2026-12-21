@@ -286,6 +286,8 @@ func TestDrive(t *testing.T) {
 		run.message(object{"type": "user", "session_id": "S1", "parent_tool_use_id": nil, "message": object{"role": "user", "content": []object{
 			{"type": "tool_result", "tool_use_id": "tu1", "content": "ok"}}}})
 		// One of Claude Code's own tools, which ran where the agent works.
+		// A call that begins with its reasoning counts as any other.
+		run.assistant("m2", object{"type": "thinking", "thinking": "hm"})
 		run.assistant("m2", useBlock("tu2", "Bash", object{"command": "ls"}))
 		run.message(object{"type": "user", "session_id": "S1", "parent_tool_use_id": nil, "message": object{"role": "user", "content": []object{
 			{"type": "tool_result", "tool_use_id": "tu2", "content": []object{textBlock("a.txt"), textBlock("b.txt")}}}}})
@@ -447,8 +449,11 @@ func TestDriveLimits(t *testing.T) {
 func TestDriveStopAndDown(t *testing.T) {
 	var pool *pgxpool.Pool
 	r, q, pool, motor := onSDK(t, func(n int, run *fakeRun) {
-		run.heard()
+		said := run.heard()
 		if n == 1 {
+			if !strings.Contains(said, `"context":"again"`) {
+				t.Errorf("after the motor came back the agent was told: %s", said)
+			}
 			run.assistant("m9", textBlock("back"))
 			run.result("back")
 			return
@@ -884,5 +889,147 @@ func TestDriveOpenCode(t *testing.T) {
 	starts = motor.started()
 	if last := starts[len(starts)-1]; last.Provider == nil || last.Provider.Kind != "anthropic" || last.Provider.BaseURL != "" || last.Auth["key"] != "sk-ant" {
 		t.Errorf("on Anthropic's API the run began with %+v, provider %+v", last, last.Provider)
+	}
+}
+
+// What the engine never read is told again when the turn goes on, and what
+// it read is not: a restart loses no message.
+func TestDriveTellsAgainWhatWasNotRead(t *testing.T) {
+	var r *Runner
+	var q *db.Queries
+	var pool *pgxpool.Pool
+	var motor *fakeMotor
+	var cut context.CancelFunc
+	var late, late2 db.EventFeed
+	heard := make([]string, 5)
+	// Nexus stops at the end of each of the first runs.
+	stop := func(run *fakeRun) {
+		cut()
+		<-run.closed
+	}
+	r, q, pool, motor = onSDK(t, func(n int, run *fakeRun) {
+		heard[n] = run.heard()
+		switch n {
+		case 0: // before the engine reads the opening
+			stop(run)
+		case 1: // after it read it, and before it reads what came meanwhile
+			run.assistant("m1", useBlock("tu1", "mcp__nexus__fs_list", object{}))
+			late = tell(t, q, "ana", "and this too")
+			run.call(1, "tu1", "fs_list", object{})
+			if said := run.heard(); !strings.Contains(said, late.ID) {
+				t.Errorf("in the middle of the turn it was told: %s", said)
+			}
+			// The same call to the model goes on, which began before.
+			run.assistant("m1", useBlock("tu2", "mcp__nexus__fs_list", object{}))
+			run.call(2, "tu2", "fs_list", object{})
+			stop(run)
+		case 2: // after it read all
+			run.assistant("m2", object{"type": "thinking", "thinking": "hm"})
+			run.assistant("m2", useBlock("tu3", "mcp__nexus__fs_list", object{"prefix": "a"}))
+			late2 = tell(t, q, "ana", "one more")
+			run.call(3, "tu3", "fs_list", object{"prefix": "a"})
+			run.heard()
+			// Two calls to the model later, it read that for sure, though
+			// each began with its reasoning.
+			for i := range 2 {
+				id := fmt.Sprintf("r%d", i)
+				run.assistant(id, object{"type": "thinking", "thinking": "hm"})
+				run.assistant(id, useBlock("tu"+id, "mcp__nexus__fs_list", object{"prefix": id}))
+				run.call(4+i, "tu"+id, "fs_list", object{"prefix": id})
+			}
+			stop(run)
+		case 3: // the engine lost the conversation
+			run.err = &claude.Failure{Text: "No conversation found with session ID: S1"}
+		case 4:
+			run.id = "S2"
+			run.assistant("m3", textBlock("done"))
+			run.result("done")
+		}
+	})
+	first := tell(t, q, "ana", "do this")
+	for range 3 {
+		turning, stop := context.WithCancel(ctx)
+		cut = stop
+		if _, err := r.Turn(turning, "ana"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("the turn that Nexus's stop cut answered %v", err)
+		}
+		stop()
+	}
+	turn1(t, r, "ana")
+	if n := len(motor.started()); n != 5 {
+		t.Fatalf("%d runs, want 5", n)
+	}
+	for n, want := range []struct{ first, late, note bool }{
+		{true, false, false}, {true, false, true}, {false, true, true}, {false, false, true}, {true, true, true},
+	} {
+		if got := strings.Count(heard[n], first.ID); got > 1 || (got == 1) != want.first {
+			t.Errorf("run %d was told the first event %d times: %s", n, got, heard[n])
+		}
+		if got := strings.Count(heard[n], late.ID); got > 1 || (got == 1) != want.late {
+			t.Errorf("run %d was told the late event %d times: %s", n, got, heard[n])
+		}
+		if strings.Contains(heard[n], "This turn was interrupted") != want.note {
+			t.Errorf("run %d: whether it was told of the interruption is not %v: %s", n, want.note, heard[n])
+		}
+	}
+	if strings.Contains(heard[3], late2.ID) || !strings.Contains(heard[4], late2.ID) {
+		t.Errorf("of what it read after its reasoning it was told: %s, and then: %s", heard[3], heard[4])
+	}
+	if status, reason := lastTurn(t, pool, "ana"); status != "done" {
+		t.Errorf("the turn is %s (%s)", status, reason)
+	}
+}
+
+// Codex and Antigravity read what Nexus says in the middle of a round only
+// when the round is over.
+func TestDriveRoundsTellAgain(t *testing.T) {
+	var r *Runner
+	var q *db.Queries
+	var pool *pgxpool.Pool
+	var cut context.CancelFunc
+	var late db.EventFeed
+	var again string
+	r, q, pool, _ = onSDK(t, func(n int, run *fakeRun) {
+		said := run.heard()
+		if n == 1 {
+			again = said
+			run.assistant("m9", textBlock("done"))
+			run.result("done")
+			return
+		}
+		run.assistant("m1", useBlock("tu1", "mcp__nexus__fs_list", object{}))
+		late = tell(t, q, "ana", "and this too")
+		run.call(1, "tu1", "fs_list", object{})
+		run.heard()
+		for i := range 3 { // more of the same round
+			run.assistant(fmt.Sprintf("m%d", i+2), textBlock("going on"))
+		}
+		run.message(object{"type": "result", "subtype": "success", "session_id": "S1", "result": "going on", "queued_turn_count": 1})
+		for len(run.out) > 0 {
+			time.Sleep(time.Millisecond)
+		}
+		cut()
+		<-run.closed
+	})
+	key := "sk-openai"
+	if err := q.CreateProvider(ctx, db.CreateProviderParams{Slug: "oai", Kind: "openai", Name: "OpenAI", ApiKey: &key}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateEngine(ctx, db.CreateEngineParams{Slug: "cdx", Kind: "codex", Name: "Codex", ProviderSlug: "oai", Model: "gpt-6.2-sol", Effort: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE agents SET engine_slug = 'cdx'"); err != nil {
+		t.Fatal(err)
+	}
+	first := tell(t, q, "ana", "do this")
+	turning, stop := context.WithCancel(ctx)
+	defer stop()
+	cut = stop
+	if _, err := r.Turn(turning, "ana"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the turn that Nexus's stop cut answered %v", err)
+	}
+	turn1(t, r, "ana")
+	if strings.Contains(again, first.ID) || strings.Count(again, late.ID) != 1 {
+		t.Errorf("when the turn went on it was told: %s", again)
 	}
 }
