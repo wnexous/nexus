@@ -32,4 +32,7 @@ export default {
   'Log out': 'Sair',
   'Nexus {version} is out': 'Saiu o Nexus {version}',
   'You have {version}: see what changed': 'Você tem a {version}: veja o que mudou',
+  'The desk is open around this window.': 'A mesa está aberta em volta desta janela.',
+  'Requests waiting for you': 'Pedidos esperando por você',
+  'Nothing waiting now.': 'Nada esperando agora.',
 }

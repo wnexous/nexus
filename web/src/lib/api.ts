@@ -357,6 +357,29 @@ export type PhoneState = {
 
 export type Phones = { phones: Phone[]; image: string; memory: string }
 
+// The canvas: the desk everyone shares, with windows that show pages of
+// Nexus and notes of text, in the canvas's units.
+export type CanvasItem = {
+  id: number
+  kind: 'window' | 'note'
+  path: string // of a window
+  text: string // of a note
+  color: '' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple'
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+  created_by: string // a person's handle or agent:<slug>
+  updated_by: string
+  created_at: string
+  updated_at: string
+}
+
+export type CanvasPeer = { id: string; who: string; name: string; cursor?: { x: number; y: number } | null; view?: { x: number; y: number; zoom: number } | null }
+
+export type Canvas = { items: CanvasItem[]; agents: { agent_slug: string; can_change: boolean }[]; people: CanvasPeer[] }
+
 export type BrowserRequest = { id: string; browser_slug: string; agent_slug: string; reason: string; created_at: string }
 
 export type BrowserAction = { id: number; at: string; actor: string; kind: string; url: string; detail: string }

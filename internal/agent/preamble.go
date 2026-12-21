@@ -3,9 +3,12 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	"nexus/internal/db"
 )
@@ -21,11 +24,12 @@ import (
 // model's kept reasoning stays valid. servers are the SSH servers the agent
 // may use, numbers the WhatsApp numbers that are on, accounts the Instagram
 // accounts that are on, browsers the browsers the agent may use and phones
-// its phones, all sorted. work is the server the agent works
+// its phones, all sorted. canvas is what it may do on the canvas: "",
+// "see" or "change". work is the server the agent works
 // on, and dir the folder its commands start in there; either may be "".
 // language is the one of its profile, which it writes in. linked are the
 // Google and Microsoft accounts that are on.
-func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers, phones []string, work, dir, language string, linked ...Linked) string {
+func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers, phones []string, canvas, work, dir, language string, linked ...Linked) string {
 	var sb strings.Builder
 	sb.WriteString(`# Nexus
 You run inside Nexus. Three kinds of text reach you:
@@ -104,6 +108,14 @@ it again because of a pause.
 			"  phone_type, phone_swipe and phone_key on the numbers of the screen; phone_see shows it as a picture.\n"+
 			"  Install an app with phone_install. For a login, a code or a captcha, emit to the owner: they see the\n"+
 			"  phone live on the Celulares page and touch it.\n", strings.Join(phones, ", "))
+	}
+	switch canvas {
+	case "see":
+		sb.WriteString("- See the canvas, the desk everyone in Nexus shares, with windows of its pages and notes: canvas_read.\n")
+	case "change":
+		sb.WriteString("- Use the canvas, the desk everyone in Nexus shares and sees live: canvas_read shows its windows, notes and\n" +
+			"  who is looking; canvas_open opens a page of Nexus in a window there, canvas_note puts a note, canvas_move\n" +
+			"  and canvas_close arrange them.\n")
 	}
 	sb.WriteString(`- Read a web page or search the web: web_fetch.
 - Keep notes and files: fs_list, fs_read, fs_write, fs_append, fs_delete. Find a file by what it
@@ -189,6 +201,15 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 	for i, p := range myPhones {
 		phones[i] = p.Slug
 	}
+	canvas := ""
+	if access, err := q.AgentCanvas(ctx, slug); err == nil {
+		canvas = "see"
+		if access.CanChange {
+			canvas = "change"
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
 	me, err := q.GetAgent(ctx, slug)
 	if err != nil {
 		return "", err
@@ -219,5 +240,5 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 			linked = append(linked, Linked{Slug: a.Slug, Kind: kinds[a.Integration], Email: a.Email, Services: a.Services})
 		}
 	}
-	return Preamble(servers, numbers, accounts, browsers, phones, work, me.Workdir, profile.Language, linked...), nil
+	return Preamble(servers, numbers, accounts, browsers, phones, canvas, work, me.Workdir, profile.Language, linked...), nil
 }

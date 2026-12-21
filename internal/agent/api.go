@@ -30,6 +30,18 @@ func (t *turn) api(ctx context.Context, method, path string, body json.RawMessag
 	if !strings.HasPrefix(path, "/api/") {
 		return "error: path must start with /api/, like /api/crons; GET /api/docs lists them", nil
 	}
+	status, out, err := t.callAPI(ctx, method, path, body)
+	if err != nil {
+		return "error: " + err.Error(), nil
+	}
+	if len(out) > maxAPIAnswer {
+		out = out[:maxAPIAnswer] + "\n[... cut: ask for less, like a narrower list ...]"
+	}
+	return clean(fmt.Sprintf("%d %s\n%s", status, http.StatusText(status), out)), nil
+}
+
+// callAPI calls the API as the agent, and gives its status and what it said.
+func (t *turn) callAPI(ctx context.Context, method, path string, body json.RawMessage) (int, string, error) {
 	var in io.Reader = http.NoBody
 	if len(body) > 0 && string(body) != "null" {
 		in = bytes.NewReader(body)
@@ -38,16 +50,12 @@ func (t *turn) api(ctx context.Context, method, path string, body json.RawMessag
 		Agent: t.agent, Parents: t.parents, NewSession: func() { t.newSession = true },
 	}), method, path, in)
 	if err != nil {
-		return "error: " + err.Error(), nil
+		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	w := &answer{header: http.Header{}, status: http.StatusOK}
 	t.handler.ServeHTTP(w, req)
-	out := strings.TrimSpace(w.body.String())
-	if len(out) > maxAPIAnswer {
-		out = out[:maxAPIAnswer] + "\n[... cut: ask for less, like a narrower list ...]"
-	}
-	return clean(fmt.Sprintf("%d %s\n%s", w.status, http.StatusText(w.status), out)), nil
+	return w.status, strings.TrimSpace(w.body.String()), nil
 }
 
 // answer keeps what a handler answers.

@@ -159,6 +159,28 @@ type BrowserWatcher struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
+type CanvasAgent struct {
+	AgentSlug string `json:"agent_slug"`
+	CanChange bool   `json:"can_change"`
+}
+
+type CanvasItem struct {
+	ID        int64     `json:"id"`
+	Kind      string    `json:"kind"`
+	Path      string    `json:"path"`
+	Text      string    `json:"text"`
+	Color     string    `json:"color"`
+	X         float64   `json:"x"`
+	Y         float64   `json:"y"`
+	W         float64   `json:"w"`
+	H         float64   `json:"h"`
+	Z         int64     `json:"z"`
+	CreatedBy string    `json:"created_by"`
+	UpdatedBy string    `json:"updated_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type ChunkVector struct {
 	Hash  []byte `json:"hash"`
 	Model string `json:"model"`

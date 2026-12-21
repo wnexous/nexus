@@ -244,6 +244,14 @@ func (run *run) setUp(ctx context.Context, resuming bool, events *[]db.Event) (e
 			grants = append(grants, "phone")
 		}
 	}
+	if access, err := q.AgentCanvas(ctx, agent.Slug); err == nil {
+		grants = append(grants, "canvas")
+		if access.CanChange {
+			grants = append(grants, "canvas.change")
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	run.set = toolsFor(grants...)
 	if run.preamble, err = PreambleOf(ctx, q, agent.Slug, r.Browsers != nil); err != nil {
 		return err

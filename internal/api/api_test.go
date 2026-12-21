@@ -67,9 +67,12 @@ func setup(t *testing.T, more ...any) (*client, *pgxpool.Pool) {
 	hub := NewHub(pool)
 	store := &files.Memory{}
 	options := more[:0:0]
+	var handler *http.Handler
 	for _, o := range more {
 		if given, ok := o.(*files.Memory); ok {
 			store = given // a test's own files
+		} else if h, ok := o.(*http.Handler); ok {
+			handler = h // where the test wants the handler, to call it as an agent
 		} else {
 			options = append(options, o)
 		}
@@ -83,7 +86,11 @@ func setup(t *testing.T, more ...any) (*client, *pgxpool.Pool) {
 	hubCtx, stop := context.WithCancel(ctx)
 	stopped := make(chan error, 1)
 	go func() { stopped <- hub.Run(hubCtx) }()
-	srv := httptest.NewServer(New(pool, hub, store, testDeno, more...))
+	h := New(pool, hub, store, testDeno, more...)
+	if handler != nil {
+		*handler = h
+	}
+	srv := httptest.NewServer(h)
 	t.Cleanup(func() {
 		srv.Close()
 		stop()

@@ -728,6 +728,46 @@ GET /ws/phones/{slug}
   does, as JSON, in pixels of the screen: {t: "tap", x, y}, {t: "long", x, y}, {t: "swipe", x, y,
   x2, y2, ms}, {t: "key", key} and {t: "text", text}. Doing something makes the person the driver.
 
+## Canvas
+
+The desk of the web app: one endless canvas that everyone shares. On it are windows, each showing a
+page of Nexus (a path, like /agents/heitor), and notes of text, each at x and y, w wide and h high,
+in the canvas's units (at zoom 1, pixels). z is the order in which they cover each other: the
+highest is in front. People see who else has it open and where each one's mouse is. An agent may
+see it only if it was given, and change it only if it was given that too.
+
+GET /api/canvas
+: {items, agents, people}. Each item has id, kind (window or note), path (of a window), text and
+  color (of a note), x, y, w, h, z, created_by, updated_by (a person's handle or agent:<slug>),
+  created_at and updated_at. agents are the agents given it: {agent_slug, can_change}. people are
+  who has it open now: {id, who, name, cursor {x, y}, view {x, y, zoom}}, view being the middle of
+  what they see.
+
+POST /api/canvas/items
+: {kind (window or note), path (a window's page, starting with /), text and color (a note's: yellow,
+  green, blue, pink, purple or empty), x, y, w, h}. A window is 640 by 480 if not given, a note 260
+  by 180; without x and y it goes to the right of all there is. It goes in front. Answers the item.
+
+PUT /api/canvas/items/{id}
+: {path, text, color, x, y, w, h, front}: only what is given changes; with front: true it goes in
+  front of the others. Answers the item.
+
+DELETE /api/canvas/items/{id}
+: Takes it off the canvas.
+
+PUT /api/canvas/agents
+: {agents: [{agent, change}]}: the agents that may see the canvas, and with change: true also change
+  it. The ones not given may do nothing on it. An agent that calls this waits for a person's
+  approval.
+
+GET /ws/canvas
+: A WebSocket, for people: the canvas live. It sends, as JSON: {type: "hello", you, peers} at once;
+  {type: "join", peer} and {type: "leave", id} as people open and close it; {type: "cursor", id,
+  cursor} and {type: "view", id, view} as they move; {type: "drag", id, item, x, y, w, h} while one
+  drags or resizes an item; {type: "item", item, by} and {type: "removed", id, x, y, by} as items
+  change; and {type: "agents"} when the agents given it change. It takes {type: "cursor", x, y}
+  (without x and y, the mouse left), {type: "view", x, y, zoom} and {type: "drag", item, x, y, w, h}.
+
 ## Files
 
 The files, in a bucket with two folders. memory/ has the memories, each a folder of its own, of no

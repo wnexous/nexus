@@ -197,7 +197,7 @@ export function ChatPage() {
 
 export function ChatRoute() {
   useEffect(() => openChat(), [])
-  return <Navigate to="/home" replace />
+  return <Navigate to="/desk" replace />
 }
 
 // FloatingChat is the chat, over every page: a window at the bottom right, or

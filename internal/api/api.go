@@ -46,6 +46,7 @@ type Server struct {
 	index    *index.Index      // of what the files say; nil if it isn't set up
 	browsers *browser.Manager  // the browsers; nil if there are none
 	phones   *phone.Manager    // the phones
+	canvas   *canvasRoom       // who has the canvas open
 	motor    agent.Motor       // where the Claude Agent SDK runs; nil if there is none
 	update   *update.Checker   // whether a newer Nexus was released; nil in tests
 	mux      *http.ServeMux    // the routes, to run what a person approved
@@ -65,7 +66,7 @@ type Server struct {
 func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor, more ...any) http.Handler {
 	s := &Server{
 		pool: pool, q: db.New(pool), hub: hub, files: files.Files{Store: store}, deno: deno,
-		logins: rate.NewLimiter(rate.Every(time.Second/2), 30), tries: newTries(),
+		logins: rate.NewLimiter(rate.Every(time.Second/2), 30), tries: newTries(), canvas: newCanvasRoom(),
 	}
 	for _, part := range more {
 		switch part := part.(type) {
@@ -116,6 +117,7 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 	mux.Handle("GET /ws", s.loggedIn(all, false, s.live))
 	mux.Handle("GET /ws/browsers/{slug}", s.loggedIn(people, false, s.liveBrowser))
 	mux.Handle("GET /ws/phones/{slug}", s.loggedIn(people, false, s.livePhone))
+	mux.Handle("GET /ws/canvas", s.loggedIn(people, false, s.liveCanvas))
 	mux.HandleFunc("/api/", handle(func(http.ResponseWriter, *http.Request) (any, error) {
 		return nil, fail(http.StatusNotFound, "not found")
 	}))
@@ -258,6 +260,11 @@ func (s *Server) routes() []route {
 		{"DELETE /api/folders/{path...}", s.deleteFolder, all},
 		{"PUT /api/uploads/{path...}", s.uploadFile, all},
 
+		{"GET /api/canvas", s.getCanvas, all},
+		{"POST /api/canvas/items", s.createCanvasItem, all},
+		{"PUT /api/canvas/items/{id}", s.updateCanvasItem, all},
+		{"DELETE /api/canvas/items/{id}", s.deleteCanvasItem, all},
+		{"PUT /api/canvas/agents", s.setCanvasAgents, all},
 		{"GET /api/phones", s.listPhones, all},
 		{"POST /api/phones", s.createPhone, all},
 		{"PUT /api/phones/{slug}", s.updatePhone, all},

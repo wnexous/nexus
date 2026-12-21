@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppWindow, ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, House, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
+import { AppWindow, ArrowUpCircle, Blocks, Bot, Clock, Cpu, Ellipsis, Eye, Folder, Globe, KeyRound, KeySquare, List, LogOut, type LucideIcon, Map as MapIcon, MemoryStick, SquareKanban, Plug, Server, Settings as SettingsIcon, Smartphone, Sparkles, Users as UsersIcon, Webhook } from 'lucide-react'
 import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
+import { ApprovalRow } from '@/components/approvals'
 import { Logo, Mark, Sign, Wordmark } from '@/components/brand'
 import { ChatPage, ChatRoute, FloatingChat, useChatRoom } from '@/components/chat'
 import { Asker } from '@/components/confirm'
+import { Empty } from '@/components/form'
+import { Modal } from '@/components/modal'
 import { PersonDialog } from '@/components/profile'
 import {
   Sidebar,
@@ -37,7 +40,6 @@ import Environments from '@/pages/environments'
 import Crons from '@/pages/crons'
 import Events from '@/pages/events'
 import Files from '@/pages/files'
-import Home from '@/pages/home'
 import Integrations from '@/pages/integrations'
 import Memories from '@/pages/memories'
 import Login, { ChoosePassword } from '@/pages/login'
@@ -79,10 +81,9 @@ type Page = { path: string; name: string; icon: LucideIcon; element: ReactNode }
 const groups: { name?: string; pages: Page[] }[] = [
   {
     pages: [
-      { path: '/home', name: 'Home', icon: House, element: <Home /> },
+      { path: '/desk', name: 'Desk', icon: AppWindow, element: <DeskRoute /> },
       { path: '/tasks', name: 'Tasks', icon: SquareKanban, element: <Tasks /> },
       { path: '/map', name: 'Map', icon: MapIcon, element: <MapPage /> },
-      { path: '/desk', name: 'Desk', icon: AppWindow, element: <DeskRoute /> },
     ],
   },
   {
@@ -126,10 +127,12 @@ const groups: { name?: string; pages: Page[] }[] = [
 
 const pages = groups.flatMap((g) => g.pages)
 
-// The addresses Nexus had in Portuguese, before it spoke English: they still
-// open, at the new one.
+// The addresses Nexus had in Portuguese, before it spoke English, and the
+// home page, which the desk took the place of: they still open, at the new
+// one.
 const renamed: Record<string, string> = {
-  inicio: 'home',
+  inicio: 'desk',
+  home: 'desk',
   tarefas: 'tasks',
   mapa: 'map',
   agentes: 'agents',
@@ -154,7 +157,8 @@ function Renamed() {
 }
 
 // A page in a window of the desk is shown alone: no menu, no bar, no chat
-// over it. It tells the desk where it went.
+// over it. It tells the desk where it went. The desk itself doesn't open in
+// one of its windows.
 const framed = window.self !== window.top
 
 // DeskRoute is the desk, with the pages it can open.
@@ -183,7 +187,7 @@ function PageRoutes() {
       <Route path="/chat" element={framed ? <ChatPage /> : <ChatRoute />} />
       <Route path="/agents" element={<Agents />} />
       <Route path="/agents/:slug" element={<AgentPage />} />
-      <Route path="*" element={<Navigate to="/home" replace />} />
+      <Route path="*" element={<Navigate to="/desk" replace />} />
     </Routes>
   )
 }
@@ -206,7 +210,7 @@ function Main({ user }: { user: User }) {
   // The chat docked at the right takes its room from the page.
   const room = useChatRoom()
   if (framed) {
-    if (pathname === '/desk') return <Navigate to="/home" replace />
+    if (pathname === '/desk') return <Empty>{t('The desk is open around this window.')}</Empty>
     return (
       <Fragment key={lang}>
         <Looks value={looks}>
@@ -250,7 +254,7 @@ function Main({ user }: { user: User }) {
               {connected ? t('live') : t('reconnecting')}
             </span>
           </header>
-          {pathname !== '/home' && pathname !== '/desk' && !map && <NeedsYou agents={agents.data ?? []} />}
+          {!map && <NeedsYou agents={agents.data ?? []} floating={pathname === '/desk'} />}
           {map ? (
             <Suspense fallback={null}>
               <Routes>
@@ -266,7 +270,7 @@ function Main({ user }: { user: User }) {
             </div>
           )}
           <TabBar />
-          {pathname !== '/desk' && <FloatingChat />}
+          <FloatingChat />
           <Asker />
         </SidebarInset>
       </SidebarProvider>
@@ -276,11 +280,13 @@ function Main({ user }: { user: User }) {
   )
 }
 
-// NeedsYou is a strip on every page but Início, which says the same in full,
-// while an agent asked for something only a person approves, waits for its
-// provider, failed, or stopped by itself: what a person should look at.
-function NeedsYou({ agents }: { agents: Agent[] }) {
+// NeedsYou is a strip on every page, floating over the desk, while an agent
+// asked for something only a person approves, waits for its provider,
+// failed, or stopped by itself: what a person should look at. The requests
+// open to be answered there.
+function NeedsYou({ agents, floating }: { agents: Agent[]; floating?: boolean }) {
   const now = useNow(30_000)
+  const [answering, setAnswering] = useState(false)
   const asked = (useApprovals().data ?? []).filter((a) => a.status === 'waiting')
   const needy = agents.filter((a) => turnState(a, now).needsYou)
   // An agent that stopped at a login or a captcha waits for a person too.
@@ -288,10 +294,20 @@ function NeedsYou({ agents }: { agents: Agent[] }) {
   const stuck = (browsers.data?.browsers ?? []).filter((b) => b.request)
   if (needy.length + asked.length + stuck.length === 0) return null
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6">
-      <div className="glass grid gap-1 px-4 py-2.5">
+    <div className={floating ? 'pointer-events-none absolute inset-x-0 top-14 z-10 mx-auto w-full max-w-3xl px-4' : 'mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6'}>
+      <div className="glass pointer-events-auto grid gap-1 px-4 py-2.5">
+        {answering && (
+          <Modal title={t('Requests waiting for you')} size="lg" onClose={() => setAnswering(false)}>
+            <div className="glass-list">
+              {asked.map((a) => (
+                <ApprovalRow key={a.id} approval={a} agents={agents} />
+              ))}
+              {asked.length === 0 && <p className="py-3 text-sm text-muted-foreground">{t('Nothing waiting now.')}</p>}
+            </div>
+          </Modal>
+        )}
         {asked.length > 0 && (
-          <Link to="/home" className="flex min-w-0 items-center gap-2 text-sm hover:underline">
+          <button type="button" onClick={() => setAnswering(true)} className="flex min-w-0 items-center gap-2 text-left text-sm hover:underline">
             <Sign kind="waiting" />
             <span className="max-w-full shrink-0 truncate font-medium text-ocre">
               {tn(asked.length, '1 request waiting for you to approve', '{n} requests waiting for you to approve')}
@@ -299,7 +315,7 @@ function NeedsYou({ agents }: { agents: Agent[] }) {
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
               {asked.map((a) => `${agents.find((x) => x.slug === a.agent_slug)?.name ?? a.agent_slug}: ${a.what}`).join(' · ')}
             </span>
-          </Link>
+          </button>
         )}
         {stuck.map((b) => (
           <Link key={b.slug} to={`/browsers/${b.slug}`} className="flex min-w-0 items-center gap-2 text-sm hover:underline">
@@ -370,7 +386,7 @@ function NewVersion() {
 // that floats over the foot of the page. The rest is in the menu, which its
 // last button opens.
 const tabs: { path: string; name: string; icon: LucideIcon }[] = [
-  { path: '/home', name: 'Home', icon: House },
+  { path: '/desk', name: 'Desk', icon: AppWindow },
   { path: '/agents', name: 'Agents', icon: Bot },
   { path: '/browsers', name: 'Browser', icon: Globe },
 ]
