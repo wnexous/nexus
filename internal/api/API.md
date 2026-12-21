@@ -1084,7 +1084,9 @@ POST /api/accounts/{slug}/call
   microsoft, https://graph.microsoft.com/ (like /v1.0/me/messages, /v1.0/me/drive/root/children,
   /v1.0/me/events). body is JSON, or a string sent as it is with its content_type. With save, a
   path in the files, an answer that worked goes there instead, as a file's content, like a Drive
-  file's (alt=media) or an attachment: up to 20 MB. A service refuses what the account didn't give.
+  file's (alt=media) or an Outlook attachment's (.../attachments/<id>/$value): up to 20 MB. A Gmail
+  attachment (.../messages/<id>/attachments/<id>) comes as JSON, its data in base64url: read it
+  without save. A service refuses what the account didn't give.
 
 ## Map
 
