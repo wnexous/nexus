@@ -19,6 +19,7 @@ import '@xyflow/react/dist/base.css'
 import {
   Bot,
   Globe,
+  Loader2,
   Maximize2,
   Minimize2,
   MousePointer2,
@@ -625,6 +626,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
   const item = data.item
   const frame = useRef<HTMLIFrameElement>(null)
   const [src] = useState(item.path)
+  const [there, setThere] = useState(false) // what it shows has come
   const shown = useRef(item.path) // where the frame is now
   const latest = useRef(item)
   useEffect(() => {
@@ -667,6 +669,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
       const d = e.data as { nexus?: string; path?: string }
       if (d?.nexus === 'open' && d.path) return go.current(d.path)
       if (d?.nexus !== 'route' || !d.path) return
+      setThere(true)
       shown.current = d.path
       if (d.path !== latest.current.path) save.current(latest.current.id, { path: d.path })
     }
@@ -712,7 +715,10 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
           <IconButton label={t('Close the window')} icon={X} className="size-7" onClick={() => board.remove(item.id)} />
         </span>
       </div>
-      <iframe ref={frame} src={src} title={board.names(item.path)} onLoad={watch} className="nodrag nowheel min-h-0 flex-1 border-0 bg-transparent" />
+      <div className="relative min-h-0 flex-1">
+        <iframe ref={frame} src={src} loading="lazy" title={board.names(item.path)} onLoad={watch} className="nodrag nowheel size-full border-0 bg-transparent" />
+        {!there && <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 -mt-2.5 -ml-2.5 size-5 animate-spin text-muted-foreground" />}
+      </div>
     </div>
     </>
   )
@@ -916,7 +922,7 @@ function AgentsBar({ agents }: { agents: Agent[] }) {
   return (
     <nav
       aria-label={t('Agents')}
-      className="glass-float absolute top-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 gap-1 overflow-auto rounded-3xl p-1.5 [scrollbar-width:none] md:top-1/2 md:left-3 md:max-h-[calc(100%-8rem)] md:max-w-none md:translate-x-0 md:-translate-y-1/2 md:flex-col"
+      className="glass-float absolute inset-x-0 top-3 z-20 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] gap-1 overflow-auto rounded-3xl p-1.5 [scrollbar-width:none] md:inset-x-auto md:top-1/2 md:left-3 md:mx-0 md:max-h-[calc(100%-8rem)] md:-translate-y-1/2 md:flex-col"
     >
       {agents.map((a) => {
         const state = turnState(a, now)

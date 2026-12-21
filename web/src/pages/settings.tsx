@@ -13,7 +13,7 @@ export default function Settings() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsType>('GET', '/settings') })
   return (
     <>
-      <PageTitle title={t('Settings')} />
+      <PageTitle title={t('General')} />
       {settings.data && <SettingsForm settings={settings.data} />}
     </>
   )
@@ -74,7 +74,7 @@ function SettingsForm({ settings }: { settings: SettingsType }) {
       <Field
         label={t('WhatsApp alerts')}
         hint={t(
-          'Nexus writes to you, without going through any agent, when an agent is left waiting for the provider, fails or stops by itself: <whatsapp>:<number>, as in sales:5541999990000 (the WhatsApp that sends, from Integrations, and the number that receives, with the country code). One alert per happening, starting with [Nexus]. Empty: the alerts only show in Events (nexus.agent.*) and in the band at the top of the pages.',
+          'Nexus writes to you, without going through any agent, when an agent is left waiting for the provider, fails or stops by itself: <whatsapp>:<number>, as in sales:5541999990000 (the WhatsApp that sends, from Integrations, and the number that receives, with the country code). One alert per happening, starting with [Nexus]. Empty: the alerts only show in Events (nexus.agent.*) and in the band over the canvas.',
         )}
       >
         <Input value={alerts} onChange={(e) => setAlerts(e.target.value)} placeholder="sales:5541999990000" className="font-mono" />
