@@ -339,6 +339,7 @@ func (s *Server) routes() []route {
 		{"PUT /api/whatsapps/{slug}", s.updateWhatsapp, all},
 		{"DELETE /api/whatsapps/{slug}", s.deleteWhatsapp, all},
 		{"GET /api/whatsapps/{slug}/status", s.whatsappStatus, all},
+		{"GET /api/whatsapps/{slug}/groups", s.whatsappGroups, all},
 		{"POST /api/whatsapps/{slug}/call", s.whatsappCall, all},
 		{"GET /api/instagrams", s.listInstagrams, all},
 		{"POST /api/instagrams", s.createInstagram, all},

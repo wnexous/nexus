@@ -26,8 +26,8 @@ export default {
   None: 'Nenhum',
   '(off)': '(desligado)',
   'Working folder': 'Pasta de trabalho',
-  'Its commands in this environment start here, like a program opened in a folder. It locks nothing: it can leave. Empty is the home folder. The folder must exist on the server.':
-    'Os comandos dele nesse ambiente começam aqui, como um programa aberto numa pasta. Não trava nada: ele pode sair. Vazio é a home. A pasta precisa existir no servidor.',
+  'Its commands in this environment start here, like a program opened in a folder. It locks nothing: it can leave. Empty is the home folder. The folder must exist on the server. With an engine of the Claude Agent SDK, the CLAUDE.md and the .claude folder there also apply to it, hooks included.':
+    'Os comandos dele nesse ambiente começam aqui, como um programa aberto numa pasta. Não trava nada: ele pode sair. Vazio é a home. A pasta precisa existir no servidor. Num motor do Claude Agent SDK, o CLAUDE.md e a pasta .claude que estiverem ali também valem pra ele, com os hooks.',
   '~/project': '~/projeto',
   'The events that reach it, besides those directed to it: each line is an event, of anyone or of one person or agent only. chat from an agent is what it says in the chat. Takes *, as in order.*, or just * for all of them. Each event is a call to the model.':
     'Os eventos que chegam nele, além dos direcionados a ele: cada linha é um evento, de qualquer um ou de uma pessoa ou agente só. chat de um agente é o que ele diz no chat. Aceita *, como em pedido.*, ou só * pra todos. Cada evento é uma chamada ao modelo.',

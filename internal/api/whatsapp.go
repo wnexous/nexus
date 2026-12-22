@@ -215,6 +215,20 @@ func (s *Server) whatsappStatus(_ http.ResponseWriter, r *http.Request) (any, er
 	return status, nil
 }
 
+// whatsappGroups are the groups the number is in, without who is in each:
+// that is most of what Evolution Go says of them.
+func (s *Server) whatsappGroups(_ http.ResponseWriter, r *http.Request) (any, error) {
+	w, e, err := s.number(r)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := e.Groups(r.Context(), w.Token)
+	if err != nil {
+		return nil, evolutionFailed(err)
+	}
+	return map[string]any{"groups": groups}, nil
+}
+
 // whatsappCall calls any route of Evolution Go as the number: all it does is
 // there.
 func (s *Server) whatsappCall(_ http.ResponseWriter, r *http.Request) (any, error) {

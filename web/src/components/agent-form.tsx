@@ -174,7 +174,7 @@ function Form(props: { agent?: Agent; profile?: Profile; engines: Engine[]; envi
           <Field
             label={t('Working folder')}
             hint={t(
-              'Its commands in this environment start here, like a program opened in a folder. It locks nothing: it can leave. Empty is the home folder. The folder must exist on the server.',
+              'Its commands in this environment start here, like a program opened in a folder. It locks nothing: it can leave. Empty is the home folder. The folder must exist on the server. With an engine of the Claude Agent SDK, the CLAUDE.md and the .claude folder there also apply to it, hooks included.',
             )}
           >
             <Input

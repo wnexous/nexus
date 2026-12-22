@@ -41,6 +41,8 @@ const (
 type Runner struct {
 	Pool  *pgxpool.Pool
 	Files files.Store // where the media that arrives goes; nil for none
+
+	groups groupNames
 }
 
 // numbers are the enabled numbers, by instance, and how the WebSocket is.
@@ -310,6 +312,9 @@ func (r *Runner) handle(ctx context.Context, q *db.Queries, e Evolution, nums *n
 	if up, says := connection(p.Event); says {
 		q.WhatsappConnected(ctx, db.WhatsappConnectedParams{Slug: w.Slug, Connected: up})
 	}
+	if p.Event == "GroupInfo" {
+		r.groupChanged(w, p.Data)
+	}
 	kind, fields := Parse(w.Slug, p.Event, p.Data)
 	if kind == "" || !slices.Contains(w.Kinds, kind) {
 		return nil
@@ -318,6 +323,7 @@ func (r *Runner) handle(ctx context.Context, q *db.Queries, e Evolution, nums *n
 		var m struct{ Message json.RawMessage }
 		json.Unmarshal(p.Data, &m)
 		_, inlined := inline(m.Message)
+		r.group(ctx, e, w, fields)
 		r.media(ctx, q, e, w, fields, inlined)
 	}
 	Lean(fields)

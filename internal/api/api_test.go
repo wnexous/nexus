@@ -1985,6 +1985,10 @@ func TestWhatsapp(t *testing.T) {
 
 	var status struct{ Connected bool }
 	c.do("GET", "/api/whatsapps/zap/status", nil, 200, &status)
+	evo.NameGroup("Loja do bairro")
+	if got := c.do("GET", "/api/whatsapps/zap/groups", nil, 200, nil); !strings.Contains(string(got), `{"groups":[{"jid":"`+evotest.GroupJID+`","name":"Loja do bairro","participants":2}]}`) {
+		t.Errorf("groups: %s", got)
+	}
 	var sent struct {
 		Status int
 		Body   struct {

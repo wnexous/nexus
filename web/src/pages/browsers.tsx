@@ -729,7 +729,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
             </>
           )}
         </div>
-        <span className="flex min-h-8 items-center">{actions}</span>
+        <span className="flex min-h-8 items-center pointer-coarse:min-h-11">{actions}</span>
       </div>
       {elsewhere && (
         <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">

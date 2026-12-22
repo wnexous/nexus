@@ -1074,7 +1074,8 @@ message (what arrives), sent (what the number sends, from Nexus or from the phon
 presence, archive, history, call, connection, label, contact, profile, group and channel. A
 message has chat, from, name, id, from_me, group, time, type, media, text, and message as
 Evolution Go sends it; from_alt is the sender's other address (a number or a LID), quoted is the
-message it answers ({id, from, text}), and edit says it edits one. The others have event and data.
+message it answers ({id, from, text}), edit says it edits one, and group_name is the name of the
+group it is in. The others have event and data.
 What only WhatsApp's apps use is left out of message and data: keys, hashes, thumbnails, where the
 media is on WhatsApp's servers, and any other text of more than 400 characters with no spaces; a
 message whose media wasn't kept stays whole. WhatsApp sends the HD version of a video apart from
@@ -1165,6 +1166,10 @@ DELETE /api/whatsapps/{slug}
 
 GET /api/whatsapps/{slug}/status
 : {connected, logged_in, name}, from the server.
+
+GET /api/whatsapps/{slug}/groups
+: {groups: [{jid, name, participants}]}: the groups the number is in, and how many people are in each.
+  To send to one, its jid is the to. Who is in it, POST /group/info {groupJid} says, by the route below.
 
 POST /api/whatsapps/{slug}/call
 : {method, path, body}: calls any route of Evolution Go as the number, and answers {status, body}.

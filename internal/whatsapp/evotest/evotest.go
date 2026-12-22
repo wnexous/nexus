@@ -27,6 +27,7 @@ type Server struct {
 	calls     []Call
 	sockets   []*websocket.Conn // broadcast ones
 	opened    chan struct{}
+	groupName string
 }
 
 // Instance is one on the server, with the fields /instance/all has.
@@ -55,6 +56,25 @@ func New(t *testing.T) *Server {
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// GroupJID is the one group there is, which every instance is in.
+const GroupJID = "120363000000000001@g.us"
+
+// NameGroup gives the group another name.
+func (s *Server) NameGroup(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groupName = name
+}
+
+func (s *Server) group() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return map[string]any{
+		"JID": GroupJID, "Name": s.groupName, "Topic": "avisos", "ParticipantCount": 0,
+		"Participants": []map[string]any{{"JID": "5511988887777@s.whatsapp.net"}, {"JID": "5511977776666@s.whatsapp.net"}},
+	}
 }
 
 // Add puts an instance on the server, linked to a number.
@@ -153,6 +173,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		c := in.Connected
 		s.mu.Unlock()
 		answer(200, map[string]any{"Connected": c, "LoggedIn": c, "Name": "Teste"})
+	case route == "GET /group/list":
+		answer(200, []map[string]any{s.group()})
+	case route == "POST /group/info":
+		if !strings.Contains(string(body), `"groupJid":"`+GroupJID+`"`) {
+			answer(500, "that group does not exist")
+			return
+		}
+		answer(200, s.group())
 	case route == "POST /message/downloadmedia":
 		// Media of each kind, as Evolution Go answers: a data URL.
 		media := map[string]string{

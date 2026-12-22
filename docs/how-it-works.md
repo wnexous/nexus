@@ -42,7 +42,7 @@ An engine is the loop that makes an agent think, on a model of a provider. Engin
 How the engines fit together:
 
 - **The motor.** It is a separate service. Nexus calls it for each turn and serves its own tools to the engine as an MCP server.
-- **Agents on an environment.** An agent on the Claude Agent SDK that works in an environment has Claude Code started there, over SSH, in its folder.
+- **Agents on an environment.** An agent on the Claude Agent SDK that works in an environment has Claude Code started there, over SSH, in its folder. What the folder says of itself applies to every turn, as when a person opens Claude Code in it: its `CLAUDE.md`, and the hooks and other settings of its `.claude/settings.json`. The settings of the server's user don't.
 - **Versions.** The motor carries the newest version of each engine at the time it was built. An environment needs at least the motor's Claude Code: the Environments page has a button to install it.
 - **Instructions.** An engine may have instructions of its own, which take the place of its maker's (Claude Code's, Codex's).
 - **Prompt cache.** Claude Code records its system prompt once per conversation, so the prompt cache holds from one turn to the next. When what Nexus says at the start changes later, Nexus tells the agent in a message.
