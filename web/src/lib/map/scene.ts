@@ -2368,7 +2368,8 @@ export class MapScene {
     this.renderer.shadowMap.needsUpdate = this.shade || shading || (working && t - this.shaded > 0.1)
     if (this.renderer.shadowMap.needsUpdate) this.shaded = t
     // Frames drawn one after another tell how fast the map can go.
-    if (this.streak && !falling) this.gauge(t - this.drawn)
+    // A long time between two is a rest, as out of sight, and not a slow map.
+    if (this.streak && !falling && t - this.drawn < 0.5) this.gauge(t - this.drawn)
     this.streak = true
     this.dirty = this.shade = false
     this.drawn = t
