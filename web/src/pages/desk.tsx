@@ -1155,6 +1155,21 @@ function Cursor({ x, y, name, color, agent }: { x: number; y: number; name: stri
   )
 }
 
+// The pages of the windows in sight load first; then those of the others, one
+// after another, so that they are there when someone gets to them.
+let queued = 0 // how many windows there are
+function useTurn() {
+  const [come, setCome] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setCome(true), 1500 + 250 * queued++)
+    return () => {
+      queued--
+      window.clearTimeout(timer)
+    }
+  }, [])
+  return come
+}
+
 // Window is a page of Nexus in a frame. Where its page goes, the window
 // goes for everyone.
 function WindowNode({ data, selected }: NodeProps<ItemNode>) {
@@ -1163,6 +1178,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [src] = useState(item.path)
   const [there, setThere] = useState(false) // what it shows has come
+  const turn = useTurn()
   const shown = useRef(item.path) // where the frame is now
   const latest = useRef(item)
   useEffect(() => {
@@ -1295,7 +1311,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
         </span>
       </div>
       <div className="canvas-page relative min-h-0 flex-1">
-        <iframe ref={frame} src={src} loading="lazy" title={name} onLoad={watch} className="nodrag nowheel size-full border-0 bg-transparent" />
+        <iframe ref={frame} src={src} loading={turn ? 'eager' : 'lazy'} title={name} onLoad={watch} className="nodrag nowheel size-full border-0 bg-transparent" />
         {!full && <Cover item={item} />}
         {!there && <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 -mt-2.5 -ml-2.5 size-5 animate-spin text-muted-foreground" />}
       </div>
