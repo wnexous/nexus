@@ -490,7 +490,7 @@ function Chat(props: {
           <Textarea
             className="max-h-40 min-h-11 rounded-[1.375rem]"
             aria-label={t('Content')}
-            title={t('Enter sends, Shift+Enter breaks the line.')}
+            title={touch() ? undefined : t('Enter sends, Shift+Enter breaks the line.')}
             placeholder={agent ? t('Message {name}', { name: agent.name }) : t('Message whoever listens')}
             rows={1}
             value={text}
@@ -502,7 +502,8 @@ function Chat(props: {
               }
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+              if (!touch() || e.ctrlKey || e.metaKey) {
                 e.preventDefault()
                 e.currentTarget.form?.requestSubmit()
               }
@@ -519,6 +520,10 @@ function Chat(props: {
     </>
   )
 }
+
+// touch tells a phone or a tablet, whose keyboard has no Shift+Enter: there
+// Enter breaks the line, and only the button sends.
+const touch = () => window.matchMedia('(pointer: coarse)').matches
 
 // groupGap is how far apart two messages of the same one may be and still go
 // together, under one name.
