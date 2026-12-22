@@ -852,7 +852,7 @@ func TestDriveOpenCode(t *testing.T) {
 		len(s.Auth) != 1 || s.Auth["key"] != "sk-deep" || s.Instructions != "OWNER-INSTRUCTIONS" || strings.Contains(s.System, "OWNER-INSTRUCTIONS") {
 		t.Errorf("the run began with %+v, provider %+v", s, s.Provider)
 	}
-	if strings.Contains(s.System, "mcp__nexus__") || !strings.Contains(s.System, "speak to people only with emit.") {
+	if strings.Contains(s.System, "mcp__nexus__") || !strings.Contains(s.System, "speak to people only with emit, and in a question with question_say.") {
 		t.Errorf("the system says: %s", s.System)
 	}
 	if status, reason := lastTurn(t, pool, "ana"); status != "done" {

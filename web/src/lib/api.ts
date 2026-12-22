@@ -1,3 +1,4 @@
+import type { Sent } from '@/lib/attachments'
 import { t } from '@/lib/i18n'
 
 // User is who is logged in. must_change: its password was chosen by someone
@@ -76,6 +77,35 @@ export type Task = {
   created_at: string
   updated_at: string
   done_at: string | null
+}
+
+// What someone needs of someone else to go on: a conversation that waits for
+// one of the two until it closes.
+export type Question = {
+  id: number
+  title: string
+  asker: string // a handle
+  asked: string // a handle
+  status: 'waiting' | 'resolved' | 'cancelled'
+  waiting_for: string // the handle of who speaks next, "" once closed
+  task_id: number | null
+  closed_by: string
+  created_at: string
+  updated_at: string
+  closed_at: string | null
+}
+
+// A question in the list, with the last thing said in it.
+export type QuestionLine = Question & { last_author: string; last_text: string; last_files: Sent[] }
+
+export type QuestionMessage = {
+  id: number
+  question_id: number
+  author: string // a handle
+  text: string
+  files: Sent[]
+  options: string[] // answers ready to be chosen
+  created_at: string
 }
 
 export type TaskNote = { id: number; task_id: number; author: string; text: string; created_at: string }

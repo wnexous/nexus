@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Mark } from '@/components/brand'
 import { Choice } from '@/components/choices'
 import { Field, FormDialog, WindowHead } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
+import { Owners } from '@/components/owners'
 import { Who } from '@/components/profile'
 import { useProfiles } from '@/lib/profiles'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,7 @@ import { Modal } from '@/components/modal'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
-import { api, type Profile, type Task, type TaskNote, type TaskStatus, type User } from '@/lib/api'
+import { api, type Profile, type QuestionLine, type Task, type TaskNote, type TaskStatus, type User } from '@/lib/api'
 import { locale, T, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { ask, askText } from '@/components/confirm'
@@ -151,14 +152,6 @@ export default function Tasks() {
   )
 }
 
-function Owners({ profiles, me }: { profiles: Profile[]; me: string }) {
-  return profiles.map((p) => (
-    <NativeSelectOption key={p.handle} value={p.handle}>
-      {p.handle === me ? t('{name} (me)', { name: p.name }) : p.kind === 'agent' ? t('{name} (agent)', { name: p.name }) : p.name}
-    </NativeSelectOption>
-  ))
-}
-
 function NewTask({ profiles, me, onClose }: { profiles: Profile[]; me: string; onClose: () => void }) {
   const client = useQueryClient()
   const create = useMutation({
@@ -191,6 +184,7 @@ function TaskDialog({ id, profiles, onClose }: { id: number; profiles: Profile[]
   const client = useQueryClient()
   const me = client.getQueryData<User | null>(['me'])?.handle ?? ''
   const whole = useQuery({ queryKey: ['tasks', id], queryFn: () => api<{ task: Task; notes: TaskNote[] }>('GET', `/tasks/${id}`) })
+  const questions = useQuery({ queryKey: ['questions', 'task', id], queryFn: () => api<QuestionLine[]>('GET', `/questions?task=${id}`) })
   const refresh = () => client.invalidateQueries({ queryKey: ['tasks'] })
   const save = useMutation({
     mutationFn: (fields: object) => api('PUT', `/tasks/${id}`, fields),
@@ -276,6 +270,19 @@ function TaskDialog({ id, profiles, onClose }: { id: number; profiles: Profile[]
               </Button>
             </div>
           </form>
+
+          {!!questions.data?.length && (
+            <section className="grid gap-1 border-t pt-4">
+              <h3 className="label-caps mb-1 text-muted-foreground">{t('Questions about it')}</h3>
+              {questions.data.map((q) => (
+                <Link key={q.id} to={'/questions?id=' + q.id} className="flex min-w-0 items-center gap-2 py-1 text-sm hover:underline">
+                  <span className="mono shrink-0 text-xs text-muted-foreground">Q-{q.id}</span>
+                  <span className={cn('min-w-0 flex-1 truncate', q.status !== 'waiting' && 'text-muted-foreground')}>{q.title}</span>
+                  {q.status === 'waiting' && <Who handle={q.waiting_for} size={14} className="shrink-0 text-xs text-ocre" />}
+                </Link>
+              ))}
+            </section>
+          )}
 
           <section className="grid gap-3 border-t pt-4">
             <h3 className="label-caps text-muted-foreground">{t('What was said')}</h3>

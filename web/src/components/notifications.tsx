@@ -35,7 +35,7 @@ export function Notifications() {
         <span className="flex items-center gap-1 text-sm font-medium">
           {t('Notifications on this device')}
           <Info title={t('Notifications on this device')}>
-            <p>{t('When an agent answers you, or needs you: asks for approval, for help in a browser, or fails. They come with Nexus closed too, and a touch opens the place.')}</p>
+            <p>{t('When an agent answers you, or needs you: asks you a question, for approval, for help in a browser, or fails. They come with Nexus closed too, and a touch opens the place.')}</p>
             <p>{t('Each device is turned on by itself, and stops when you log out of it. The text goes by the maker of the browser (Google, Apple or Mozilla), encrypted so that only this device reads it.')}</p>
           </Info>
         </span>

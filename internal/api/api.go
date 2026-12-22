@@ -215,6 +215,12 @@ func (s *Server) routes() []route {
 		{"DELETE /api/tasks/{id}", s.deleteTask, all},
 		{"POST /api/tasks/{id}/notes", s.addTaskNote, all},
 
+		{"GET /api/questions", s.listQuestions, all},
+		{"POST /api/questions", s.createQuestion, all},
+		{"GET /api/questions/{id}", s.getQuestion, all},
+		{"POST /api/questions/{id}/messages", s.sayInQuestion, all},
+		{"POST /api/questions/{id}/close", s.closeQuestion, all},
+
 		{"GET /api/approvals", s.listApprovals, all},
 		{"GET /api/approvals/{id}", s.getApproval, all},
 

@@ -457,6 +457,31 @@ type PushState struct {
 	Seen       int64  `json:"seen"`
 }
 
+type Question struct {
+	ID         int64      `json:"id"`
+	Title      string     `json:"title"`
+	Asker      string     `json:"asker"`
+	Asked      string     `json:"asked"`
+	Status     string     `json:"status"`
+	WaitingFor string     `json:"waiting_for"`
+	TaskID     *int64     `json:"task_id"`
+	ParentIds  []string   `json:"parent_ids"`
+	ClosedBy   string     `json:"closed_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	ClosedAt   *time.Time `json:"closed_at"`
+}
+
+type QuestionMessage struct {
+	ID         int64           `json:"id"`
+	QuestionID int64           `json:"question_id"`
+	Author     string          `json:"author"`
+	Text       string          `json:"text"`
+	Files      json.RawMessage `json:"files"`
+	Options    []string        `json:"options"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
 type Secret struct {
 	ID    int64  `json:"id"`
 	Key   string `json:"key"`

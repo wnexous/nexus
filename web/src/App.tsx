@@ -3,6 +3,7 @@ import {
   Activity,
   Blocks,
   Bot,
+  CircleHelp,
   Clock,
   Cpu,
   Eye,
@@ -22,26 +23,22 @@ import {
   Users as UsersIcon,
   Webhook,
 } from 'lucide-react'
-import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { ApprovalRow } from '@/components/approvals'
+import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Sign } from '@/components/brand'
 import { ChatPage, FloatingChat, useChatRoom } from '@/components/chat'
 import { Asker } from '@/components/confirm'
 import { Empty } from '@/components/form'
-import { Modal } from '@/components/modal'
 import { type Section, SettingsWindow } from '@/components/settings-window'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { useApprovals } from '@/lib/approvals'
-import { type Agent, api, ApiError, type Browsers, type Profile, type User } from '@/lib/api'
+import { api, ApiError, type Profile, type User } from '@/lib/api'
 import { useLive } from '@/lib/events'
 import { tell, useTall } from '@/lib/frame'
-import { language, setLanguage, t, tn } from '@/lib/i18n'
+import { language, setLanguage, t } from '@/lib/i18n'
 import { Looks, looksFor } from '@/lib/marks'
 import { shortcutOf } from '@/lib/keys'
 import { framed, general, openWindow, placeOf, settingsAt, settingsHash } from '@/lib/places'
 import { onTouch, stayOn } from '@/lib/push'
-import { turnState, useNow } from '@/lib/turns'
 import AgentPage from '@/pages/agent'
 import Agents from '@/pages/agents'
 import { BrowserWindow } from '@/pages/browsers'
@@ -58,6 +55,7 @@ import Memories from '@/pages/memories'
 import Now from '@/pages/now'
 import { PhoneWindow } from '@/pages/phones'
 import Providers from '@/pages/providers'
+import Questions from '@/pages/questions'
 import Secrets from '@/pages/secrets'
 import Sentinels from '@/pages/sentinels'
 import Settings from '@/pages/settings'
@@ -82,6 +80,7 @@ const windows: Page[] = [
   { path: '/usage', name: 'Spending', icon: Gauge, element: <Spending /> },
   { path: '/chat', name: 'Chat', icon: MessageSquare, element: <ChatPage /> },
   { path: '/tasks', name: 'Tasks', icon: SquareKanban, element: <Tasks /> },
+  { path: '/questions', name: 'Questions', icon: CircleHelp, element: <Questions /> },
   { path: '/files', name: 'Files', icon: Folder, element: <Files /> },
   { path: '/events', name: 'Events', icon: List, element: <Events /> },
   { path: '/map', name: 'Map', icon: MapIcon, element: <MapPage /> },
@@ -176,9 +175,9 @@ function Framed() {
     window.addEventListener('keydown', pressed)
     return () => window.removeEventListener('keydown', pressed)
   }, [])
-  // The map, the chat, an agent, a browser and a phone take the whole window;
+  // The map, the chat, the questions, an agent, a browser and a phone take the whole window;
   // the rest is a sheet with a margin.
-  const whole = /^\/(map|chat|agents|browsers|phones)(\/|$)/.test(pathname)
+  const whole = /^\/(map|chat|questions|agents|browsers|phones)(\/|$)/.test(pathname)
   const tall = useTall()
   const place = placeOf(pathname + search)
   if (place && place.path !== pathname + search) return <Navigate to={place.path} replace />
@@ -209,7 +208,6 @@ const openable = windows.map(({ path, name, icon }) => ({ path, name, icon }))
 function Around({ user, connected }: { user: User; connected: boolean }) {
   const { pathname, search, hash } = useLocation()
   const navigate = useNavigate()
-  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   useEffect(() => void stayOn(user.handle), [user.handle])
   useEffect(() => onTouch(navigate), [navigate])
   // Any address is something on the canvas: it opens there, and the address
@@ -229,14 +227,13 @@ function Around({ user, connected }: { user: User; connected: boolean }) {
         <Suspense fallback={null}>
           <Desk windows={openable} sections={sections.flat()} />
         </Suspense>
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 mx-auto grid w-full max-w-3xl justify-items-center gap-2 px-4 pt-16 md:pt-3">
-          {!connected && (
+        {!connected && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center px-4 pt-18 md:pt-3">
             <span className="glass-pill label-caps pointer-events-auto flex h-9 items-center gap-2 px-3 text-destructive" role="status">
               <Sign kind="down" /> {t('reconnecting')}
             </span>
-          )}
-          <NeedsYou agents={agents.data ?? []} />
-        </div>
+          </div>
+        )}
       </main>
       <FloatingChat />
       {at && (
@@ -248,68 +245,5 @@ function Around({ user, connected }: { user: User; connected: boolean }) {
         </SettingsWindow>
       )}
     </>
-  )
-}
-
-// NeedsYou is a strip over the canvas while an agent asked for something
-// only a person approves, waits for its provider, failed, or stopped by
-// itself: what a person should look at. The requests open to be answered
-// there.
-function NeedsYou({ agents }: { agents: Agent[] }) {
-  const now = useNow(30_000)
-  const [answering, setAnswering] = useState(false)
-  const asked = (useApprovals().data ?? []).filter((a) => a.status === 'waiting')
-  const needy = agents.filter((a) => turnState(a, now).needsYou)
-  // An agent that stopped at a login or a captcha waits for a person too.
-  const browsers = useQuery({ queryKey: ['browsers'], queryFn: () => api<Browsers>('GET', '/browsers') })
-  const stuck = (browsers.data?.browsers ?? []).filter((b) => b.request)
-  if (needy.length + asked.length + stuck.length === 0) return null
-  return (
-    <div className="glass-float pointer-events-auto grid w-full gap-1 rounded-2xl px-4 py-2.5">
-        {answering && (
-          <Modal title={t('Requests waiting for you')} size="lg" onClose={() => setAnswering(false)}>
-            <div className="glass-list">
-              {asked.map((a) => (
-                <ApprovalRow key={a.id} approval={a} agents={agents} />
-              ))}
-              {asked.length === 0 && <p className="py-3 text-sm text-muted-foreground">{t('Nothing waiting now.')}</p>}
-            </div>
-          </Modal>
-        )}
-        {asked.length > 0 && (
-          <button type="button" onClick={() => setAnswering(true)} className="flex min-w-0 items-center gap-2 text-left text-sm hover:underline">
-            <Sign kind="waiting" />
-            <span className="max-w-full shrink-0 truncate font-medium text-ocre">
-              {tn(asked.length, '1 request waiting for you to approve', '{n} requests waiting for you to approve')}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {asked.map((a) => `${agents.find((x) => x.slug === a.agent_slug)?.name ?? a.agent_slug}: ${a.what}`).join(' · ')}
-            </span>
-          </button>
-        )}
-        {stuck.map((b) => (
-          <Link key={b.slug} to={`/browsers/${b.slug}`} className="flex min-w-0 items-center gap-2 text-sm hover:underline">
-            <Sign kind="waiting" />
-            <span className="max-w-[70%] min-w-0 truncate font-medium text-ocre">
-              {t('{agent} asked for help in the browser {browser}', {
-                agent: agents.find((a) => a.slug === b.request?.agent_slug)?.name ?? b.request?.agent_slug ?? '',
-                browser: b.name,
-              })}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{b.request?.reason}</span>
-          </Link>
-        ))}
-        {needy.map((a) => {
-          const state = turnState(a, now)
-          return (
-            <Link key={a.slug} to={`/agents/${a.slug}`} className="flex min-w-0 items-center gap-2 text-sm hover:underline">
-              <Sign kind={state.sign} />
-              <span className="max-w-[45%] min-w-0 truncate font-medium">{a.name}</span>
-              <span className={`shrink-0 ${state.tone}`}>{state.word}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{state.detail}</span>
-            </Link>
-          )
-        })}
-    </div>
   )
 }

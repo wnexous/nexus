@@ -18,6 +18,7 @@ import {
 import '@xyflow/react/dist/base.css'
 import {
   Bot,
+  CircleHelp,
   Copy,
   FoldVertical,
   Frame,
@@ -75,6 +76,7 @@ import { kinds as environmentKinds } from '@/pages/environments/kinds'
 import { PhoneForm } from '@/pages/phones'
 import { hash, Looks, markColors } from '@/lib/marks'
 import { fullAt, fullHash, onOpenWindow, openWindow, thingOf } from '@/lib/places'
+import { useWaiting } from '@/lib/questions'
 import { isOpen, turnState, useNow } from '@/lib/turns'
 
 // The desk is Nexus: one endless canvas that everyone shares, with windows,
@@ -942,6 +944,7 @@ function Stage({ windows, sections }: Known) {
           <Panel position="bottom-center" className="canvas-tools">
             <div className="glass-float flex items-center gap-1 rounded-full p-1.5">
               <WindowMenu groups={openable} />
+              <QuestionsButton />
               <IconButton label={t('Note')} icon={StickyNote} onClick={() => note()} />
               <IconButton label={t('Area')} icon={Frame} hint={t('Area: a named ground that takes its windows along')} className="max-md:hidden" onClick={() => area()} />
               <IconButton label={t('Search')} icon={SearchIcon} hint={t('Search: Ctrl+K')} onClick={() => setSearching(true)} />
@@ -1569,6 +1572,21 @@ function WindowMenu({ groups }: { groups: Group[] }) {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  )
+}
+
+// QuestionsButton opens what waits for the person, and says how much does.
+function QuestionsButton() {
+  const { count } = useWaiting()
+  return (
+    <span className="relative inline-flex">
+      <IconButton label={t('Questions')} icon={CircleHelp} to="/questions" hint={count ? t('Questions: {n} waiting for you', { n: count }) : undefined} />
+      {count > 0 && (
+        <span className="pointer-events-none absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-ocre px-1 text-[10px] font-semibold text-ink-0">
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </span>
   )
 }
 

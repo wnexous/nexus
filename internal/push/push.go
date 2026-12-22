@@ -257,7 +257,33 @@ func (p *Pusher) look(ctx context.Context, sending *sync.WaitGroup) error {
 func (p *Pusher) tell(ctx context.Context, sending *sync.WaitGroup, e db.EventFeed) error {
 	m := Message{Tag: e.ID, Body: Text(e.Context)}
 	var people []string // none: everyone
-	if slug, ok := strings.CutPrefix(e.Source, "agent:"); ok {
+	if rest, ok := strings.CutPrefix(e.EventType, "question."); ok {
+		// For whom it names, a person: an agent has no device.
+		var q struct {
+			Question string `json:"question"`
+			Title    string `json:"title"`
+			By       string `json:"by"`
+			Text     string `json:"text"`
+			Files    []any  `json:"files"`
+		}
+		if json.Unmarshal([]byte(e.Context), &q) != nil {
+			return nil
+		}
+		to, kind, _ := cutLast(rest, ".")
+		if q.Text == "" && len(q.Files) == 0 {
+			if kind != "new" {
+				return nil // it closed, with nothing said
+			}
+			m.Body = "" // the title says it all
+		}
+		people = []string{to}
+		m.Title, m.Path = q.By+": "+q.Title, "/questions?id="+strings.TrimPrefix(q.Question, "Q-")
+		if profile, err := p.q.GetProfile(ctx, q.By); err == nil {
+			m.Title = profile.Name + ": " + q.Title
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	} else if slug, ok := strings.CutPrefix(e.Source, "agent:"); ok {
 		var err error
 		if people, err = p.q.WhoAsked(ctx, db.WhoAskedParams{Parents: e.ParentIds, EventType: e.EventType}); err != nil {
 			return err
@@ -279,8 +305,11 @@ func (p *Pusher) tell(ctx context.Context, sending *sync.WaitGroup, e db.EventFe
 			return nil // it goes on by itself
 		}
 		m.Title, m.Path = "Nexus", "/"
-		if kind == "failed" {
+		switch kind {
+		case "failed":
 			m.Path = "/agents/" + about
+		case "approval", "navegador":
+			m.Path = "/questions" // where a person answers it
 		}
 	}
 	devices, err := p.q.PushDevices(ctx, people)

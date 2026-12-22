@@ -159,7 +159,7 @@ function turned(client: QueryClient, turn: Turn) {
   client.invalidateQueries({ queryKey: ['turns', turn.agent_slug] })
 }
 
-function receive(client: QueryClient, e: Event | { turn: Turn } | { task: string } | { approval: string } | { browser: string } | { phone: string }) {
+function receive(client: QueryClient, e: Event | { turn: Turn } | { task: string } | { question: string } | { approval: string } | { browser: string } | { phone: string }) {
   if ('turn' in e) return turned(client, e.turn)
   if ('phone' in e) {
     client.invalidateQueries({ queryKey: ['phones'] })
@@ -171,6 +171,10 @@ function receive(client: QueryClient, e: Event | { turn: Turn } | { task: string
   }
   if ('approval' in e) {
     client.invalidateQueries({ queryKey: ['approvals'] })
+    return
+  }
+  if ('question' in e) {
+    client.invalidateQueries({ queryKey: ['questions'] })
     return
   }
   if ('task' in e) {

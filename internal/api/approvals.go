@@ -58,8 +58,8 @@ func (s *Server) asks(w http.ResponseWriter, r *http.Request, what agent.Words, 
 			name = a.Name
 		}
 		agent.Notice(r.Context(), s.q, slug, "approval", agent.Words{
-			EN: fmt.Sprintf("%s asked to %s (A-%d). It only runs if you approve it, on Home.", name, what.EN, asked.ID),
-			PT: fmt.Sprintf("%s pediu pra %s (A-%d). Só roda se você aprovar, no Início.", name, what.PT, asked.ID),
+			EN: fmt.Sprintf("%s asked to %s (A-%d). It only runs if you approve it, in Questions.", name, what.EN, asked.ID),
+			PT: fmt.Sprintf("%s pediu pra %s (A-%d). Só roda se você aprovar, em Perguntas.", name, what.PT, asked.ID),
 		}.In(lang))
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { FileText, List, SquareKanban } from 'lucide-react'
+import { CircleHelp, FileText, List, SquareKanban } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { Mark } from '@/components/brand'
 import { Source } from '@/components/event'
 import type { Group, Thing } from '@/components/search'
-import { api, type Event, memoryOf, type Task } from '@/lib/api'
+import { api, type Event, memoryOf, type QuestionLine, type Task } from '@/lib/api'
 import { preview } from '@/lib/attachments'
 import { locale, t } from '@/lib/i18n'
 import { openWindow } from '@/lib/places'
@@ -16,8 +16,8 @@ const most = 5 // of each kind
 
 type Found = { results: { path: string; title: string; text: string; lines: string }[] }
 
-// useSaid is what was said in the events, and is written in the tasks and
-// the files, with the words of find: each kind comes when it is ready.
+// useSaid is what was said in the events, and is written in the tasks,
+// the questions and the files, with the words of find: each kind comes when it is ready.
 export function useSaid(find: string): { groups: Group[]; searching: boolean } {
   const typed = find.trim()
   const asked = useLate(typed)
@@ -32,6 +32,7 @@ export function useSaid(find: string): { groups: Group[]; searching: boolean } {
   })
   const events = useQuery(ask<Event[]>('events', '/events?'))
   const tasks = useQuery(ask<Task[]>('tasks', '/tasks?'))
+  const questions = useQuery(ask<QuestionLine[]>('questions', '/questions?'))
   const files = useQuery(ask<Found>('files', '/search?'))
   const profiles = useProfiles()
   const navigate = useNavigate()
@@ -72,7 +73,7 @@ export function useSaid(find: string): { groups: Group[]; searching: boolean } {
     said.push({ key: 'events-all', name: t('All that say it'), face: <List className="size-4" />, go: () => openWindow('/events?' + new URLSearchParams({ q: asked })) })
   }
   return {
-    searching: events.isFetching || tasks.isFetching || files.isFetching,
+    searching: events.isFetching || tasks.isFetching || questions.isFetching || files.isFetching,
     groups: [
       { name: t('Conversations'), things: said },
       {
@@ -84,6 +85,17 @@ export function useSaid(find: string): { groups: Group[]; searching: boolean } {
           note: `T-${task.id} · ${nameOf(task.owner)}`,
           text: text([task.body, task.result].filter(Boolean).join(' · ')),
           go: () => openWindow('/tasks?id=' + task.id),
+        })),
+      },
+      {
+        name: t('Questions'),
+        things: (questions.data ?? []).slice(0, most).map((q) => ({
+          key: 'question-' + q.id,
+          name: q.title,
+          face: <CircleHelp className="size-4" />,
+          note: `Q-${q.id} · ${nameOf(q.asker)}`,
+          text: text(q.last_text),
+          go: () => openWindow('/questions?id=' + q.id),
         })),
       },
       {

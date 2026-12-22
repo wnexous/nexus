@@ -2381,6 +2381,170 @@ func TestAgentsAndTasks(t *testing.T) {
 	turn("ana")
 }
 
+// A question is a conversation between two profiles that waits for one of
+// them until it is closed, and holds the task of who opened it meanwhile.
+func TestQuestions(t *testing.T) {
+	c, pool := setup(t)
+	c.login()
+	c.do("POST", "/api/agents", agentBody(object{"slug": "ana", "name": "Ana"}), 200, nil)
+	c.do("POST", "/api/agents", agentBody(object{"slug": "bia"}), 200, nil)
+	store := &files.Memory{}
+	handler := New(pool, NewHub(pool), store, testDeno)
+	store.Put(ctx, "files/capa.png", files.File{Content: []byte("x")})
+	fake := &llm.Fake{}
+	r := &agent.Runner{Pool: pool, Files: store, API: handler,
+		Connect: func(db.Provider, int64) (llm.Client, error) { return fake, nil }}
+	// turn runs a turn of an agent that makes these calls, and returns what
+	// it started with and what the calls answered.
+	turn := func(slug string, calls ...llm.ToolCall) (start string, results []string) {
+		t.Helper()
+		fake = &llm.Fake{Replies: []llm.Reply{llm.Text("")}}
+		if len(calls) > 0 {
+			fake.Replies = []llm.Reply{llm.Calls(calls...), llm.Text("")}
+		}
+		if again, err := r.Turn(ctx, slug); !again || err != nil {
+			t.Fatalf("Turn of %s = %v, %v", slug, again, err)
+		}
+		reqs := fake.Requests()
+		var m struct{ Role, Content string }
+		json.Unmarshal(reqs[0].Messages[len(reqs[0].Messages)-1], &m)
+		start = m.Content
+		for _, raw := range reqs[len(reqs)-1].Messages[len(reqs[0].Messages):] {
+			if json.Unmarshal(raw, &m); m.Role == "tool" {
+				results = append(results, m.Content)
+			}
+		}
+		return start, results
+	}
+	type message struct {
+		Author, Text string
+		Files        []struct {
+			File, Name string
+			FileType   string `json:"file_type"`
+		}
+		Options []string
+	}
+	var whole struct {
+		Question struct {
+			ID                          int
+			Title, Asker, Asked, Status string
+			WaitingFor                  string `json:"waiting_for"`
+			ClosedBy                    string `json:"closed_by"`
+		}
+		Messages []message
+		Task     *struct {
+			Status     string
+			WaitingFor string `json:"waiting_for"`
+		}
+	}
+	state := func() string {
+		q := whole.Question
+		s := fmt.Sprintf("Q-%d %s>%s %s %s", q.ID, q.Asker, q.Asked, q.Status, q.WaitingFor+q.ClosedBy) // never both
+		if whole.Task != nil {
+			s += " | " + whole.Task.Status + " " + whole.Task.WaitingFor
+		}
+		return strings.TrimSpace(s)
+	}
+	is := func(want string) {
+		t.Helper()
+		if got := state(); got != want {
+			t.Errorf("the question is %q, want %q", got, want)
+		}
+	}
+
+	// ana is asked for something by joao, and needs him for it.
+	c.do("POST", "/api/tasks", object{"title": "Publicar", "owner": "ana", "status": "doing"}, 200, nil)
+	c.do("POST", "/api/tasks", object{"title": "De outro"}, 200, nil)
+	_, got := turn("ana",
+		llm.Call("question_open", object{"title": "Publico o vídeo?", "text": "Ficou com 2 min.", "options": []string{"Aprovar", " Negar ", "Negar"}, "task": "T-1", "files": []string{"files/capa.png"}}),
+		llm.Call("question_open", object{"title": "x", "to": "ninguem"}),
+		llm.Call("question_open", object{"title": "x", "to": "ana"}),
+		llm.Call("question_open", object{"title": "x", "files": []string{"files/nenhum.png"}}),
+		llm.Call("question_list", object{}),
+		llm.Call("emit", object{"event_type": "question.joao.new", "context": "x"}),
+	)
+	if len(got) != 6 || !strings.HasPrefix(got[0], "ok: Q-1 [waiting] Publico o vídeo? (you asked joao, about T-1), waiting for joao. Their answer") ||
+		!strings.HasPrefix(got[1], "400") || !strings.HasPrefix(got[2], "400") || !strings.Contains(got[3], "there is no file files/nenhum.png") ||
+		got[4] != "Q-1 [waiting] Publico o vídeo? (you asked joao, about T-1), waiting for joao\n" || !strings.Contains(got[5], "use question_open and question_say") {
+		t.Fatalf("ana's results: %q", got)
+	}
+	c.do("GET", "/api/questions/Q-1", nil, 200, &whole)
+	is("Q-1 ana>joao waiting joao | waiting Q-1: Publico o vídeo?")
+	if m := whole.Messages[0]; m.Author != "ana" || fmt.Sprint(m.Options) != "[Aprovar Negar]" || len(m.Files) != 1 || m.Files[0].FileType != "image/png" || m.Files[0].Name != "capa.png" {
+		t.Errorf("the first message: %+v", m)
+	}
+
+	// He answers: ana is told with the task and what was asked, and closes it.
+	c.do("POST", "/api/questions/1/messages", object{"text": " "}, 400, nil)
+	c.do("POST", "/api/questions/1/messages", object{"text": "Aprovar"}, 200, &whole)
+	is("Q-1 ana>joao waiting ana | waiting Q-1: Publico o vídeo?")
+	start, got := turn("ana", llm.Call("question_say", object{"id": "Q-1", "close": "resolved", "text": "Publicado."}), llm.Call("question_say", object{"id": "1", "text": "e mais"}))
+	for _, want := range []string{`"type":"question.ana.said"`, `"handle":"joao"`, `\"text\":\"Aprovar\"`, `\"earlier\":[{\"by\":\"ana\",\"text\":\"Ficou com 2 min.\"}]`, `\"task\":\"T-1\"`,
+		"[Nexus] Your open questions (answer those that wait for you, and close with question_say those you opened that are settled):\nQ-1 [waiting] Publico o vídeo? (you asked joao, about T-1), waiting for you\n"} {
+		if !strings.Contains(start, want) {
+			t.Errorf("ana's turn starts without %s: %s", want, start)
+		}
+	}
+	if len(got) != 2 || got[0] != "ok: Q-1 [resolved] Publico o vídeo? (you asked joao, about T-1)" || !strings.HasPrefix(got[1], "409") {
+		t.Errorf("ana's results: %q", got)
+	}
+	c.do("GET", "/api/questions/1", nil, 200, &whole)
+	is("Q-1 ana>joao resolved ana | doing")
+	c.do("POST", "/api/questions/1/close", object{"status": "cancelled"}, 409, nil)
+
+	// What a person says opens it again, and a person closes any.
+	c.do("POST", "/api/questions/1/messages", object{"text": "Espera"}, 200, &whole)
+	is("Q-1 ana>joao waiting ana | waiting Q-1: Publico o vídeo?")
+	c.do("POST", "/api/questions/1/close", object{"status": "open"}, 400, nil)
+	c.do("POST", "/api/questions/1/close", object{"status": "cancelled"}, 200, &whole)
+	is("Q-1 ana>joao cancelled joao | doing")
+	if start, _ := turn("ana"); !strings.Contains(start, `"type":"question.ana.cancelled"`) || strings.Contains(start, "Your open questions") {
+		t.Errorf("ana is told: %s", start)
+	}
+
+	// One that a person opens, about a task that isn't theirs: it isn't held.
+	// Only who opened it closes it, among agents, and a third one stays out.
+	c.do("POST", "/api/questions", object{"title": "Como está?"}, 400, nil)
+	c.do("POST", "/api/questions", object{"title": "Como está?", "to": "bia", "task": "T-1"}, 200, &whole)
+	is("Q-2 joao>bia waiting bia | doing")
+	c.do("POST", "/api/questions", object{"title": "E isso?", "to": "bia", "task": "T-2"}, 200, &whole)
+	is("Q-3 joao>bia waiting bia | waiting Q-3: E isso?")
+	start, got = turn("bia", llm.Call("question_say", object{"id": "Q-2", "text": "Bem.", "close": "resolved"}), llm.Call("question_say", object{"id": "Q-2", "text": "Bem."}))
+	if !strings.Contains(start, "question_say and id Q-2") || len(got) != 2 || !strings.HasPrefix(got[0], "403") || !strings.HasPrefix(got[1], "ok: Q-2 [waiting] Como está? (joao asked you, about T-1), waiting for joao") {
+		t.Errorf("bia: %q %s", got, start)
+	}
+	c.do("POST", "/api/questions", object{"title": "Oi, ana", "to": "ana"}, 200, nil)
+	if _, got = turn("ana", llm.Call("question_say", object{"id": "Q-2", "text": "oi"}), llm.Call("question_open", object{"title": "Me ajuda?", "to": "bia"})); len(got) != 2 || !strings.HasPrefix(got[0], "403") || !strings.HasPrefix(got[1], "ok: Q-5") {
+		t.Errorf("ana in another's question: %q", got)
+	}
+
+	// The list: open ones first, with the last thing said; by task and words.
+	var list []struct {
+		ID         int
+		Status     string
+		LastAuthor string `json:"last_author"`
+		LastText   string `json:"last_text"`
+	}
+	c.do("GET", "/api/questions", nil, 200, &list)
+	if len(list) != 5 || list[4].ID != 1 || list[4].Status != "cancelled" || list[4].LastText != "Espera" {
+		t.Errorf("questions: %+v", list)
+	}
+	for path, want := range map[string]int{"?task=T-1": 2, "?status=waiting": 4, "?q=publicado": 1, "?q=Q-3": 1, "?q=nada": 0} {
+		if c.do("GET", "/api/questions"+path, nil, 200, &list); len(list) != want {
+			t.Errorf("%s: %+v, want %d", path, list, want)
+		}
+	}
+	c.do("GET", "/api/questions/99", nil, 404, nil)
+	c.do("POST", "/api/events", object{"event_type": "question.ana.said", "context": "x"}, 400, nil)
+
+	// The questions of an agent that is deleted are cancelled.
+	c.do("DELETE", "/api/agents/bia", nil, 200, nil)
+	for id, want := range map[string]string{"3": "Q-3 joao>bia cancelled joao | doing", "5": "Q-5 ana>bia cancelled joao"} {
+		c.do("GET", "/api/questions/"+id, nil, 200, &whole)
+		is(want)
+	}
+}
+
 // A few things an agent asks for wait for a person: a new API token,
 // another agent's rules, a sentinel that reads secrets. An approved call
 // runs as the agent wrote it, and only the agent gets its answer, once.

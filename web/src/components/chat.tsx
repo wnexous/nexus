@@ -1,23 +1,23 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, ListFilter, MessageSquare, Minus, PanelRight, Paperclip, PictureInPicture2, SendHorizontal, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ListFilter, MessageSquare, Minus, PanelRight, PictureInPicture2, Users } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { Mark, Sign } from '@/components/brand'
+import { Sign } from '@/components/brand'
+import { Bubble, Day, dayOf, Face, groupGap } from '@/components/bubble'
+import { Composer, useDraft } from '@/components/composer'
 import { Markdown } from '@/components/markdown'
-import { Attachment, Chips, Recorder } from '@/components/attachments'
 import { Choice } from '@/components/choices'
-import { Deliveries, Source, Status } from '@/components/event'
+import { Deliveries, Status } from '@/components/event'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { type Agent, api, type Event } from '@/lib/api'
-import { message, type Pending, pending, send as keep } from '@/lib/attachments'
+import { message } from '@/lib/attachments'
 import { useEvents, useEventTypes } from '@/lib/events'
-import { locale, t, tn } from '@/lib/i18n'
-import { useProfiles } from '@/lib/profiles'
+import { t, tn } from '@/lib/i18n'
+import { keepKept, readKept } from '@/lib/kept'
 import { doingText, span, turnState, useNow } from '@/lib/turns'
 import { cn, matchesType, toggle } from '@/lib/utils'
 
@@ -60,20 +60,6 @@ function useSettings(key = 'chat') {
 // Whether the chat is open or minimised, remembered in this browser, the same
 // on every page.
 const watchers = new Set<() => void>()
-const read = (key: string) => {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-const write = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Then it is only kept until the page is closed.
-  }
-}
 const tell = () => {
   for (const watch of watchers) watch()
 }
@@ -81,10 +67,10 @@ const watch = (w: () => void) => {
   watchers.add(w)
   return () => watchers.delete(w)
 }
-let opened = read('chat-open') === '1'
+let opened = readKept('chat-open') === '1'
 function openChat(open = true) {
   opened = open
-  write('chat-open', open ? '1' : '0')
+  keepKept('chat-open', open ? '1' : '0')
   tell()
 }
 function useOpened() {
@@ -98,14 +84,14 @@ type Layout = { docked: boolean; width: number; height: number; bar: number }
 const layoutDefaults: Layout = { docked: false, width: 420, height: 640, bar: 400 }
 let layout: Layout = (() => {
   try {
-    return { ...layoutDefaults, ...JSON.parse(read('chat-layout') ?? '{}') }
+    return { ...layoutDefaults, ...JSON.parse(readKept('chat-layout') ?? '{}') }
   } catch {
     return layoutDefaults
   }
 })()
 function setLayout(changes: Partial<Layout>) {
   layout = { ...layout, ...changes }
-  write('chat-layout', JSON.stringify(layout))
+  keepKept('chat-layout', JSON.stringify(layout))
   tell()
 }
 function useLayout() {
@@ -123,28 +109,6 @@ export function useChatRoom() {
   const { docked, bar } = useLayout()
   const mobile = useIsMobile()
   return open && docked && !mobile ? `calc(${barWidth(bar)} + 0.5rem)` : undefined
-}
-
-// Drafts are what was written in the chat and not sent yet, for each one it
-// is with: the text is kept in this browser, the files while the page is open.
-type Draft = { text: string; files: Pending[] }
-const drafts = new Map<string, Draft>()
-const draftTexts = (): Record<string, string> => {
-  try {
-    return JSON.parse(read('chat-drafts') ?? '{}')
-  } catch {
-    return {}
-  }
-}
-function draftOf(focus: string): Draft {
-  return drafts.get(focus) ?? { text: draftTexts()[focus] ?? '', files: [] }
-}
-function keepDraft(focus: string, draft: Draft) {
-  drafts.set(focus, draft)
-  const texts = draftTexts()
-  if (draft.text) texts[focus] = draft.text
-  else delete texts[focus]
-  write('chat-drafts', JSON.stringify(texts))
 }
 
 // Resize lets a person drag the chat's edge or corner to change its size.
@@ -217,7 +181,7 @@ export function FloatingChat() {
   const focus = settings.agents.find((slug) => agents.data?.some((a) => a.slug === slug)) ?? ''
   const list = useEvents({ types: heard(settings), agent: focus, status: '' })
   const latest = list.data?.pages[0]?.events ?? []
-  const [seen, setSeen] = useState(() => Number(read('chat-seen')) || Date.now())
+  const [seen, setSeen] = useState(() => Number(readKept('chat-seen')) || Date.now())
   const newest = latest[0] ? Date.parse(latest[0].created_at) : 0
   // What was there when it was minimised was seen. It leaves as it came,
   // and then it is minimised.
@@ -225,7 +189,7 @@ export function FloatingChat() {
   const minimise = () => {
     const at = Math.max(seen, newest)
     setSeen(at)
-    write('chat-seen', String(at))
+    keepKept('chat-seen', String(at))
     setLeaving(true)
     window.setTimeout(() => {
       setLeaving(false)
@@ -323,34 +287,7 @@ function Chat(props: {
 }) {
   const { settings, change, list, focus } = props
   const [filtering, setFiltering] = useState(false)
-  // What is written and not sent yet stays when the chat is minimised, the
-  // page is closed or another agent is chosen, and comes back with it.
-  const [text, setText] = useState(() => draftOf(focus).text)
-  // Files to go with the text: chosen, pasted, dropped or recorded.
-  const [files, setFiles] = useState<Pending[]>(() => draftOf(focus).files)
-  useEffect(() => keepDraft(focus, { text, files }), [focus, text, files])
-  const picker = useRef<HTMLInputElement>(null)
-  const add = (list: Iterable<File>) => {
-    const more = [...list].map((f) => pending(f, f.name)).filter((p): p is Pending => !!p)
-    if (more.length) setFiles((was) => [...was, ...more])
-  }
-  const removeFile = (id: string) =>
-    setFiles((was) =>
-      was.filter((p) => {
-        if (p.id === id) URL.revokeObjectURL(p.preview)
-        return p.id !== id
-      }),
-    )
-  const drop = {
-    onDragOver: (e: React.DragEvent) => {
-      if (e.dataTransfer.types.includes('Files')) e.preventDefault()
-    },
-    onDrop: (e: React.DragEvent) => {
-      if (!e.dataTransfer.files.length) return
-      e.preventDefault()
-      add(e.dataTransfer.files)
-    },
-  }
+  const draft = useDraft(focus)
   const messages = useRef<HTMLDivElement>(null)
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const events = list.data?.pages.flatMap((page) => page.events) ?? []
@@ -363,18 +300,13 @@ function Chat(props: {
   }
 
   const send = useMutation({
-    // The files go to Arquivos first, and the event names them.
     mutationFn: async () => {
-      const sent = []
-      for (const p of files) sent.push(await keep(p))
-      const context = sent.length ? JSON.stringify({ text, files: sent }) : text
+      const files = await draft.keep()
+      const context = files.length ? JSON.stringify({ text: draft.text, files }) : draft.text
       return api<Event>('POST', '/events', { event_type: settings.type, agents: focus ? [focus] : [], context })
     },
     onSuccess: (e) => {
-      keepDraft(focus, { text: '', files: [] }) // even if the chat was minimised meanwhile
-      setText('')
-      for (const p of files) URL.revokeObjectURL(p.preview)
-      setFiles([])
+      draft.clear()
       const shown = heard(settings)
       if (shown.length > 0 && !shown.some((p) => matchesType(e.event_type, p))) {
         change({ listen: [...shown, e.event_type] }) // or it wouldn't show up
@@ -434,7 +366,7 @@ function Chat(props: {
       {/* Reversed: it starts, and stays, at the newest event. */}
       <div
         ref={messages}
-        {...drop}
+        {...draft.drop}
         role="log"
         aria-label={t('Conversation')}
         className="flex min-h-0 flex-1 flex-col-reverse gap-1 overflow-y-auto px-3 py-3"
@@ -462,106 +394,20 @@ function Chat(props: {
         )}
       </div>
 
-      <form
-        {...drop}
-        className="grid gap-2 border-t px-3 pt-2.5 pb-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!send.isPending && agents.data) send.mutate() // or the choices would be lost
-        }}
+      <TypeList />
+      <Composer
+        draft={draft}
+        placeholder={agent ? t('Message {name}', { name: agent.name }) : t('Message whoever listens')}
+        sending={send.isPending}
+        disabled={!agents.data} // or the choices would be lost
+        onSend={() => send.mutate()}
       >
-        <TypeList />
-        <Chips list={files} onRemove={removeFile} />
-        <div className="flex items-end gap-1">
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              add(e.target.files ?? [])
-              e.target.value = ''
-            }}
-          />
-          <IconButton label={t('Attach files')} icon={Paperclip} className="mb-1.5" onClick={() => picker.current?.click()} />
-          <span className="mb-1.5">
-            <Recorder onDone={(p) => setFiles((was) => [...was, p])} />
-          </span>
-          <Textarea
-            className="max-h-40 min-h-11 rounded-[1.375rem]"
-            aria-label={t('Content')}
-            title={touch() ? undefined : t('Enter sends, Shift+Enter breaks the line.')}
-            placeholder={agent ? t('Message {name}', { name: agent.name }) : t('Message whoever listens')}
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onPaste={(e) => {
-              if (e.clipboardData.files.length) {
-                e.preventDefault()
-                add(e.clipboardData.files)
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-              if (!touch() || e.ctrlKey || e.metaKey) {
-                e.preventDefault()
-                e.currentTarget.form?.requestSubmit()
-              }
-            }}
-            required={files.length === 0}
-          />
-          <IconButton type="submit" label={send.isPending && files.length ? t('Sending the files...') : t('Send')} icon={SendHorizontal} className="mb-1.5" disabled={send.isPending || !agents.data} />
-        </div>
         <div className="flex items-center justify-between gap-2">
           <Kind type={settings.type} agent={agent} onChange={(type) => change({ type })} />
           {props.alone && filter}
         </div>
-      </form>
+      </Composer>
     </>
-  )
-}
-
-// touch tells a phone or a tablet, whose keyboard has no Shift+Enter: there
-// Enter breaks the line, and only the button sends.
-const touch = () => window.matchMedia('(pointer: coarse)').matches
-
-// groupGap is how far apart two messages of the same one may be and still go
-// together, under one name.
-const groupGap = 5 * 60_000
-
-const dayOf = (at: string) => new Date(at).toDateString()
-
-// Day is the line over the first message of a day.
-function Day({ at }: { at: string }) {
-  const date = new Date(at)
-  const now = useNow(60_000)
-  const today = new Date(now)
-  const yesterday = new Date(now - 86_400_000)
-  const label =
-    date.toDateString() === today.toDateString()
-      ? t('Today')
-      : date.toDateString() === yesterday.toDateString()
-        ? t('Yesterday')
-        : date.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
-  return (
-    <p className="my-2 flex items-center gap-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" role="separator">
-      <span className="h-px flex-1 bg-[var(--glass-border)]" />
-      {label}
-      <span className="h-px flex-1 bg-[var(--glass-border)]" />
-    </p>
-  )
-}
-
-// Face is who wrote, as a round picture: an agent's or a person's photo or
-// mark, or the icon of what else it was (a cron, a sentinel, WhatsApp...).
-function Face({ source, person, size }: { source: string; person?: string; size: number }) {
-  const at = source.indexOf(':')
-  const kind = at < 0 ? source : source.slice(0, at)
-  const handle = kind === 'agent' ? source.slice(at + 1) : kind === 'user' ? (person ?? '') : ''
-  return (
-    <span className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-ink-3 text-muted-foreground" style={{ width: size, height: size }}>
-      {handle ? <Mark name={handle} size={size} className="rounded-none" /> : <Source source={source} size={size} bare />}
-    </span>
   )
 }
 
@@ -807,51 +653,23 @@ function Working({ agent }: { agent: Agent }) {
 }
 
 // Message is an event as a chat shows it: on the right what a person wrote,
-// on the left the rest, with who wrote it once for a group of messages.
+// on the left the rest.
 function Message({ event, first }: { event: Event; first: boolean }) {
-  const mine = event.source === 'user'
   const { text, files, plain } = message(event.context)
-  const profiles = useProfiles().data
-  const at = event.source.indexOf(':')
-  const handle = at < 0 ? '' : event.source.slice(at + 1)
-  const name = event.source.startsWith('agent:') ? (profiles?.find((p) => p.handle === handle)?.name ?? handle) : handle || event.source
-  // Who wrote it, when a person did: several people may use Nexus.
-  const person = event.person ? (profiles?.find((p) => p.handle === event.person)?.name ?? event.person) : ''
-  const time = new Date(event.created_at).toLocaleTimeString(locale(), { timeStyle: 'short' })
-  const typed = event.event_type !== 'chat'
   return (
-    <div className={cn('flex max-w-[88%] min-w-0 gap-2', mine ? 'self-end' : 'self-start', first && 'mt-2.5')}>
-      {!mine && <span className="w-7 shrink-0">{first && <Face source={event.source} size={28} />}</span>}
-      <div className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 text-sm', mine && 'justify-items-end')}>
-        {first && (
-          <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-            {!mine && <span className="truncate font-medium text-paper-dim">{name}</span>}
-            {mine && person && <span className="truncate font-medium text-paper-dim">{person}</span>}
-            {typed && <span className="mono text-[11px]">{event.event_type}</span>}
-            <time dateTime={event.created_at} title={new Date(event.created_at).toLocaleString(locale())}>
-              {time}
-            </time>
-          </p>
-        )}
-        {(text || files.length === 0) && (
-          <div
-            className={cn(
-              'w-fit max-w-full min-w-0 rounded-[1.25rem] px-3.5 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]',
-              mine ? 'bg-paper text-ink-0' : 'border border-[var(--glass-border)] bg-ink-2',
-              first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
-            )}
-          >
-            {/* What isn't a message, but data, shows as it is. */}
-            {!text ? t('(no content)') : plain === false ? text : <Markdown text={text} className="whitespace-normal" />}
-          </div>
-        )}
-        {files.map((f) => (
-          <Attachment key={f.file} file={f} />
-        ))}
-        <Receipts event={event} />
-      </div>
-      {mine && event.person && <span className="w-7 shrink-0">{first && <Face source="user" person={event.person} size={28} />}</span>}
-    </div>
+    <Bubble
+      mine={event.source === 'user'}
+      first={first}
+      source={event.source}
+      person={event.person}
+      at={event.created_at}
+      type={event.event_type === 'chat' ? undefined : event.event_type}
+      text={text}
+      data={plain === false}
+      files={files}
+    >
+      <Receipts event={event} />
+    </Bubble>
   )
 }
 

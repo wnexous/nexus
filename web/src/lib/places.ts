@@ -5,7 +5,7 @@
 // What has a window of its own: each agent, browser, phone and environment,
 // and these.
 const each = ['agents', 'browsers', 'phones', 'environments']
-const alone = ['chat', 'now', 'control', 'usage', 'map', 'tasks', 'files', 'events']
+const alone = ['chat', 'now', 'control', 'usage', 'map', 'tasks', 'questions', 'files', 'events']
 // What is set, in the settings. The general ones are their first section.
 const settings = ['settings', 'agents', 'memories', 'skills', 'crons', 'sentinels', 'webhooks', 'integrations', 'engines', 'providers', 'users', 'secrets', 'tokens']
 
@@ -13,6 +13,7 @@ const settings = ['settings', 'agents', 'memories', 'skills', 'crons', 'sentinel
 // still open, at the new one.
 const renamed: Record<string, string> = {
   tarefas: 'tasks',
+  perguntas: 'questions',
   mapa: 'map',
   agentes: 'agents',
   memorias: 'memories',

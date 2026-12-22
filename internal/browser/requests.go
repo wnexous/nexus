@@ -61,8 +61,8 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 	if m.Notify != nil {
 		why := short(reason, 300)
 		m.Notify(ctx, agent, "navegador",
-			fmt.Sprintf("%s asked for your help in the browser %s: %s. Open the Browsers tab in Nexus.", agent, b.name, why),
-			fmt.Sprintf("%s pediu sua ajuda no navegador %s: %s. Abra a aba Navegadores do Nexus.", agent, b.name, why))
+			fmt.Sprintf("%s asked for your help in the browser %s: %s. Open Questions in Nexus.", agent, b.name, why),
+			fmt.Sprintf("%s pediu sua ajuda no navegador %s: %s. Abra as Perguntas do Nexus.", agent, b.name, why))
 	}
 	return "asked. " + answer, nil
 }

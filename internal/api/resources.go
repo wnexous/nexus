@@ -78,6 +78,9 @@ func (s *Server) createEvent(_ http.ResponseWriter, r *http.Request) (any, error
 	if strings.HasPrefix(in.EventType, "nexus.") {
 		return nil, fail(http.StatusBadRequest, "types that start with nexus. are for what Nexus itself tells")
 	}
+	if strings.HasPrefix(in.EventType, "question.") {
+		return nil, fail(http.StatusBadRequest, "types that start with question. are what questions tell: use /api/questions")
+	}
 	// An agent creates it as a person would. A person logged in is named in
 	// it, so that the agent that gets it knows who wrote.
 	var person string
@@ -248,6 +251,10 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) (any, error
 			return nil, err
 		}
 	}
+	by, err := s.handle(r)
+	if err != nil {
+		return nil, err
+	}
 	// The memories plugged into it and into no other agent, to delete with it.
 	var only []string
 	if in.Files {
@@ -280,6 +287,9 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) (any, error
 			return err
 		}
 		if err := q.ForgetAgentInWatchers(r.Context(), slug); err != nil {
+			return err
+		}
+		if err := dropQuestions(r.Context(), q, slug, by); err != nil {
 			return err
 		}
 		if err := q.DeleteProfileLook(r.Context(), slug); err != nil {

@@ -17,8 +17,8 @@ import (
 
 // Hub sends every new or changed event to the connected browsers, as it is
 // in GET /api/events, every turn that changes, as {"turn": ...}, and the id
-// of every task that changes, as {"task": "<id>"}, and of every approval, as
-// {"approval": "<id>"}.
+// of every task that changes, as {"task": "<id>"}, and so of every question
+// and every approval.
 type Hub struct {
 	pool  *pgxpool.Pool
 	ready chan struct{} // closed once it is listening
@@ -47,7 +47,7 @@ func (h *Hub) run(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, "LISTEN events; LISTEN turns; LISTEN tasks; LISTEN approvals; LISTEN browsers; LISTEN phones"); err != nil {
+	if _, err := conn.Exec(ctx, "LISTEN events; LISTEN turns; LISTEN tasks; LISTEN questions; LISTEN approvals; LISTEN browsers; LISTEN phones"); err != nil {
 		return err
 	}
 	close(h.ready)
@@ -61,6 +61,8 @@ func (h *Hub) run(ctx context.Context) error {
 		if n.Channel == "tasks" {
 			// Whoever shows tasks reads them again: one may be gone.
 			changed = map[string]any{"task": n.Payload}
+		} else if n.Channel == "questions" {
+			changed = map[string]any{"question": n.Payload}
 		} else if n.Channel == "approvals" {
 			changed = map[string]any{"approval": n.Payload}
 		} else if n.Channel == "browsers" {

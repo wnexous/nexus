@@ -42,7 +42,7 @@ Nexus runs on your own computer. Your agents live there with their memory, their
 - **Real browsers.** Agents drive real Chrome and you watch it live. Take over the mouse to log in or solve a captcha, and the logins stay. Watchers wake an agent when a page changes.
 - **Memory you can read.** Memory is plain Markdown files (`SOUL.md`, `IDENTITY.md`, `MEMORY.md` and daily notes) in cards you plug into agents. One memory can be shared by several agents, read-only or writable. Files are searchable by words, and by meaning with an optional local model.
 - **Skills.** Folders in Anthropic's Agent Skills format, imported from GitHub or written by the agents themselves.
-- **Everything else an operator needs:** a tasks board, plans, crons, sentinels (sandboxed Deno scripts), webhooks, API tokens, WhatsApp through Evolution Go, Instagram direct messages, comments and every other webhook of an account through a Meta app, a chat that takes images, audio and documents, a 3D map of what is plugged into what, users with two-step login, and English or Portuguese.
+- **Everything else an operator needs:** a tasks board, questions (doubts and approvals, each with a conversation of its own), plans, crons, sentinels (sandboxed Deno scripts), webhooks, API tokens, WhatsApp through Evolution Go, Instagram direct messages, comments and every other webhook of an account through a Meta app, a chat that takes images, audio and documents, a 3D map of what is plugged into what, users with two-step login, and English or Portuguese.
 
 <p align="center">
   <img src="docs/images/agent.jpg" alt="An agent's page: its plan, its live log and its memory" width="900">

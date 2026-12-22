@@ -150,6 +150,9 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 	if strings.HasPrefix(typ, "nexus.") {
 		return "error: types that start with nexus. are for what Nexus itself tells: choose another", nil
 	}
+	if strings.HasPrefix(typ, "question.") {
+		return "error: nothing was created: to ask, answer or close a question, use question_open and question_say", nil
+	}
 	for _, slug := range to {
 		if _, err := t.q.GetAgent(ctx, clean(slug)); errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Sprintf("error: there is no agent %q, so nothing was created", slug), nil

@@ -225,14 +225,27 @@ func TestNotifies(t *testing.T) {
 	event(db.CreateEventParams{EventType: "nexus.agent.ana.waiting", Context: "waits", Source: "nexus"})
 	event(db.CreateEventParams{EventType: "nexus.agent.ana.approval", Context: "ana pede", Source: "nexus"})
 	event(db.CreateEventParams{EventType: "nexus.agent.ana.failed", Context: "ana falhou", Source: "nexus"})
+	// What is said in a question is for the person in it, whoever listens.
+	question := func(to, kind, by, text string, agents ...string) {
+		source, person := "agent:"+by, ""
+		if by != "ana" {
+			source, person = "user", by
+		}
+		context := `{"question":"Q-7","title":"Publico?","by":"` + by + `","text":"` + text + `"}`
+		event(db.CreateEventParams{EventType: "question." + to + "." + kind, Context: context, Source: source, Person: person, Agents: agents})
+	}
+	question("maria", "new", "ana", "", "ana")
+	question("maria", "said", "joao", "**eu** acho que sim")
+	question("maria", "cancelled", "ana", "")
+	question("ana", "said", "maria", "pode", "ana")
 	look()
 	look() // nothing twice
-	all := []string{"Ana|bom dia|/agents/ana", "Nexus|ana pede|/", "Nexus|ana falhou|/agents/ana"}
+	all := []string{"Ana|bom dia|/agents/ana", "Nexus|ana pede|/questions", "Nexus|ana falhou|/agents/ana"}
 	sorted := func(name string) {
 		d := devices[name]
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		order := map[string]int{"olá": 0, "bom dia": 1, "ana pede": 2, "ana falhou": 3}
+		order := map[string]int{"": -2, "eu acho que sim": -1, "olá": 0, "bom dia": 1, "ana pede": 2, "ana falhou": 3}
 		for i := range d.got { // they go side by side
 			for j := i + 1; j < len(d.got); j++ {
 				if order[d.got[j].Body] < order[d.got[i].Body] {
@@ -244,6 +257,7 @@ func TestNotifies(t *testing.T) {
 	sorted("joao")
 	sorted("maria")
 	said("joao", append([]string{"Ana|olá|/agents/ana"}, all...)...)
+	all = append([]string{"Ana: Publico?||/questions?id=7", "joao: Publico?|eu acho que sim|/questions?id=7"}, all...)
 	said("maria", all...)
 
 	// One that was being created while a later one was told isn't lost, and

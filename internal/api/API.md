@@ -267,6 +267,46 @@ DELETE /api/tasks/{id}
 POST /api/tasks/{id}/notes
 : {text}: says something about the task, as the caller. Up to 10,000 characters.
 
+## Questions
+
+What someone needs of someone else to go on: a doubt, a choice, an approval. A question has id (shown
+as Q-<id>), title, asker (the handle of who opened it) and asked (of who is asked), each a person or
+an agent, status (waiting, resolved or cancelled), waiting_for (the handle of who speaks next, while
+it waits), task_id (the task it is about, or null), closed_by, created_at, updated_at and closed_at.
+It has a conversation of its own: messages with id, author, text, files ([{file, name, file_type,
+file_size, transcript}]), options (answers ready to be chosen) and created_at.
+
+A task whose owner opens a question about it waits for the question, and goes back to doing when the
+question closes. A question asked by someone else doesn't hold it.
+
+An agent is told of what others do in its questions with events directed to it: question.<agent>.new,
+question.<agent>.said, question.<agent>.resolved and question.<agent>.cancelled. Their context is
+{question: "Q-<id>", title, status, asker, asked, by, text, files, options, task, earlier (what was
+said before) and next (how to go on)}. For a person the same types have the person's handle, with
+no task, earlier nor next, and are not directed to anyone: their devices notify it.
+
+GET /api/questions
+: Up to 500 questions, those that wait first and in each part the latest to change first, each with
+  last_author, last_text and last_files: the last thing said. Closed ones come for 30 days. Query:
+  status, task (like T-12), q (words that it or its messages have, or its number, like Q-12): with
+  task or q, those closed long ago come too.
+
+POST /api/questions
+: {title, text, to, options, task, files}: asks, as the caller. to is a handle; an agent may leave it
+  empty, for the person its turn is about. options are up to 6 answers of up to 60 characters, and
+  files [{file}], paths in the files. It answers as GET /api/questions/{id}.
+
+GET /api/questions/{id}
+: {question, messages, task}. id may be given as Q-<id>.
+
+POST /api/questions/{id}/messages
+: {text, files, options}: says something in it, and it waits for the other one. In a closed one, what
+  a person says opens it again; an agent gets 409. An agent speaks only in the questions it is in.
+
+POST /api/questions/{id}/close
+: {status, text, files}: status is resolved or cancelled, and text a last word, if any. An agent
+  closes only those it opened; a person, any. 409 if it is closed.
+
 ## Providers
 
 The accounts of model providers that engines use. Their keys are never shown.
@@ -764,7 +804,7 @@ GET /ws/phones/{slug}
 
 The web app is one endless canvas that everyone shares. On it are windows, each showing a thing of
 Nexus by its path: /agents/{slug}, /browsers/{slug} and /phones/{slug} (live), /environments/{slug}
-(what its machine uses), /control (all of them, to turn on and off), /chat, /now, /tasks, /files,
+(what its machine uses), /control (all of them, to turn on and off), /chat, /now, /tasks, /questions, /files,
 /events and /map. What is set, like /engines, opens in the settings, over it. There are notes of text too, and areas: a named, colored ground
 behind the rest. Each is at x and y, w wide and h high, in the canvas's units (at zoom 1, pixels). z
 is the order in which windows and notes cover each other: the highest is in front. What has its

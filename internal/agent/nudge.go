@@ -30,9 +30,13 @@ func (run *run) nudge(ctx context.Context, reply llm.Reply) (string, error) {
 		return "", nil
 	}
 	var who string
+	speak := "emit"
 	for _, e := range run.t.events {
 		if e.Source == "user" {
 			who = "A person"
+			if strings.HasPrefix(e.EventType, "question.") {
+				speak = "question_say"
+			}
 		} else if strings.HasPrefix(e.Source, "whatsapp:") {
 			var m struct {
 				Event  string `json:"event"`
@@ -75,15 +79,15 @@ func (run *run) nudge(ctx context.Context, reply llm.Reply) (string, error) {
 			return "", nil
 		}
 		for _, call := range m.ToolCalls {
-			if name := call.Function.Name; name == "emit" || name == "pending" {
+			if name := call.Function.Name; name == "emit" || name == "pending" || name == "question_say" || name == "question_open" {
 				return "", nil
 			}
 		}
 	}
 	return fmt.Sprintf("%s %s wrote to you in this turn, and you created no event. Your text was: %q. "+
 		"Either is right, so do what you meant: if you chose to say nothing now, end your turn again without calling anything; "+
-		"if that text was your answer, call emit with the message itself. Don't answer just because of this note, don't apologise for it, and don't mention it.",
-		nudged, who, short(text, 300)), nil
+		"if that text was your answer, call %s with the message itself. Don't answer just because of this note, don't apologise for it, and don't mention it.",
+		nudged, who, short(text, 300), speak), nil
 }
 
 // reviewAfter is how many calls to the model make a turn long: one that

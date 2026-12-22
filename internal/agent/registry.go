@@ -279,6 +279,29 @@ var registry = []tool{
 		}),
 	},
 	{
+		name: "question_open", effect: outside, args: questionOpenArgs{},
+		check: "question_list tells whether the question is there.",
+		def:   `{"type":"function","function":{"name":"question_open","description":"Ask a person or another agent for what you need to go on: a doubt, a choice, an approval. Use it instead of asking in the chat, where it is lost: the question has a conversation of its own, and a status, and people see in one place what waits for them. Ask one thing at a time, and write it so that who reads only this can answer: what you need, why, and what you recommend. With options, they answer with a tap. With the task it is about, that task waits by itself and goes on when the question is resolved. Then go on with what doesn't depend on it, or end your turn: the answer comes to you as an event question.<your slug>.said. Not for a login or a captcha in a browser: that is browser_ask.","parameters":{"type":"object","properties":{"title":{"type":"string","description":"the question in a short line"},"text":{"type":"string","description":"what they need to know to answer (optional)"},"to":{"type":"string","description":"the handle of a person or the slug of an agent; if not given, the person your turn is about"},"options":{"type":"array","items":{"type":"string"},"description":"answers ready to be tapped, up to 6 short ones, like Aprovar and Negar (optional)"},"task":{"type":"string","description":"the task it is about, like T-12 (optional)"},"files":{"type":"array","items":{"type":"string"},"description":"paths in the files to show with it (optional)"}},"required":["title"]}}}`,
+		run: with(func(ctx context.Context, t *turn, a questionOpenArgs) (string, error) {
+			return t.questionOpen(ctx, a)
+		}),
+	},
+	{
+		name: "question_say", effect: outside, args: questionSayArgs{},
+		check: "question_list with the id tells what was said in it, and whether it is closed.",
+		def:   `{"type":"function","function":{"name":"question_say","description":"Say something in a question you are in: answer one that was asked of you, or ask more in one you opened. With close, end one that you opened: resolved when it is settled, cancelled when you don't need it any more. Close what you opened as soon as it is settled: until then it waits for someone, and its task too.","parameters":{"type":"object","properties":{"id":{"type":"string","description":"like Q-12"},"text":{"type":"string","description":"what you say; optional with close"},"options":{"type":"array","items":{"type":"string"},"description":"answers ready to be tapped, up to 6 short ones (optional)"},"files":{"type":"array","items":{"type":"string"},"description":"paths in the files to show with it (optional)"},"close":{"type":"string","enum":["resolved","cancelled"]}},"required":["id"]}}}`,
+		run: with(func(ctx context.Context, t *turn, a questionSayArgs) (string, error) {
+			return t.questionSay(ctx, a)
+		}),
+	},
+	{
+		name: "question_list", effect: reads, args: questionListArgs{},
+		def: `{"type":"function","function":{"name":"question_list","description":"List the open questions you are in, those that wait for you first; or, with an id, read one whole, with all that was said in it.","parameters":{"type":"object","properties":{"id":{"type":"string","description":"like Q-12 (optional)"}}}}}`,
+		run: with(func(ctx context.Context, t *turn, a questionListArgs) (string, error) {
+			return t.questionList(ctx, a.ID)
+		}),
+	},
+	{
 		name: "fs_see", effect: reads, args: seeArgs{},
 		def: `{"type":"function","function":{"name":"fs_see","description":"See an image of the files (JPEG, PNG, GIF or WebP) yourself: it enters your conversation, right after the results of this round of calls, and stays there, so you can compare it with others and look again without asking. Use it when the work is about how something looks, like checking frames of a video you made: a description by fs_look loses what you need. Each image costs about 1,500 tokens in every later call, so see the few that matter; several in one round is fine. Larger than 1568 pixels, it is shrunk. Your model must take images. For a quick question about one image, or for a PDF, use fs_look.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}`,
 		run: with(func(ctx context.Context, t *turn, a seeArgs) (string, error) {

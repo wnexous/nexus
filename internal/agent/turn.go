@@ -501,6 +501,11 @@ func (run *run) opening(ctx context.Context, events []db.Event) (string, error) 
 		return "", err
 	}
 	sb.WriteString(tasksNote(tasks))
+	questions, err := run.q.OpenQuestions(ctx, run.agent.Slug)
+	if err != nil {
+		return "", err
+	}
+	sb.WriteString(questionsNote(questions, run.agent.Slug))
 	sb.WriteString(run.describe(ctx, events))
 	sb.WriteString(run.recall(ctx, events))
 	return sb.String(), nil

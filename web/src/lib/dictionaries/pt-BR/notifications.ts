@@ -1,8 +1,8 @@
 // components/notifications.tsx
 export default {
   'Notifications on this device': 'Notificações neste aparelho',
-  'When an agent answers you, or needs you: asks for approval, for help in a browser, or fails. They come with Nexus closed too, and a touch opens the place.':
-    'Quando um agente te responde ou precisa de você: pede aprovação, pede ajuda num navegador ou falha. Chegam com o Nexus fechado também, e um toque abre no lugar certo.',
+  'When an agent answers you, or needs you: asks you a question, for approval, for help in a browser, or fails. They come with Nexus closed too, and a touch opens the place.':
+    'Quando um agente te responde ou precisa de você: faz uma pergunta, pede aprovação, pede ajuda num navegador ou falha. Chegam com o Nexus fechado também, e um toque abre no lugar certo.',
   'Each device is turned on by itself, and stops when you log out of it. The text goes by the maker of the browser (Google, Apple or Mozilla), encrypted so that only this device reads it.':
     'Cada aparelho é ligado separado, e para quando você sai do Nexus nele. O texto passa pelo fabricante do navegador (Google, Apple ou Mozilla), cifrado de um jeito que só este aparelho lê.',
   'Only at an address that starts with https://.': 'Só num endereço que começa com https://.',

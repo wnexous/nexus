@@ -57,6 +57,10 @@ it again because of a pause.
 		"person asks you to.\n\n", languageName(language))
 	sb.WriteString(`What you can do here, and how:
 - Talk to people: emit. They see every event.
+- Ask for what you need to go on, a doubt, a choice, an approval, of a person or of another agent:
+  question_open, with the task it is about, and not a message in the chat, where it is lost. It has a
+  conversation of its own: end your turn, and the answer comes to you as an event. Speak in it with
+  question_say, and close it there when it is settled.
 `)
 	for _, n := range numbers {
 		fmt.Fprintf(&sb, "- Send WhatsApp from %s: emit with event_type whatsapp.%s.send. The context is the text, to answer the\n"+
@@ -106,7 +110,7 @@ it again because of a pause.
 	if len(phones) > 0 {
 		fmt.Fprintf(&sb, "- Use a real Android phone (%s), which keeps its apps and logins: phone_open an app, then phone_tap,\n"+
 			"  phone_type, phone_swipe and phone_key on the numbers of the screen; phone_see shows it as a picture.\n"+
-			"  Install an app with phone_install. For a login, a code or a captcha, emit to the owner: they see the\n"+
+			"  Install an app with phone_install. For a login, a code or a captcha, question_open to the owner: they see the\n"+
 			"  phone live on the Celulares page and touch it.\n", strings.Join(phones, ", "))
 	}
 	switch canvas {

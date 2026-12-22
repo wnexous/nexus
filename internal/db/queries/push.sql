@@ -12,12 +12,13 @@ UPDATE push_state SET seen = @seen WHERE seen < @seen;
 
 -- name: EventsToPush :many
 -- What may be worth a notification, since the last event looked at: what an
--- agent said that no agent, number or account gets, which is for people, and
--- what Nexus tells of its agents. Not what is old: after a long stop, people
+-- agent said that no agent, number or account gets, which is for people,
+-- what Nexus tells of its agents, and what is said in questions. Not what is old: after a long stop, people
 -- have read it already.
 SELECT * FROM event_feed
 WHERE seq > @seen AND created_at > now() - interval '1 hour'
-  AND ((source LIKE 'agent:%' AND deliveries = '{}') OR (source = 'nexus' AND event_type LIKE 'nexus.agent.%'))
+  AND ((source LIKE 'agent:%' AND deliveries = '{}') OR (source = 'nexus' AND event_type LIKE 'nexus.agent.%')
+       OR event_type LIKE 'question.%')
 ORDER BY seq LIMIT 50;
 
 -- name: SettledEvent :one
