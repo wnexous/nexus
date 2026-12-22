@@ -723,7 +723,12 @@ func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]flo
 			if err := event("mouseReleased", x, y, 0, 1); err != nil {
 				return err
 			}
-			if double && len(s) == 2 && !finger {
+			if double && len(s) == 2 {
+				if finger { // which doesn't come back at once
+					if err := pause(60 * time.Millisecond); err != nil {
+						return err
+					}
+				}
 				if err := errors.Join(event("mousePressed", x, y, held, 2), event("mouseReleased", x, y, 0, 2)); err != nil {
 					return err
 				}

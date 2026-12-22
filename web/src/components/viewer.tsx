@@ -45,13 +45,17 @@ function Opened({ list, at }: { list: Shown[]; at: number }) {
   // The browser's own dialog goes over all there is, a window on the whole
   // screen too, and closes with Esc and with a phone's back.
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => dialog.current?.showModal(), [])
+  useEffect(() => {
+    dialog.current?.showModal()
+    dialog.current?.focus() // and not its first button, which would show a ring
+  }, [])
   const shown = list[at]
   const go = (by: number) => list[at + by] && view({ list, at: at + by })
   const name = shown.name || shown.file.split('/').pop()
   return (
     <dialog
       ref={dialog}
+      tabIndex={-1}
       aria-label={name}
       onClose={() => view(null)}
       onKeyDown={(e) => {
@@ -93,7 +97,7 @@ const whole: Place = { zoom: 1, x: 0, y: 0 }
 const most = 8
 
 // Zoom is the picture itself: whole at first, closer with two fingers, the
-// wheel or a double click, and then dragged. Whole, a swipe to a side goes to
+// wheel or two taps, and then dragged. Whole, a swipe to a side goes to
 // the next one, and a click beside it closes.
 function Zoom({ src, alt, onClose, onSwipe }: { src: string; alt: string; onClose: () => void; onSwipe: (by: number) => void }) {
   const [place, setPlace] = useState(whole)
@@ -101,6 +105,7 @@ function Zoom({ src, alt, onClose, onSwipe }: { src: string; alt: string; onClos
   const box = useRef<HTMLDivElement>(null)
   const down = useRef(new Map<number, { x: number; y: number }>())
   const moved = useRef({ x: 0, y: 0, pinched: false })
+  const tapped = useRef({ at: -Infinity, x: 0, y: 0 })
   // to brings it closer or farther, with what is at a point of the screen staying there.
   const to = (p: Place, zoom: number, cx: number, cy: number): Place => {
     const next = Math.min(most, Math.max(1, zoom))
@@ -138,9 +143,15 @@ function Zoom({ src, alt, onClose, onSwipe }: { src: string; alt: string; onClos
   const up = (e: PointerEvent) => {
     if (!down.current.delete(e.pointerId) || down.current.size > 0) return
     const { x, y, pinched } = moved.current
-    if (place.zoom > 1 || pinched) return
-    if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) onSwipe(x < 0 ? 1 : -1)
-    else if (e.target === box.current && Math.hypot(x, y) < 8) onClose()
+    if (pinched) return
+    if (Math.hypot(x, y) < 8) {
+      // Twice in the same place, counted here: not every phone tells a double click.
+      const last = tapped.current
+      const twice = e.timeStamp - last.at < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30
+      tapped.current = { at: twice ? -Infinity : e.timeStamp, x: e.clientX, y: e.clientY }
+      if (twice) setPlace((p) => to(p, p.zoom > 1 ? 1 : 2.5, e.clientX, e.clientY))
+      else if (place.zoom === 1 && e.target === box.current) onClose()
+    } else if (place.zoom === 1 && Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) onSwipe(x < 0 ? 1 : -1)
   }
   return (
     <div
@@ -154,7 +165,6 @@ function Zoom({ src, alt, onClose, onSwipe }: { src: string; alt: string; onClos
       onPointerUp={up}
       onPointerCancel={(e) => down.current.delete(e.pointerId)}
       onPointerLeave={(e) => down.current.delete(e.pointerId)}
-      onDoubleClick={(e) => setPlace((p) => to(p, p.zoom > 1 ? 1 : 2.5, e.clientX, e.clientY))}
       className={cn('grid size-full touch-none place-items-center overflow-hidden select-none', place.zoom > 1 ? 'cursor-grab active:cursor-grabbing' : '[&>img]:cursor-zoom-in')}
     >
       {failed ? (
