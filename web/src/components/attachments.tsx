@@ -1,15 +1,16 @@
 import { FileText, Mic, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { IconButton } from '@/components/icon-button'
+import { Picture } from '@/components/viewer'
 import { type Pending, pending, type Sent, typeOf } from '@/lib/attachments'
 import { t } from '@/lib/i18n'
+import { rawURL, saveFile } from '@/lib/viewer'
 import { cn } from '@/lib/utils'
 
 // How the chat shows files: in a message, waiting to be sent, and while a
 // voice message is recorded. See lib/attachments.
-
-const rawURL = (path: string) => '/api/files/' + path.split('/').map(encodeURIComponent).join('/') + '?raw'
 
 // Attachment shows a file of a message: a picture, a player or a link.
 export function Attachment({ file }: { file: Sent }) {
@@ -18,9 +19,9 @@ export function Attachment({ file }: { file: Sent }) {
   const name = file.name || file.file.split('/').pop()
   if (type.startsWith('image/'))
     return (
-      <a href={url} target="_blank" rel="noreferrer" className="block w-fit">
+      <Picture file={file.file} name={name}>
         <img src={url} alt={name} loading="lazy" className="max-h-56 max-w-full rounded-2xl border border-[var(--glass-border)] object-contain" />
-      </a>
+      </Picture>
     )
   if (type.startsWith('audio/'))
     return (
@@ -31,19 +32,31 @@ export function Attachment({ file }: { file: Sent }) {
       </div>
     )
   if (type.startsWith('video/')) return <video controls preload="metadata" src={url} className="max-h-56 max-w-full rounded-2xl" />
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-[var(--glass-border)] bg-ink-2 px-3 py-2 text-sm text-paper-dim hover:text-paper"
-    >
+  const look = 'inline-flex max-w-full items-center gap-2 rounded-2xl border border-[var(--glass-border)] bg-ink-2 px-3 py-2 text-sm text-paper-dim hover:text-paper'
+  const inside = (
+    <>
       <FileText className="size-4 shrink-0" />
       <span className="truncate">{name}</span>
       {file.file_size ? <span className="shrink-0 text-xs text-muted-foreground">{size(file.file_size)}</span> : null}
-    </a>
+    </>
+  )
+  // Text is read in Files; what Nexus doesn't show is saved.
+  if (file.file.startsWith('files/') && isText(file.file, type) && (file.file_size ?? 0) <= 100_000) {
+    const dir = file.file.slice(0, file.file.lastIndexOf('/') + 1)
+    return (
+      <Link to={'/files?' + new URLSearchParams({ dir, file: file.file })} className={look}>
+        {inside}
+      </Link>
+    )
+  }
+  return (
+    <button type="button" title={t('Download')} onClick={() => saveFile({ file: file.file, name })} className={look}>
+      {inside}
+    </button>
   )
 }
+
+const isText = (path: string, type: string) => type.startsWith('text/') || /\.(md|txt|csv|json|log|ya?ml|toml|xml|html?|css|jsx?|tsx?|py|go|sh|sql)$/i.test(path)
 
 function size(bytes: number) {
   return bytes >= 1 << 20 ? (bytes / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB'

@@ -30,6 +30,7 @@ import { ChatPage, useUnread } from '@/components/chat'
 import { Asker } from '@/components/confirm'
 import { Empty } from '@/components/form'
 import { OwnWindows, useOwnRoom } from '@/components/own-windows'
+import { Viewer } from '@/components/viewer'
 import { type Section, SettingsWindow } from '@/components/settings-window'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api, ApiError, type Profile, type User } from '@/lib/api'
@@ -155,7 +156,14 @@ function Main({ user }: { user: User }) {
     <Fragment key={lang}>
       <Looks value={looks}>
         <TooltipProvider>
-          {framed ? <Framed /> : <Around user={user} connected={connected} />}
+          {framed ? (
+            <Framed />
+          ) : (
+            <>
+              <Around user={user} connected={connected} />
+              <Viewer />
+            </>
+          )}
           <Asker />
         </TooltipProvider>
       </Looks>

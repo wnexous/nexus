@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { framed } from '@/lib/places'
+import type { Shown } from '@/lib/viewer'
 
 // What a window of the canvas tells the canvas around it.
 export type Told =
   | { nexus: 'route'; path: string } // where it is now
   | { nexus: 'open'; path: string } // to open something else
+  | { nexus: 'view'; list: Shown[]; at: number } // to show a picture on the whole screen
   | { nexus: 'key'; key: 'search' | 'undo' | 'redo' }
   | { nexus: 'height'; height: number | null } // how high what it shows is; null for what takes any height
 

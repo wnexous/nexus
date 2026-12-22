@@ -5,6 +5,7 @@ import { Link, type To, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Empty, Field, FormDialog } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
+import { Picture } from '@/components/viewer'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { api, type Dir, type PublicFile } from '@/lib/api'
 import { locale, t, tn } from '@/lib/i18n'
+import { saveFile } from '@/lib/viewer'
 import { cn } from '@/lib/utils'
 import { ask } from '@/components/confirm'
 
@@ -208,7 +210,7 @@ export function FileBrowser(props: {
       ...(isFolder
         ? []
         : [
-            { label: t('Download'), icon: Download, onSelect: () => download(path) },
+            { label: t('Download'), icon: Download, onSelect: () => saveFile({ file: path }) },
             ...(place.share
               ? pub
                 ? [
@@ -420,12 +422,6 @@ function copy(text: string, done?: string) {
   )
 }
 
-function download(path: string) {
-  const a = document.createElement('a')
-  a.href = '/api' + filePath(path) + '?raw'
-  a.download = name(path)
-  a.click()
-}
 
 // More is the ⋯ of a row: the same actions as its right button.
 function More({ actions, label }: { actions: MenuAction[]; label: string }) {
@@ -712,7 +708,7 @@ function FileView({ path, dir, isNew }: { path: string; dir: string; isNew: bool
           {file.data && <p className="text-xs text-muted-foreground">{t('Last changed by: {name}', { name: file.data.author || t('unknown') })}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {media && <IconButton label={t('Download')} icon={Download} onClick={() => window.open(raw, '_blank')} />}
+          {media && <IconButton label={t('Download')} icon={Download} onClick={() => saveFile({ file: path })} />}
           {draft === undefined && (file.data || media) && (
             <>
               {file.data && <IconButton label={t('Edit')} icon={Pencil} onClick={() => setDraft(file.data.content)} />}
@@ -762,7 +758,11 @@ function FileView({ path, dir, isNew }: { path: string; dir: string; isNew: bool
         </form>
       ) : media ? (
         <div className="p-3">
-          {media === 'image' && <img src={raw} alt={name(path)} className="max-h-[70vh] max-w-full rounded" />}
+          {media === 'image' && (
+            <Picture file={path} className="rounded">
+              <img src={raw} alt={name(path)} className="max-h-[70vh] max-w-full rounded" />
+            </Picture>
+          )}
           {media === 'audio' && <audio src={raw} controls className="w-full" />}
           {media === 'video' && <video src={raw} controls className="max-h-[70vh] max-w-full" />}
           {media === 'other' && <p className="text-sm text-muted-foreground">{t("It isn't text: download it to open it.")}</p>}
