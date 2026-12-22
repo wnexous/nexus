@@ -9,7 +9,8 @@ import { plain, wordsOf } from '@/lib/words'
 
 // Thing is something of Nexus to go to, and how. text is what it says, where
 // that is why it was found.
-export type Thing = { key: string; name: string; face: ReactNode; sign?: SignKind; note?: string; text?: ReactNode; go: () => void }
+// mine opens it in a window that only the person sees.
+export type Thing = { key: string; name: string; face: ReactNode; sign?: SignKind; note?: string; text?: ReactNode; go: () => void; mine?: () => void }
 // add is what makes another one, where there may be more.
 export type Group = { name: string; things: Thing[]; add?: { label: string; go: () => void } }
 

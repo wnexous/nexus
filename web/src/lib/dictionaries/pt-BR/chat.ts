@@ -1,14 +1,9 @@
 // components/chat.tsx
 export default {
-  'Open the chat: {n} new': 'Abrir o chat: {n} novos',
-  'Open the chat': 'Abrir o chat',
   'No agent receives this event': 'Nenhum agente recebe esse evento',
   'Listening to {types}': 'Ouvindo {types}',
   'Listening to all events': 'Ouvindo todos os eventos',
   Minimize: 'Minimizar',
-  'Float the chat': 'Soltar o chat',
-  'Dock the chat at the right': 'Prender o chat à direita',
-  'Drag to resize; double click to go back to the first size': 'Arraste para mudar o tamanho; clique duas vezes para voltar ao tamanho inicial',
   Conversation: 'Conversa',
   'No events yet.': 'Nenhum evento ainda.',
   'Load earlier': 'Carregar anteriores',

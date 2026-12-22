@@ -90,3 +90,16 @@ export function onOpenWindow(open: (path: string) => void) {
     if (opener === open) opener = undefined
   }
 }
+
+// How big the window of a thing opens, by the first part of its address.
+const sizes: Record<string, [number, number]> = {
+  agents: [760, 720],
+  browsers: [1080, 800],
+  phones: [400, 820],
+  environments: [720, 720],
+  chat: [460, 700],
+  control: [1080, 760],
+  questions: [900, 700],
+  map: [1080, 720],
+}
+export const sizeOf = (path: string) => sizes[path.split(/[/?#]/)[1]] ?? [840, 640]

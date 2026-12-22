@@ -55,7 +55,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 export function Chips({ list, onRemove }: { list: Pending[]; onRemove: (id: string) => void }) {
   if (list.length === 0) return null
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label={t('Files to send')}>
+    <ul data-unsent className="flex flex-wrap gap-1.5" aria-label={t('Files to send')}>
       {list.map((p) => (
         <li key={p.id} className="flex h-10 max-w-[13rem] items-center gap-2 rounded-xl border border-[var(--glass-border)] bg-ink-2 pr-1 pl-1.5 text-xs">
           {p.type.startsWith('image/') ? (

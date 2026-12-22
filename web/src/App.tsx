@@ -26,9 +26,10 @@ import {
 import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Sign } from '@/components/brand'
-import { ChatPage, FloatingChat, useChatRoom } from '@/components/chat'
+import { ChatPage, useUnread } from '@/components/chat'
 import { Asker } from '@/components/confirm'
 import { Empty } from '@/components/form'
+import { OwnWindows, useOwnRoom } from '@/components/own-windows'
 import { type Section, SettingsWindow } from '@/components/settings-window'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api, ApiError, type Profile, type User } from '@/lib/api'
@@ -37,8 +38,10 @@ import { tell, useTall } from '@/lib/frame'
 import { language, setLanguage, t } from '@/lib/i18n'
 import { Looks, looksFor } from '@/lib/marks'
 import { shortcutOf } from '@/lib/keys'
-import { framed, general, openWindow, placeOf, settingsAt, settingsHash } from '@/lib/places'
+import { openOwn } from '@/lib/own'
+import { framed, fullAt, general, placeOf, settingsAt, settingsHash } from '@/lib/places'
 import { onTouch, stayOn } from '@/lib/push'
+import { useWaiting } from '@/lib/questions'
 import AgentPage from '@/pages/agent'
 import Agents from '@/pages/agents'
 import { BrowserWindow } from '@/pages/browsers'
@@ -70,7 +73,8 @@ import Webhooks from '@/pages/webhooks'
 const MapPage = lazy(() => import('@/pages/map'))
 const Desk = lazy(() => import('@/pages/desk'))
 
-type Page = Section & { element: ReactNode }
+// useCount is what is new in it for the person, who may be seeing it.
+type Page = Section & { element: ReactNode; useCount?: (showing: boolean) => number }
 
 // What the canvas opens in windows, besides each agent, browser, phone and
 // environment.
@@ -78,9 +82,9 @@ const windows: Page[] = [
   { path: '/now', name: 'Now', icon: Activity, element: <Now /> },
   { path: '/control', name: 'Control', icon: SlidersHorizontal, element: <Control /> },
   { path: '/usage', name: 'Spending', icon: Gauge, element: <Spending /> },
-  { path: '/chat', name: 'Chat', icon: MessageSquare, element: <ChatPage /> },
+  { path: '/chat', name: 'Chat', icon: MessageSquare, element: <ChatPage />, useCount: useUnread },
   { path: '/tasks', name: 'Tasks', icon: SquareKanban, element: <Tasks /> },
-  { path: '/questions', name: 'Questions', icon: CircleHelp, element: <Questions /> },
+  { path: '/questions', name: 'Questions', icon: CircleHelp, element: <Questions />, useCount: () => useWaiting().count },
   { path: '/files', name: 'Files', icon: Folder, element: <Files /> },
   { path: '/events', name: 'Events', icon: List, element: <Events /> },
   { path: '/map', name: 'Map', icon: MapIcon, element: <MapPage /> },
@@ -202,28 +206,35 @@ function Framed() {
 }
 
 const sections = settings.map((group) => group.map(({ path, name, icon }) => ({ path, name, icon })))
-const openable = windows.map(({ path, name, icon }) => ({ path, name, icon }))
+const openable = windows.map(({ path, name, icon, useCount }) => ({ path, name, icon, useCount }))
 
-// Around is Nexus itself: the canvas, always, and what opens over it.
+// Around is Nexus itself: the canvas, always, and what opens over it: the
+// person's own windows, and the settings.
 function Around({ user, connected }: { user: User; connected: boolean }) {
   const { pathname, search, hash } = useLocation()
   const navigate = useNavigate()
   useEffect(() => void stayOn(user.handle), [user.handle])
-  useEffect(() => onTouch(navigate), [navigate])
-  // Any address is something on the canvas: it opens there, and the address
-  // is the canvas's again.
+  useEffect(
+    () =>
+      onTouch((path) => {
+        if (placeOf(path)?.kind === 'window') openOwn(path)
+        else navigate(path)
+      }),
+    [navigate],
+  )
+  // An address, as that of a notification, opens for the person alone, in a
+  // window of their own or in the settings, and is the canvas's again.
   useEffect(() => {
     if (pathname === '/') return
     const place = placeOf(pathname + search)
     navigate({ pathname: '/', search: '', hash: place?.kind === 'settings' ? settingsHash(place.path) : hash }, { replace: true })
-    if (place?.kind === 'window') openWindow(place.path)
+    if (place?.kind === 'window') openOwn(place.path)
   }, [pathname, search, hash, navigate])
-  // The chat docked at the right takes its room from the canvas.
-  const room = useChatRoom()
+  const room = useOwnRoom()
   const at = settingsAt(hash)
   return (
     <>
-      <main className="fixed inset-y-0 left-0 transition-[right] duration-200" style={{ right: room ?? 0 }}>
+      <main className="fixed inset-y-0 left-0 transition-[right] duration-200" style={{ right: room }}>
         <Suspense fallback={null}>
           <Desk windows={openable} sections={sections.flat()} />
         </Suspense>
@@ -235,7 +246,7 @@ function Around({ user, connected }: { user: User; connected: boolean }) {
           </div>
         )}
       </main>
-      <FloatingChat />
+      <OwnWindows pages={openable} full={fullAt(hash) !== null} />
       {at && (
         <SettingsWindow groups={sections} at={at} user={user} onClose={() => navigate('/')}>
           <Routes location={at}>

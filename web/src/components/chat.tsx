@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, ListFilter, MessageSquare, Minus, PanelRight, PictureInPicture2, Users } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ChevronLeft, ChevronRight, ListFilter, Users } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Sign } from '@/components/brand'
@@ -12,12 +12,11 @@ import { Deliveries, Status } from '@/components/event'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useIsMobile } from '@/hooks/use-mobile'
 import { type Agent, api, type Event } from '@/lib/api'
 import { message } from '@/lib/attachments'
 import { useEvents, useEventTypes } from '@/lib/events'
 import { t, tn } from '@/lib/i18n'
-import { keepKept, readKept } from '@/lib/kept'
+import { keepKept, readKept, useKept } from '@/lib/kept'
 import { doingText, span, turnState, useNow } from '@/lib/turns'
 import { cn, matchesType, toggle } from '@/lib/utils'
 
@@ -36,118 +35,25 @@ function heard(settings: Settings) {
 
 // The settings are remembered in this browser: those of the chat, and those
 // of the conversation in the window of each agent.
+function settingsOf(kept: string | null): Settings {
+  const defaults = { listen: [], type: 'chat', agents: [] }
+  try {
+    return { ...defaults, ...JSON.parse(kept ?? '{}') }
+  } catch {
+    return defaults
+  }
+}
 function useSettings(key = 'chat') {
-  const [settings, setSettings] = useState<Settings>(() => {
-    const defaults = { listen: [], type: 'chat', agents: [] }
-    try {
-      return { ...defaults, ...JSON.parse(localStorage.getItem(key) ?? '{}') }
-    } catch {
-      return defaults
-    }
-  })
+  const [settings, setSettings] = useState<Settings>(() => settingsOf(readKept(key)))
   const change = (changes: Partial<Settings>) => {
     const next = { ...settings, ...changes }
     setSettings(next)
-    try {
-      localStorage.setItem(key, JSON.stringify(next))
-    } catch {
-      // Then they are only kept until the page is closed.
-    }
+    keepKept(key, JSON.stringify(next))
   }
   return [settings, change] as const
 }
 
-// Whether the chat is open or minimised, remembered in this browser, the same
-// on every page.
-const watchers = new Set<() => void>()
-const tell = () => {
-  for (const watch of watchers) watch()
-}
-const watch = (w: () => void) => {
-  watchers.add(w)
-  return () => watchers.delete(w)
-}
-let opened = readKept('chat-open') === '1'
-function openChat(open = true) {
-  opened = open
-  keepKept('chat-open', open ? '1' : '0')
-  tell()
-}
-function useOpened() {
-  return useSyncExternalStore(watch, () => opened)
-}
-
-// Layout is how the chat sits on a computer: a window floating at the bottom
-// right, of a size the person drags, or a bar docked at the right that the
-// page makes room for. A phone always has it from the bottom.
-type Layout = { docked: boolean; width: number; height: number; bar: number }
-const layoutDefaults: Layout = { docked: false, width: 420, height: 640, bar: 400 }
-let layout: Layout = (() => {
-  try {
-    return { ...layoutDefaults, ...JSON.parse(readKept('chat-layout') ?? '{}') }
-  } catch {
-    return layoutDefaults
-  }
-})()
-function setLayout(changes: Partial<Layout>) {
-  layout = { ...layout, ...changes }
-  keepKept('chat-layout', JSON.stringify(layout))
-  tell()
-}
-function useLayout() {
-  return useSyncExternalStore(watch, () => layout)
-}
-
-// The width of the bar, as CSS: what was dragged, but never so wide that the
-// page has no room, nor so narrow that the chat has none.
-const barWidth = (bar: number) => `clamp(20rem, ${bar}px, calc(100vw - 26rem))`
-
-// useChatRoom is the room the page leaves at its right for the chat, while it
-// is docked and open: a CSS length, or undefined.
-export function useChatRoom() {
-  const open = useOpened()
-  const { docked, bar } = useLayout()
-  const mobile = useIsMobile()
-  return open && docked && !mobile ? `calc(${barWidth(bar)} + 0.5rem)` : undefined
-}
-
-// Resize lets a person drag the chat's edge or corner to change its size.
-// The chat is held at its bottom right, so dragging left or up makes it
-// bigger. A double click gives the size it had at first.
-function Resize(props: { edge: 'left' | 'top' | 'corner'; onResize: (dx: number, dy: number, done: boolean) => void; onReset: () => void }) {
-  const start = useRef<{ x: number; y: number } | null>(null)
-  const place = {
-    left: 'top-6 bottom-6 -left-1 w-2 cursor-ew-resize',
-    top: '-top-1 right-6 left-6 h-2 cursor-ns-resize',
-    corner: '-top-1 -left-1 size-5 cursor-nwse-resize',
-  }[props.edge]
-  return (
-    <div
-      aria-hidden
-      title={t('Drag to resize; double click to go back to the first size')}
-      className={cn('absolute z-10 touch-none select-none', place)}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return
-        e.preventDefault()
-        e.currentTarget.setPointerCapture(e.pointerId)
-        start.current = { x: e.clientX, y: e.clientY }
-      }}
-      onPointerMove={(e) => {
-        if (start.current) props.onResize(start.current.x - e.clientX, start.current.y - e.clientY, false)
-      }}
-      onPointerUp={(e) => {
-        if (!start.current) return
-        props.onResize(start.current.x - e.clientX, start.current.y - e.clientY, true)
-        start.current = null
-      }}
-      onPointerCancel={() => (start.current = null)}
-      onDoubleClick={props.onReset}
-    />
-  )
-}
-
-// ChatPage is the chat as a whole page, as in a window of the canvas: it fills
-// it, and doesn't float, dock or minimise.
+// ChatPage is the chat as a whole page, as in a window: it fills it.
 export function ChatPage() {
   const [settings, change] = useSettings()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
@@ -168,112 +74,23 @@ export function AgentChat({ slug }: { slug: string }) {
   return <Chat settings={settings} change={change} list={list} focus={slug} alone />
 }
 
-// FloatingChat is the chat, over every page: a window at the bottom right, or
-// from the bottom on a phone, that minimises to a button. The button counts
-// what arrived, of what the chat listens to and no person wrote, since the
-// chat was last seen.
-export function FloatingChat() {
-  const open = useOpened()
-  const mobile = useIsMobile()
-  const [settings, change] = useSettings()
-  // The agent the chat is with, if it still exists: the conversation is its.
+// useUnread counts what arrived, of what the chat listens to and no person
+// wrote, since the person last had the chat before them. showing says that
+// they have it now.
+export function useUnread(showing: boolean) {
+  const kept = useKept('chat')
+  const settings = settingsOf(kept)
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const focus = settings.agents.find((slug) => agents.data?.some((a) => a.slug === slug)) ?? ''
-  const list = useEvents({ types: heard(settings), agent: focus, status: '' })
-  const latest = list.data?.pages[0]?.events ?? []
-  const [seen, setSeen] = useState(() => Number(readKept('chat-seen')) || Date.now())
+  const latest = useEvents({ types: heard(settings), agent: focus, status: '' }).data?.pages[0]?.events ?? []
+  const seen = Number(useKept('chat-seen')) || 0
   const newest = latest[0] ? Date.parse(latest[0].created_at) : 0
-  // What was there when it was minimised was seen. It leaves as it came,
-  // and then it is minimised.
-  const [leaving, setLeaving] = useState(false)
-  const minimise = () => {
-    const at = Math.max(seen, newest)
-    setSeen(at)
-    keepKept('chat-seen', String(at))
-    setLeaving(true)
-    window.setTimeout(() => {
-      setLeaving(false)
-      openChat(false)
-    }, 180)
-  }
-  const unread = open ? 0 : latest.filter((e) => e.source !== 'user' && Date.parse(e.created_at) > seen).length
-  // The size while it is dragged; it is kept when the drag ends.
-  const saved = useLayout()
-  const [dragged, setDragged] = useState<Partial<Layout> | null>(null)
-  const { docked, width, height, bar } = { ...saved, ...dragged }
-  const resize = (changes: (from: Layout) => Partial<Layout>) => (dx: number, dy: number, done: boolean) => {
-    const next = changes(saved)
-    const within = (n: number, low: number, high: number) => Math.round(Math.max(low, Math.min(n, high)))
-    const sized = {
-      ...next,
-      ...(next.width !== undefined && { width: within(next.width + dx, 340, window.innerWidth - 40) }),
-      ...(next.height !== undefined && { height: within(next.height + dy, 420, window.innerHeight - 40) }),
-      ...(next.bar !== undefined && { bar: within(next.bar + dx, 320, window.innerWidth - 416) }),
-    }
-    if (done) {
-      setLayout(sized)
-      setDragged(null)
-    } else setDragged(sized)
-  }
-  if (!open) {
-    return (
-      <button
-        type="button"
-        aria-label={unread ? t('Open the chat: {n} new', { n: unread }) : t('Open the chat')}
-        onClick={() => openChat()}
-        className="glass-float fixed right-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 grid size-13 animate-in place-items-center rounded-full text-paper transition-transform duration-200 fade-in-0 zoom-in-75 hover:scale-105 md:right-5 md:bottom-5"
-      >
-        <MessageSquare className="size-5.5" />
-        {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-paper px-1 text-[11px] font-semibold text-ink-0">
-            {unread > 99 ? '99+' : unread}
-          </span>
-        )}
-      </button>
-    )
-  }
-  const bare = mobile || docked
-  const motion = leaving
-    ? 'animate-out fill-mode-forwards fade-out-0 ' + (mobile ? 'slide-out-to-bottom' : docked ? 'slide-out-to-right-8' : 'zoom-out-90 slide-out-to-bottom-4')
-    : 'animate-in fade-in-0 ' + (mobile ? 'slide-in-from-bottom' : docked ? 'slide-in-from-right-8' : 'zoom-in-90 slide-in-from-bottom-4')
-  return (
-    <section
-      aria-label="Chat"
-      onKeyDown={(e) => e.key === 'Escape' && minimise()}
-      style={mobile ? undefined : docked ? { width: barWidth(bar) } : { width: `min(${width}px, calc(100vw - 2.5rem))`, height: `min(${height}px, calc(100svh - 2.5rem))` }}
-      className={cn(
-        mobile
-          ? 'glass-float fixed inset-x-0 bottom-0 z-50 flex h-[88svh] flex-col rounded-t-[28px] pb-[env(safe-area-inset-bottom)]'
-          : docked
-            ? 'glass-float fixed top-2 right-2 bottom-2 z-30 flex flex-col rounded-[28px]'
-            : 'glass-float fixed right-5 bottom-5 z-50 flex origin-bottom-right flex-col rounded-[28px]',
-        'duration-200 ease-[cubic-bezier(.2,.8,.2,1)]',
-        motion,
-      )}
-    >
-      {!mobile && docked && <Resize edge="left" onResize={resize((l) => ({ bar: l.bar }))} onReset={() => setLayout({ bar: layoutDefaults.bar })} />}
-      {!bare && (
-        <>
-          <Resize edge="left" onResize={resize((l) => ({ width: l.width }))} onReset={() => setLayout({ width: layoutDefaults.width })} />
-          <Resize edge="top" onResize={resize((l) => ({ height: l.height }))} onReset={() => setLayout({ height: layoutDefaults.height })} />
-          <Resize
-            edge="corner"
-            onResize={resize((l) => ({ width: l.width, height: l.height }))}
-            onReset={() => setLayout({ width: layoutDefaults.width, height: layoutDefaults.height })}
-          />
-        </>
-      )}
-      <Chat
-        key={focus}
-        settings={settings}
-        change={change}
-        list={list}
-        focus={focus}
-        onMinimise={minimise}
-        docked={mobile ? undefined : docked}
-      />
-    </section>
-  )
+  // The first time, what is there was seen.
+  const read = newest > seen && (showing || !seen)
+  useEffect(() => {
+    if (read) keepKept('chat-seen', String(newest))
+  }, [read, newest])
+  return showing || !seen ? 0 : latest.filter((e) => e.source !== 'user' && Date.parse(e.created_at) > seen).length
 }
 
 function Chat(props: {
@@ -281,8 +98,6 @@ function Chat(props: {
   change: (c: Partial<Settings>) => void
   list: ReturnType<typeof useEvents>
   focus: string
-  onMinimise?: () => void // none where it can't be minimised, as in a window of the desk
-  docked?: boolean // undefined where it can't be docked, on a phone
   alone?: boolean // with one agent only, whose name is around it
 }) {
   const { settings, change, list, focus } = props
@@ -346,14 +161,6 @@ function Chat(props: {
         <header className="flex min-w-0 items-center gap-1 border-b px-4 py-2.5">
           {agent ? <Heading agent={agent} /> : <h2 className="flex-1 text-base font-semibold">Chat</h2>}
           {filter}
-          {props.docked !== undefined && (
-            <IconButton
-              label={props.docked ? t('Float the chat') : t('Dock the chat at the right')}
-              icon={props.docked ? PictureInPicture2 : PanelRight}
-              onClick={() => setLayout({ docked: !props.docked })}
-            />
-          )}
-          {props.onMinimise && <IconButton label={t('Minimize')} icon={Minus} onClick={props.onMinimise} />}
         </header>
       )}
       {filtering && (

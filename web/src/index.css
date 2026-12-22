@@ -513,6 +513,18 @@
     margin-top: 4.5rem;
   }
 }
+/* The person's own windows, over one that has the whole screen. */
+.own-layer[popover] {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+}
 /* A window on the whole screen. */
 .canvas-window[popover] {
   position: fixed;

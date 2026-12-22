@@ -28,6 +28,7 @@ import {
   Minimize2,
   MousePointer2,
   Pencil,
+  PictureInPicture2,
   Pin,
   PinOff,
   Plus,
@@ -75,8 +76,10 @@ import { EnvironmentForm } from '@/pages/environments'
 import { kinds as environmentKinds } from '@/pages/environments/kinds'
 import { PhoneForm } from '@/pages/phones'
 import { hash, Looks, markColors } from '@/lib/marks'
-import { fullAt, fullHash, onOpenWindow, openWindow, thingOf } from '@/lib/places'
+import { minimiseOwn, openOwn } from '@/lib/own'
+import { fullAt, fullHash, onOpenWindow, openWindow, sizeOf, thingOf } from '@/lib/places'
 import { useWaiting } from '@/lib/questions'
+import { useThings } from '@/lib/things'
 import { isOpen, turnState, useNow } from '@/lib/turns'
 
 // The desk is Nexus: one endless canvas that everyone shares, with windows,
@@ -88,18 +91,6 @@ import { isOpen, turnState, useNow } from '@/lib/turns'
 
 type ItemNode = Node<{ item: CanvasItem }, 'window' | 'note' | 'area'>
 type Rect = { x: number; y: number; width: number; height: number }
-
-// How big the window of a thing opens, by the first part of its address.
-const sizes: Record<string, [number, number]> = {
-  agents: [760, 720],
-  browsers: [1080, 800],
-  phones: [400, 820],
-  environments: [720, 720],
-  chat: [460, 700],
-  control: [1080, 760],
-  map: [1080, 720],
-}
-const sizeOf = (path: string) => sizes[path.split(/[/?#]/)[1]] ?? [840, 640]
 
 // A window as high as what it shows: up to so much, for lists that go on and
 // on, and with the bar of its title.
@@ -216,16 +207,7 @@ function Stage({ windows, sections }: Known) {
     follow.current = following
   })
 
-  const names = (path: string) => {
-    const [, first, slug] = path.split('?')[0].split('/')
-    const of = (list: { slug: string; name: string }[] | undefined) => list?.find((x) => x.slug === slug)?.name ?? slug
-    if (slug && first === 'agents') return of(agents.data)
-    if (slug && first === 'browsers') return of(browsers.data?.browsers)
-    if (slug && first === 'phones') return of(phones.data?.phones)
-    if (slug && first === 'environments') return of(environments.data)
-    const page = [...windows, ...sections].find((p) => p.path === '/' + first)
-    return page ? t(page.name) : path
-  }
+  const { nameOf: names } = useThings([...windows, ...sections])
   const nameOf = (who: string) =>
     who.startsWith('agent:') ? (agents.data?.find((a) => 'agent:' + a.slug === who)?.name ?? who.slice(6)) : who
   const colorOf = (who: string) => {
@@ -567,6 +549,7 @@ function Stage({ windows, sections }: Known) {
   // show brings a window to the front and into view, or to the whole screen
   // where that is how windows are seen: on a phone, or while another is so.
   const show = (item: CanvasItem) => {
+    if (mobile) minimiseOwn() // one of one's own would cover it
     if (item.kind === 'window' && (mobile || full)) return fill(item.id)
     if (at) navigate('/') // the settings, or a window, over the canvas
     setFollowing('')
@@ -699,6 +682,7 @@ function Stage({ windows, sections }: Known) {
                 },
               ]
             : []),
+          { label: t('Only for me'), icon: PictureInPicture2, onSelect: () => openOwn(item.path) },
           pin(item),
           ...together,
           'separator',
@@ -777,6 +761,7 @@ function Stage({ windows, sections }: Known) {
     sign,
     note: there.has(path) ? t('is open') : undefined,
     go: () => openWindow(path),
+    mine: () => openOwn(path),
   })
   const openable: Group[] = [
     { name: t('Nexus'), things: windows.map((w) => thing(w.path, t(w.name), <w.icon className="size-4" />)) },
@@ -1251,6 +1236,15 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
             />
           )}
           {thingAt(item) && <IconButton label={t('Edit')} icon={Pencil} className="size-7 text-muted-foreground" onClick={() => board.edit(item)} />}
+          {!full && (
+            <IconButton
+              label={t('Only for me')}
+              hint={t('Only for me: a copy fixed on my screen')}
+              icon={PictureInPicture2}
+              className="size-7 text-muted-foreground"
+              onClick={() => openOwn(item.path)}
+            />
+          )}
           {!full && <PinButton item={item} />}
           <IconButton
             label={full ? t('Leave full screen') : t('Full screen')}
@@ -1555,14 +1549,28 @@ function WindowMenu({ groups }: { groups: Group[] }) {
                 </div>
                 <div className="grid grid-cols-2 gap-0.5 sm:grid-cols-3">
                   {group.things.map((x) => (
-                    <button key={x.key} type="button" onClick={() => choose(x)} className="flex h-9 min-w-0 items-center gap-2.5 rounded-xl px-2 text-left outline-none hover:bg-ink-3 focus-visible:bg-ink-3">
-                      <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">{x.face}</span>
-                      <span className="min-w-0 truncate">{x.name}</span>
-                      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                        {x.note}
-                        {x.sign && <Sign kind={x.sign} />}
-                      </span>
-                    </button>
+                    <div key={x.key} className="flex h-9 min-w-0 items-center rounded-xl hover:bg-ink-3">
+                      <button type="button" onClick={() => choose(x)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-left outline-none focus-visible:bg-ink-3">
+                        <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">{x.face}</span>
+                        <span className="min-w-0 truncate">{x.name}</span>
+                        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                          {x.note}
+                          {x.sign && <Sign kind={x.sign} />}
+                        </span>
+                      </button>
+                      {x.mine && (
+                        <IconButton
+                          label={t('{name}, only for me', { name: x.name })}
+                          hint={t('Only for me: fixed on my screen')}
+                          icon={PictureInPicture2}
+                          className="size-7 shrink-0 text-muted-foreground"
+                          onClick={() => {
+                            setOpen(false)
+                            x.mine?.()
+                          }}
+                        />
+                      )}
+                    </div>
                   ))}
                 </div>
               </section>
@@ -1575,12 +1583,13 @@ function WindowMenu({ groups }: { groups: Group[] }) {
   )
 }
 
-// QuestionsButton opens what waits for the person, and says how much does.
+// QuestionsButton opens what waits for the person, in a window of their own,
+// and says how much does.
 function QuestionsButton() {
   const { count } = useWaiting()
   return (
     <span className="relative inline-flex">
-      <IconButton label={t('Questions')} icon={CircleHelp} to="/questions" hint={count ? t('Questions: {n} waiting for you', { n: count }) : undefined} />
+      <IconButton label={t('Questions')} icon={CircleHelp} onClick={() => openOwn('/questions')} hint={count ? t('Questions: {n} waiting for you', { n: count }) : undefined} />
       {count > 0 && (
         <span className="pointer-events-none absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-ocre px-1 text-[10px] font-semibold text-ink-0">
           {count > 99 ? '99+' : count}
