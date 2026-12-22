@@ -110,11 +110,16 @@ func (t *turn) list(ctx context.Context, prefix string) (string, error) {
 // read returns JSON, so that a file's content can't pass for something else.
 // With lines, like "120-180", it returns only those, and says of how many.
 func (t *turn) read(ctx context.Context, path, lines string) (string, error) {
-	f, err := t.files.Read(ctx, path)
+	lines = strings.TrimSpace(lines)
+	get := t.files.Read
+	if lines != "" {
+		get = t.files.Text // of a file too long to be read whole, a passage
+	}
+	f, err := get(ctx, path)
 	if err != nil {
 		return "", err
 	}
-	if lines = strings.TrimSpace(lines); lines == "" {
+	if lines == "" {
 		return string(llm.JSON(struct {
 			Version string `json:"version"`
 			Author  string `json:"author"`
@@ -135,12 +140,16 @@ func (t *turn) read(ctx context.Context, path, lines string) (string, error) {
 		return fmt.Sprintf("error: %s has %d lines, so there is no line %d", path, len(all), first), nil
 	}
 	last = min(last, len(all))
+	passage := strings.Join(all[first-1:last], "\n")
+	if len(passage) > files.MaxSize {
+		return fmt.Sprintf("error: lines %d-%d of %s have %d bytes, and up to %d come at once: ask for fewer", first, last, path, len(passage), files.MaxSize), nil
+	}
 	return string(llm.JSON(struct {
 		Version string `json:"version"`
 		Author  string `json:"author"`
 		Lines   string `json:"lines"`
 		Content string `json:"content"`
-	}{f.Version, f.Author, fmt.Sprintf("%d-%d of %d", first, last, len(all)), strings.Join(all[first-1:last], "\n")})), nil
+	}{f.Version, f.Author, fmt.Sprintf("%d-%d of %d", first, last, len(all)), passage})), nil
 }
 
 func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string, error) {

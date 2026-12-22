@@ -234,6 +234,11 @@ func (t *turn) sshDownload(ctx context.Context, slug, path, file string) (string
 	if _, err := kept.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
-	version, err := t.files.Keep(ctx, file, kept, size, files.TypeOf(file, head[:n]))
-	return t.file(fmt.Sprintf("ok, %d bytes in %s, version %s", size, file, version), err)
+	kind := files.TypeOf(file, head[:n])
+	version, err := t.files.Keep(ctx, file, kept, size, kind)
+	ok := fmt.Sprintf("ok, %d bytes in %s, version %s", size, file, version)
+	if size > files.MaxSize && strings.HasPrefix(kind, "text/") {
+		ok += fmt.Sprintf(". It is text of more than %d bytes: fs_read reads it only by lines, and fs_append and fs_write don't change it. To keep writing in it, split it", files.MaxSize)
+	}
+	return t.file(ok, err)
 }

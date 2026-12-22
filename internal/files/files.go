@@ -182,6 +182,19 @@ func (f Files) Dir(ctx context.Context, dir string) (Dir, error) {
 }
 
 func (f Files) Read(ctx context.Context, name string) (File, error) {
+	file, err := f.Text(ctx, name)
+	if err != nil {
+		return File{}, err
+	}
+	if len(file.Content) > MaxSize {
+		return File{}, mistake("%s has %d bytes, and up to %d are read whole: read a passage of it, by its lines", name, len(file.Content), MaxSize)
+	}
+	return file, nil
+}
+
+// Text reads a text file of any size up to MaxMedia, for who shows only a
+// passage of it.
+func (f Files) Text(ctx context.Context, name string) (File, error) {
 	if f.Store == nil {
 		return File{}, errNoStore
 	}
@@ -195,9 +208,6 @@ func (f Files) Read(ctx context.Context, name string) (File, error) {
 	}
 	if !utf8.Valid(file.Content) {
 		return File{}, mistake("%s isn't a text file (%s, %d bytes): look at it with fs_look", name, mediaType(file), len(file.Content))
-	}
-	if len(file.Content) > MaxSize {
-		return File{}, mistake("%s has %d bytes, more than a text file may have (%d)", name, len(file.Content), MaxSize)
 	}
 	return file, nil
 }

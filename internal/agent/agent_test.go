@@ -2614,11 +2614,18 @@ func TestReadLines(t *testing.T) {
 			llm.Call("fs_read", map[string]string{"path": "files/notes.md", "lines": "9-12"}),
 			llm.Call("fs_read", map[string]string{"path": "files/notes.md", "lines": "the end"}),
 			llm.Call("fs_read", map[string]string{"path": "files/notes.md"}),
+			// One too long to be read whole is read by its lines, up to as much.
+			llm.Call("fs_read", map[string]string{"path": "files/long.md"}),
+			llm.Call("fs_read", map[string]string{"path": "files/long.md", "lines": "29999-30001"}),
+			llm.Call("fs_read", map[string]string{"path": "files/long.md", "lines": "1-30000"}),
 		),
 		llm.Text(""),
 	}}
 	r, q, _ := setup(t, fake)
 	r.Files = &files.Memory{}
+	if _, err := r.Files.Put(ctx, "files/long.md", files.File{Content: []byte(strings.Repeat("line\n", 30_000) + "end")}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.Files.Put(ctx, "files/notes.md", files.File{Content: []byte("one\ntwo\nthree\nfour\nfive\n"), Author: "bia"}); err != nil {
 		t.Fatal(err)
 	}
@@ -2626,10 +2633,14 @@ func TestReadLines(t *testing.T) {
 	tell(t, q, "ana", "read it")
 	turn1(t, r, "ana")
 	got := results(t, fake.Requests()[1].Messages)
-	if len(got) != 6 || !strings.Contains(got[0], `"lines":"2-3 of 5","content":"two\nthree"`) || !strings.Contains(got[1], `"lines":"4-5 of 5","content":"four\nfive"`) ||
+	if len(got) != 9 || !strings.Contains(got[0], `"lines":"2-3 of 5","content":"two\nthree"`) || !strings.Contains(got[1], `"lines":"4-5 of 5","content":"four\nfive"`) ||
 		!strings.Contains(got[2], `"lines":"3-3 of 5","content":"three"`) || got[3] != "error: files/notes.md has 5 lines, so there is no line 9" ||
 		!strings.HasPrefix(got[4], "error: lines is the first and the last line") || !strings.Contains(got[5], `"content":"one\ntwo\nthree\nfour\nfive\n"`) || strings.Contains(got[5], `"lines"`) {
 		t.Errorf("results: %q", got)
+	}
+	if len(got) == 9 && (!strings.Contains(got[6], "150003 bytes, and up to 100000 are read whole") ||
+		!strings.Contains(got[7], `"lines":"29999-30001 of 30001","content":"line\nline\nend"`) || !strings.Contains(got[8], "ask for fewer")) {
+		t.Errorf("a long one: %.200q", got[6:])
 	}
 }
 
