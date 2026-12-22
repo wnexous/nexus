@@ -323,7 +323,6 @@ export class MapScene {
   constructor(
     stage: HTMLElement,
     on: { select: (id: string | null) => void; items: (items: MapItem[]) => void; link?: Linker; place?: (places: MapPlace[]) => void },
-    anyway = false, // draw even where only the processor does it
   ) {
     this.stage = stage
     this.onSelect = on.select
@@ -339,7 +338,7 @@ export class MapScene {
     stage.prepend(this.canvas, this.layer)
 
     try {
-      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, failIfMajorPerformanceCaveat: !anyway })
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true })
     } catch (err) {
       // The browser can't draw in 3D: the page says so instead of the map.
       this.canvas.remove()
@@ -2377,4 +2376,16 @@ export class MapScene {
     this.renderer.render(this.scene, this.camera)
     this.labels.render(this.scene, this.camera)
   }
+}
+
+// drawnByProcessor tells whether this browser draws 3D with no graphics card.
+// It goes by the name of what draws, since a browser may be set not to say
+// that it is slow, as Nexus's own are.
+export function drawnByProcessor() {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  if (!gl) return false
+  const more = gl.getExtension('WEBGL_debug_renderer_info')
+  const name = String(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)
 }

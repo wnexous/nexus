@@ -35,7 +35,7 @@ import {
 } from '@/lib/api'
 import { useEvents } from '@/lib/events'
 import { locale, t, tn } from '@/lib/i18n'
-import { type AgentScreen, type Kind, MapScene, type MapInput, type MapItem, type MapLive } from '@/lib/map/scene'
+import { type AgentScreen, drawnByProcessor, type Kind, MapScene, type MapInput, type MapItem, type MapLive } from '@/lib/map/scene'
 import { span, turnState, useNow } from '@/lib/turns'
 import { hash, Looks, markColors, photoURL } from '@/lib/marks'
 import { cn } from '@/lib/utils'
@@ -147,6 +147,10 @@ function Floor({ agents }: { agents: Agent[] }) {
   const [no3D, setNo3D] = useState<'slow' | 'none' | null>(null)
   const [anyway, setAnyway] = useState(() => localStorage.getItem('map-anyway') === '1')
   useEffect(() => {
+    if (!anyway && drawnByProcessor()) {
+      setNo3D('slow')
+      return
+    }
     let s: MapScene
     try {
       s = new MapScene(stage.current!, {
@@ -154,10 +158,10 @@ function Floor({ agents }: { agents: Agent[] }) {
         items: setItems,
         link: { can: (from, to) => choices(from, to, dataRef.current).length > 0, drop: (from, to) => connectRef.current(from, to), dragging: setDragging },
         place: (places) => placeRef.current(places),
-      }, anyway)
+      })
     } catch (err) {
       console.error(err)
-      setNo3D(!anyway && document.createElement('canvas').getContext('webgl2') ? 'slow' : 'none')
+      setNo3D('none')
       return
     }
     setNo3D(null)
