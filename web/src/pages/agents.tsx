@@ -15,9 +15,11 @@ import { Bell, Cpu, Pencil, Plus, RotateCcw, Server } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 import { DeleteAgent } from '@/components/delete-agent'
 import { AgentSwitch } from '@/components/agent-switch'
+import { useHeard } from '@/components/listens'
 
 export default function Agents() {
   const [editing, setEditing] = useState<Agent | 'new'>()
+  const heard = useHeard()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const engines = useQuery({ queryKey: ['engines'], queryFn: () => api<Engine[]>('GET', '/engines') })
   const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
@@ -83,10 +85,10 @@ export default function Agents() {
                 </span>
                 {a.event_types.length > 0 && (
                   <span className="flex min-w-0 flex-wrap items-center gap-1">
-                    <Bell className="mr-0.5 size-3.5 shrink-0" aria-label={t('Subscriptions')} />
+                    <Bell className="mr-0.5 size-3.5 shrink-0" aria-label={t('Listens to')} />
                     {a.event_types.map((type) => (
                       <Badge key={type} variant="secondary" className="max-w-full">
-                        <span className="truncate">{type}</span>
+                        <span className="truncate">{heard(type)}</span>
                       </Badge>
                     ))}
                   </span>

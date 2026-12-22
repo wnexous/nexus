@@ -4,7 +4,6 @@ export default {
   Agents: 'Agentes',
   'New agent': 'Novo agente',
   'Engine and environment': 'Motor e ambiente',
-  Subscriptions: 'Inscrições',
   Active: 'Ativo',
   'no environment': 'sem ambiente',
   'New session': 'Nova sessão',

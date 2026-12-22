@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { Field, FormDialog, NameSlug } from '@/components/form'
+import { Field, FormDialog, Info, NameSlug } from '@/components/form'
+import { Listens } from '@/components/listens'
 import { LookFields, useLook } from '@/components/profile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,10 +32,17 @@ export function AgentForm({ agent, onClose }: { agent?: Agent; onClose: () => vo
   )
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
+function Part({ title, info, children }: { title: string; info?: string; children: ReactNode }) {
   return (
     <section className="grid gap-4 border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className="label-caps text-muted-foreground">{title}</h3>
+      <h3 className="label-caps flex items-center gap-1 text-muted-foreground">
+        {title}
+        {info && (
+          <Info title={title}>
+            <p>{info}</p>
+          </Info>
+        )}
+      </h3>
       {children}
     </section>
   )
@@ -178,14 +186,15 @@ function Form(props: { agent?: Agent; profile?: Profile; engines: Engine[]; envi
             />
           </Field>
         )}
-        <Field
-          label={t('Subscriptions')}
-          hint={t(
-            'Event types it receives, separated by commas or spaces. Takes *, as in order.*, or just * to receive them all (each event is a call to the model).',
-          )}
-        >
-          <Input name="event_types" defaultValue={agent?.event_types.join(', ')} placeholder={t('order.*, client.new')} />
-        </Field>
+      </Part>
+
+      <Part
+        title={t('Listens to')}
+        info={t(
+          'The events that reach it, besides those directed to it: each line is an event, of anyone or of one person or agent only. chat from an agent is what it says in the chat. Takes *, as in order.*, or just * for all of them. Each event is a call to the model.',
+        )}
+      >
+        <Listens listens={agent?.event_types} />
       </Part>
     </FormDialog>
   )

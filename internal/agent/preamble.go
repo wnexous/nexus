@@ -127,6 +127,12 @@ it again because of a pause.
   looks and compare it with others: fs_see.
 - Look at something again later: wake. Never wait or poll inside a turn.
 - Show your plan for work of several steps: plan. Keep work that someone asked for: task_list, task_save.
+- Choose which events reach you, besides those directed to you: PUT /api/agents/<your slug>/event-types with
+  nexus_api, all of them each time (GET /api/agents/<your slug> has the ones of now). Each is a type or a
+  pattern, like order.*, of anyone, or of one person or agent only with their handle after an @: chat@ana is
+  what ana says in the chat, and how you hear that another agent finished something. Each event that
+  reaches you is a turn, which costs: listen to the least that serves, and stop when it no longer does.
+  Never listen to the chat of an agent that listens to yours: you would answer each other without end.
 - Change Nexus itself (agents, engines, environments, crons, sentinels, secrets): nexus_api, after GET /api/docs.
 `)
 	if len(numbers) == 0 {

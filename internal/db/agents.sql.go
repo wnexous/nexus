@@ -172,11 +172,9 @@ func (q *Queries) ForgetAgentInWatchers(ctx context.Context, slug string) error 
 }
 
 const getAgent = `-- name: GetAgent :one
-
 SELECT id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir FROM agents WHERE slug = $1
 `
 
-// a nil slice is null
 func (q *Queries) GetAgent(ctx context.Context, slug string) (Agent, error) {
 	row := q.db.QueryRow(ctx, getAgent, slug)
 	var i Agent
@@ -311,6 +309,50 @@ type SetPlanParams struct {
 func (q *Queries) SetPlan(ctx context.Context, arg SetPlanParams) error {
 	_, err := q.db.Exec(ctx, setPlan, arg.Plan, arg.Slug)
 	return err
+}
+
+const stopListeningTo = `-- name: StopListeningTo :exec
+WITH s AS (
+    DELETE FROM subscriptions WHERE split_part(event_type, '@', 2) = $1::text
+), t AS (
+    DELETE FROM sentinel_subscriptions WHERE split_part(event_type, '@', 2) = $1::text
+)
+DELETE FROM webhook_subscriptions WHERE split_part(event_type, '@', 2) = $1::text
+`
+
+// Nobody listens to a profile that goes away.
+func (q *Queries) StopListeningTo(ctx context.Context, handle string) error {
+	_, err := q.db.Exec(ctx, stopListeningTo, handle)
+	return err
+}
+
+const strangersOf = `-- name: StrangersOf :many
+
+SELECT who::text FROM (SELECT DISTINCT split_part(unnest($1::text[]), '@', 2) AS who) AS w
+WHERE who <> '' AND NOT EXISTS (SELECT FROM profiles p WHERE p.handle = who)
+ORDER BY 1
+`
+
+// a nil slice is null
+// Of the profiles that listens name after an @, those that don't exist.
+func (q *Queries) StrangersOf(ctx context.Context, listens []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, strangersOf, listens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var who string
+		if err := rows.Scan(&who); err != nil {
+			return nil, err
+		}
+		items = append(items, who)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateAgent = `-- name: UpdateAgent :one

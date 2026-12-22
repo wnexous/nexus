@@ -7,7 +7,6 @@ export default {
     'Cada evento dos tipos que o webhook escuta vai num POST, em JSON, pra URL dele. Conta como falha não responder em 15 segundos ou responder com status fora de 2xx. Se falhar, tenta de novo depois de 1, 2, 4 e 8 minutos. Na quinta falha, desiste daquele evento. Webhooks não mudam o status dos eventos. Detalhes em {docs}.',
   'New webhook': 'Novo webhook',
   Name: 'Nome',
-  'Listens to': 'Escuta',
   'Last send': 'Último envio',
   Active: 'Ativo',
   failed: 'falhou',
@@ -23,9 +22,8 @@ export default {
   Save: 'Salvar',
   "Identifies the webhook and doesn't change later.": 'Identifica o webhook e não muda depois.',
   'https://example.com/webhook': 'https://exemplo.com/webhook',
-  'Event types it gets, separated by comma or space. Takes *, as in order.*, or just *.':
-    'Tipos de evento que ele recebe, separados por vírgula ou espaço. Aceita *, como em pedido.*, ou só *.',
-  'order.*': 'pedido.*',
+  'The events it gets, of anyone or of one person or agent only. Takes *, as in order.*, or just *.':
+    'Os eventos que ele recebe, de qualquer um ou de uma pessoa ou agente só. Aceita *, como em pedido.*, ou só *.',
   Headers: 'Headers',
   'Header name': 'Nome do header',
   'Value of {name}': 'Valor de {name}',

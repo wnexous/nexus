@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Bot, Captions, CaptionsOff, Cpu, Globe, type LucideIcon, MemoryStick, Pencil, Plug, Radio, RotateCcw, Scan, Server, Trash2, Unplug, X } from 'lucide-react'
+import { ArrowUpRight, Bot, Captions, CaptionsOff, Cpu, Globe, type LucideIcon, MemoryStick, Pencil, Plug, Plus, Radio, RotateCcw, Scan, Server, Trash2, Unplug, X } from 'lucide-react'
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { createPortal } from 'react-dom'
@@ -11,6 +11,7 @@ import { DeleteAgent } from '@/components/delete-agent'
 import { Source, Status } from '@/components/event'
 import { Info } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
+import { listensTo, useHeard, Whose } from '@/components/listens'
 import { CardFace, memoryName, tokenCount } from '@/components/memory-card'
 import { TurnLine } from '@/components/turn'
 import { browserState } from '@/pages/browsers'
@@ -768,6 +769,7 @@ function ItemSheet({
   onChoose: (id: string | null) => void
   onLink: (from: string, to: string) => void
 }) {
+  const heard = useHeard()
   const k = item.key
   const name = (s: string) => d.agents.find((a) => a.slug === s)?.name ?? s
   let body: ReactNode = null
@@ -787,12 +789,12 @@ function ItemSheet({
             {a.effort && <Badge variant="outline">{a.effort}</Badge>}
           </Row>
           <Row label={t('Environment')}>{env ? `${env.name} · ${a.workdir || '~'}` : t('no environment')}</Row>
-          <Row label={t('Subscriptions')}>
+          <Row label={t('Listens to')}>
             {a.event_types.length ? (
               <span className="flex flex-wrap gap-1">
                 {a.event_types.map((type) => (
                   <Badge key={type} variant="secondary">
-                    {type}
+                    {heard(type)}
                   </Badge>
                 ))}
               </span>
@@ -1156,21 +1158,23 @@ function PipeSheet({ agent, onClose }: { agent?: Agent; onClose: () => void }) {
 
 // Subscriptions are the kinds of event an agent's pipe brings it: each
 // comes off with its x, and a new one goes in by its name, or a pattern like
-// order.* (* alone is every event).
+// order.* (* alone is every event), of anyone or of one profile.
 function Subscriptions({ agent }: { agent: Agent }) {
   const links = useLinks()
   const [adding, setAdding] = useState('')
+  const [whose, setWhose] = useState('')
+  const heard = useHeard()
   const save = (types: string[]) => links.mutate(() => api('PUT', `/agents/${agent.slug}`, agentBody(agent, { event_types: types })))
   return (
     <div>
-      <h3 className="mb-2 text-xs font-medium text-muted-foreground">{t('Subscriptions')}</h3>
+      <h3 className="mb-2 text-xs font-medium text-muted-foreground">{t('Listens to')}</h3>
       <div className="flex flex-wrap items-center gap-1">
         {agent.event_types.map((type) => (
           <Badge key={type} variant="secondary" className="gap-0.5 pr-0.5">
-            {type}
+            {heard(type)}
             <button
               type="button"
-              aria-label={t('Unsubscribe from {type}', { type })}
+              aria-label={t('Stop listening to {type}', { type: heard(type) })}
               disabled={links.isPending}
               onClick={() => save(agent.event_types.filter((x) => x !== type))}
               className="grid size-4 place-items-center rounded-full text-muted-foreground hover:bg-ink-5 hover:text-paper"
@@ -1180,10 +1184,14 @@ function Subscriptions({ agent }: { agent: Agent }) {
           </Badge>
         ))}
         <form
-          className="min-w-32 flex-1"
+          className="flex w-full min-w-0 items-center gap-1.5"
           onSubmit={(e) => {
             e.preventDefault()
-            const add = adding.split(/[\s,]+/).filter((x) => x && !agent.event_types.includes(x))
+            const add = adding
+              .split(/[\s,]+/)
+              .filter(Boolean)
+              .map((type) => listensTo({ type, who: whose }))
+              .filter((x) => !agent.event_types.includes(x))
             if (!add.length) return
             save([...agent.event_types, ...add])
             setAdding('')
@@ -1193,10 +1201,12 @@ function Subscriptions({ agent }: { agent: Agent }) {
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
             disabled={links.isPending}
-            placeholder={t('Subscribe to… (Enter)')}
-            aria-label={t('Subscribe to a kind of event')}
-            className="h-7 text-xs"
+            placeholder={t('order.*')}
+            aria-label={t('Event')}
+            className="h-7 flex-1 text-xs"
           />
+          <Whose size="sm" className="w-28 shrink-0" value={whose} onChange={setWhose} disabled={links.isPending} />
+          <IconButton type="submit" label={t('Listen to it')} icon={Plus} className="size-7" disabled={links.isPending || !adding.trim()} />
         </form>
       </div>
     </div>

@@ -39,6 +39,21 @@ DELETE FROM subscriptions
 WHERE agent_slug = @agent_slug
   AND event_type <> ALL (coalesce(@event_types::text[], '{}')); -- a nil slice is null
 
+-- name: StrangersOf :many
+-- Of the profiles that listens name after an @, those that don't exist.
+SELECT who::text FROM (SELECT DISTINCT split_part(unnest(@listens::text[]), '@', 2) AS who) AS w
+WHERE who <> '' AND NOT EXISTS (SELECT FROM profiles p WHERE p.handle = who)
+ORDER BY 1;
+
+-- name: StopListeningTo :exec
+-- Nobody listens to a profile that goes away.
+WITH s AS (
+    DELETE FROM subscriptions WHERE split_part(event_type, '@', 2) = @handle::text
+), t AS (
+    DELETE FROM sentinel_subscriptions WHERE split_part(event_type, '@', 2) = @handle::text
+)
+DELETE FROM webhook_subscriptions WHERE split_part(event_type, '@', 2) = @handle::text;
+
 -- name: GetAgent :one
 SELECT * FROM agents WHERE slug = @slug;
 

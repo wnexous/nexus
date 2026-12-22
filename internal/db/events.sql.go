@@ -18,13 +18,13 @@ WITH receivers AS (
         UNION ALL
         SELECT a.slug, false FROM subscriptions s
         JOIN agents a ON a.slug = s.agent_slug
-        WHERE type_matches($2, s.event_type) AND a.enabled AND 'agent:' || a.slug <> $3::text
+        WHERE hears(s.event_type, $2, $3::text, $4::text) AND a.enabled AND 'agent:' || a.slug <> $3::text
     ) AS r
     GROUP BY slug
 ), sentinels AS (
     SELECT DISTINCT s.slug FROM sentinel_subscriptions t
     JOIN sentinels s ON s.slug = t.sentinel_slug
-    WHERE type_matches($2, t.event_type) AND s.enabled AND 'sentinel:' || s.slug <> $3::text
+    WHERE hears(t.event_type, $2, $3::text, $4::text) AND s.enabled AND 'sentinel:' || s.slug <> $3::text
 ), numbers AS (
     -- whatsapp.<slug>.send is sent by that number.
     SELECT slug FROM whatsapps WHERE $2 = 'whatsapp.' || slug || '.send'
@@ -33,10 +33,10 @@ WITH receivers AS (
     SELECT slug FROM instagrams WHERE $2 = 'instagram.' || slug || '.send'
 ), event AS (
     INSERT INTO events (event_type, context, status, status_context, source, person, parent_ids, hops, dedupe)
-    SELECT $2, $4,
+    SELECT $2, $5,
            CASE WHEN delivers THEN 'new' ELSE 'done' END,
            CASE WHEN NOT delivers THEN 'no agent to receive it' END,
-           $3::text, $5::text, coalesce($6::text[], '{}'), -- a nil slice is null
+           $3::text, $4::text, coalesce($6::text[], '{}'), -- a nil slice is null
            coalesce((SELECT max(p.hops) + 1 FROM events p WHERE p.id = ANY ($6::text[])), 0),
            $7::text
     FROM (SELECT EXISTS (SELECT FROM receivers) OR EXISTS (SELECT FROM sentinels)
@@ -62,7 +62,7 @@ WITH receivers AS (
     INSERT INTO webhook_deliveries (event_id, webhook_slug)
     SELECT DISTINCT event.id, w.slug FROM event, webhook_subscriptions t
     JOIN webhooks w ON w.slug = t.webhook_slug
-    WHERE type_matches($2, t.event_type) AND w.enabled
+    WHERE hears(t.event_type, $2, $3::text, $4::text) AND w.enabled
 )
 SELECT id FROM event
 `
@@ -71,8 +71,8 @@ type CreateEventParams struct {
 	Agents    []string `json:"agents"`
 	EventType string   `json:"event_type"`
 	Source    string   `json:"source"`
-	Context   string   `json:"context"`
 	Person    string   `json:"person"`
+	Context   string   `json:"context"`
 	ParentIds []string `json:"parent_ids"`
 	Dedupe    *string  `json:"dedupe"`
 }
@@ -89,8 +89,8 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (strin
 		arg.Agents,
 		arg.EventType,
 		arg.Source,
-		arg.Context,
 		arg.Person,
+		arg.Context,
 		arg.ParentIds,
 		arg.Dedupe,
 	)
@@ -285,7 +285,7 @@ func (q *Queries) Inbox(ctx context.Context, arg InboxParams) ([]Event, error) {
 const listEventTypes = `-- name: ListEventTypes :many
 SELECT event_type FROM events
 UNION
-SELECT event_type FROM subscriptions
+SELECT split_part(event_type, '@', 1) FROM subscriptions
 ORDER BY event_type
 `
 

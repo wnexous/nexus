@@ -15,6 +15,7 @@ import { matchesType, toggle } from '@/lib/utils'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 import { ask } from '@/components/confirm'
+import { Listens, useHeard } from '@/components/listens'
 
 // Loaded when needed: it is most of the size of the page.
 const CodeEditor = lazy(() => import('@/components/code-editor'))
@@ -43,6 +44,7 @@ function body(s: Sentinel, changes: Partial<Sentinel>) {
 export default function Sentinels() {
   const client = useQueryClient()
   const [editing, setEditing] = useState<Sentinel | 'new'>()
+  const heard = useHeard()
   const sentinels = useQuery({
     queryKey: ['sentinels'],
     queryFn: () => api<Sentinel[]>('GET', '/sentinels'),
@@ -106,7 +108,7 @@ export default function Sentinels() {
                   <p className="line-clamp-3 font-mono text-xs break-words text-destructive">{s.last_error}</p>
                 )}
               </TableCell>
-              <TableCell className="font-mono text-xs whitespace-normal">{s.event_types.join(', ') || '-'}</TableCell>
+              <TableCell className="font-mono text-xs whitespace-normal">{s.event_types.map(heard).join(', ') || '-'}</TableCell>
               <TableCell>{t(fires[s.fires])}</TableCell>
               <TableCell className="font-mono text-xs">{s.event_type}</TableCell>
               <TableCell>
@@ -205,14 +207,9 @@ function SentinelForm(props: { sentinel?: Sentinel; onSaved: () => void; onClose
       </Field>
       <Field
         label={t('Listens to')}
-        hint={t('Event types that make it run, separated by comma or space. Takes *, as in cron.*.')}
+        info={t('The events that make it run, of anyone or of one person or agent only. Takes *, as in cron.*.')}
       >
-        <Input
-          name="event_types"
-          defaultValue={sentinel?.event_types.join(', ')}
-          placeholder={t('cron.hourly')}
-          required
-        />
+        <Listens listens={sentinel?.event_types} required />
       </Field>
       <Field
         label={t('Fires when')}

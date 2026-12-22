@@ -180,6 +180,9 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) (any, error
 		if err != nil {
 			return err
 		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
+			return err
+		}
 		if err := q.AddSubscriptions(r.Context(), db.AddSubscriptionsParams{AgentSlug: in.Slug, EventTypes: in.EventTypes}); err != nil {
 			return err
 		}
@@ -292,6 +295,9 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) (any, error
 		if err := dropQuestions(r.Context(), q, slug, by); err != nil {
 			return err
 		}
+		if err := q.StopListeningTo(r.Context(), slug); err != nil {
+			return err
+		}
 		if err := q.DeleteProfileLook(r.Context(), slug); err != nil {
 			return err
 		}
@@ -384,6 +390,9 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error
 		if err != nil {
 			return err
 		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
+			return err
+		}
 		return q.AddSubscriptions(r.Context(), db.AddSubscriptionsParams{AgentSlug: slug, EventTypes: in.EventTypes})
 	})
 	if err == nil && moved {
@@ -397,6 +406,19 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error
 		}
 	}
 	return agent, err
+}
+
+// knownIn says whether those that event types name, as in chat@ana, exist: a
+// name written wrong would listen to nobody, and nothing would tell.
+func knownIn(ctx context.Context, q *db.Queries, eventTypes []string) error {
+	strangers, err := q.StrangersOf(ctx, eventTypes)
+	if err != nil {
+		return err
+	}
+	if len(strangers) > 0 {
+		return fail(http.StatusBadRequest, "nobody has the handle "+strings.Join(strangers, ", ")+": after the @ goes the handle of a person or the slug of an agent, as in GET /api/profiles")
+	}
+	return nil
 }
 
 // setEventTypes changes only what the agent is subscribed to: all of it.
@@ -413,6 +435,9 @@ func (s *Server) setEventTypes(_ http.ResponseWriter, r *http.Request) (any, err
 			return err
 		}
 		if err := q.RemoveOtherSubscriptions(r.Context(), db.RemoveOtherSubscriptionsParams{AgentSlug: slug, EventTypes: in.EventTypes}); err != nil {
+			return err
+		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
 			return err
 		}
 		return q.AddSubscriptions(r.Context(), db.AddSubscriptionsParams{AgentSlug: slug, EventTypes: in.EventTypes})
@@ -558,6 +583,9 @@ func (s *Server) createSentinel(w http.ResponseWriter, r *http.Request) (any, er
 		if err != nil {
 			return err
 		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
+			return err
+		}
 		return q.AddSentinelSubscriptions(r.Context(), db.AddSentinelSubscriptionsParams{Slug: in.Slug, EventTypes: in.EventTypes})
 	})
 }
@@ -596,6 +624,9 @@ func (s *Server) updateSentinel(w http.ResponseWriter, r *http.Request) (any, er
 		}
 		subscriptions := db.RemoveOtherSentinelSubscriptionsParams{Slug: slug, EventTypes: in.EventTypes}
 		if err := q.RemoveOtherSentinelSubscriptions(r.Context(), subscriptions); err != nil {
+			return err
+		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
 			return err
 		}
 		return q.AddSentinelSubscriptions(r.Context(), db.AddSentinelSubscriptionsParams{Slug: slug, EventTypes: in.EventTypes})

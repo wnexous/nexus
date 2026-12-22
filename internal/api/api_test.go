@@ -3048,6 +3048,68 @@ func TestEventPerson(t *testing.T) {
 	}
 }
 
+// chat@who is only what who says: a person or an agent, for an agent, a
+// sentinel or a webhook.
+func TestListenToOne(t *testing.T) {
+	c, pool := setup(t)
+	c.login()
+	q := db.New(pool)
+	var me struct{ Handle string }
+	c.do("GET", "/api/me", nil, 200, &me)
+	c.do("POST", "/api/agents", agentBody(object{"slug": "ana"}), 200, nil)
+	c.do("POST", "/api/agents", agentBody(object{"slug": "bia", "event_types": []string{"chat@ana", "order.*@" + me.Handle}}), 200, nil)
+	c.do("POST", "/api/agents", agentBody(object{"slug": "caio", "event_types": []string{"chat", "chat@ana"}}), 200, nil)
+	c.do("POST", "/api/webhooks", object{"slug": "gancho", "name": "Gancho", "url": "https://example.com/x", "event_types": []string{"*@ana"}}, 204, nil)
+	for _, wrong := range []string{"chat@nobody", "chat@", "@ana", "**@ana", "chat@ana@bia", "chat@Ana"} {
+		c.do("PUT", "/api/agents/bia/event-types", object{"event_types": []string{wrong}}, 400, nil)
+	}
+	c.do("PUT", "/api/webhooks/gancho", object{"name": "Gancho", "url": "https://example.com/x", "enabled": true, "event_types": []string{"chat@nobody"}}, 400, nil)
+
+	for _, tt := range []struct {
+		eventType, source, person string
+		want                      string
+	}{
+		{"chat", "agent:ana", "", "bia caio gancho"},
+		{"chat", "agent:bia", "", "caio"},
+		{"chat", "user", me.Handle, "caio"},
+		{"order.new", "user", me.Handle, "bia"},
+		{"order.new", "user", "", ""},
+		{"order.new", "agent:ana", me.Handle, "gancho"}, // what ana does in a turn about a person is ana's
+		{"chat", "cron:ana", "", "caio"},
+	} {
+		id, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: tt.eventType, Source: tt.source, Person: tt.person})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT coalesce(string_agg(slug, ' ' ORDER BY slug), '') FROM (
+			SELECT agent_slug AS slug FROM event_deliveries WHERE event_id = $1
+			UNION ALL SELECT webhook_slug FROM webhook_deliveries WHERE event_id = $1) AS x`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != tt.want {
+			t.Errorf("%s of %s %s reached %q, want %q", tt.eventType, tt.source, tt.person, got, tt.want)
+		}
+	}
+
+	if _, err := pool.Exec(ctx, `DELETE FROM webhook_deliveries`); err != nil {
+		t.Fatal(err)
+	}
+	c.do("DELETE", "/api/agents/ana", nil, 200, nil)
+	var bia struct {
+		EventTypes []string `json:"event_types"`
+	}
+	c.do("GET", "/api/agents/bia", nil, 200, &bia)
+	if !slices.Equal(bia.EventTypes, []string{"order.*@" + me.Handle}) {
+		t.Errorf("bia still listens to who is gone: %v", bia.EventTypes)
+	}
+	var types []string
+	c.do("GET", "/api/event-types", nil, 200, &types)
+	if !slices.Contains(types, "order.*") || slices.ContainsFunc(types, func(s string) bool { return strings.Contains(s, "@") }) {
+		t.Errorf("types = %v", types)
+	}
+}
+
 func TestFolderRoutes(t *testing.T) {
 	c, _ := setup(t)
 	c.login()

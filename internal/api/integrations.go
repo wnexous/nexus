@@ -147,6 +147,9 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) (any, err
 		if err != nil {
 			return err
 		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
+			return err
+		}
 		return q.AddWebhookSubscriptions(r.Context(), db.AddWebhookSubscriptionsParams{Slug: in.Slug, EventTypes: in.EventTypes})
 	})
 }
@@ -192,6 +195,9 @@ func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) (any, err
 		}
 		subscriptions := db.RemoveOtherWebhookSubscriptionsParams{Slug: slug, EventTypes: in.EventTypes}
 		if err := q.RemoveOtherWebhookSubscriptions(r.Context(), subscriptions); err != nil {
+			return err
+		}
+		if err := knownIn(r.Context(), q, in.EventTypes); err != nil {
 			return err
 		}
 		return q.AddWebhookSubscriptions(r.Context(), db.AddWebhookSubscriptionsParams{Slug: slug, EventTypes: in.EventTypes})

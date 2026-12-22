@@ -50,7 +50,12 @@ POST /api/events/{id}/media
   for some weeks.
 
 GET /api/event-types
-: Every type that has events, and every subscription.
+: Every type that has events, and every subscription, without who it is of.
+
+What listens to event types, an agent, a sentinel or a webhook, has each as a type or a pattern, where
+* is any text (order.*, or * for all), of anyone, or of one profile only, with its handle after an @:
+chat@ana is what ana, a person or an agent, says in the chat, and *@ana is all that ana does. 400 if
+nobody has the handle; when an agent is deleted, nothing listens to it any more.
 
 ## Agents
 
@@ -75,7 +80,7 @@ GET /api/agents
 : Each with slug, name, prompt (its instructions), rules, engine_slug, and, to read only, what its
   engine is (engine_kind, engine_name, provider_slug, model, effort), environment_slug and workdir
   (where it works, or null and ""),
-  enabled, event_types (its subscriptions, which may be patterns) and turn: its open turn, or else
+  enabled, event_types (its subscriptions, which may be patterns, of anyone or of one profile) and turn: its open turn, or else
   its last one, or null. A turn has id, status (running, waiting, done, failed, stopped), reason (why
   it waits, failed or was stopped), retry_at (when a waiting one goes on), calls (to the model so
   far), doing (what it is at: "model", "summary", or a tool and its main arguments), doing_since,
@@ -118,7 +123,7 @@ GET /api/agents/{slug}
 : One agent, whole, as GET /api/agents has each.
 
 PUT /api/agents/{slug}/event-types
-: {event_types}: only its subscriptions, all of them (patterns like account.*.email too), leaving the
+: {event_types}: only its subscriptions, all of them (like account.*.email or chat@ana), leaving the
   rest of the agent as it is; it answers {event_types}.
 
 PUT /api/agents/{slug}

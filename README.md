@@ -29,7 +29,7 @@ Nexus runs on your own computer. Your agents live there with their memory, their
 ## What it does
 
 - **Agents that keep going.** Each agent has its own rules, memory and skills, and one long conversation that Nexus sums up when it grows. A turn is saved as it happens: if Nexus restarts or a model is down, the turn picks up from its last step.
-- **One bus of events.** People, agents, crons, webhooks, WhatsApp and scripts all speak in events. An agent wakes on the events it subscribes to and answers by emitting more. You can see every one.
+- **One bus of events.** People, agents, crons, webhooks, WhatsApp and scripts all speak in events. An agent wakes on the events it listens to, of anyone or of one person or agent, and answers by emitting more. You can see every one.
 - **Pick the brain per agent.** An engine is the loop that makes an agent think:
   - Nexus's own loop, on an API key from Anthropic, OpenAI, DeepSeek, Groq, OpenCode Go or any OpenAI-compatible provider;
   - the **Claude Agent SDK** (Claude Code);

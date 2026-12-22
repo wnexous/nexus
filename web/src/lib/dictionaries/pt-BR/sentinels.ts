@@ -25,7 +25,6 @@ export default async function ({ event, last, secrets }) {
     'Limites: cada execução pode durar até 1 minuto, usar até 256 MB de memória e devolver até 1 MB. Do que o script imprime, ficam só os primeiros 16 KB. Se falhar, roda de novo depois de 1 e de 2 minutos; na terceira falha o evento fica pendente pra ela, e dá pra tentar de novo na tela de eventos. O script acessa a internet, mas não o disco, as variáveis de ambiente nem a rede local. É um bloqueio de propósito: é ali que ficam as chaves do Nexus, o banco e os outros serviços. Pra usar uma chave, salve em Secrets e escolha na sentinela: no que o script devolve ou imprime, o valor de um secret (de 6 caracteres ou mais) sai como [secret NOME].',
   'New sentinel': 'Nova sentinela',
   Name: 'Nome',
-  'Listens to': 'Escuta',
   'Fires when': 'Dispara quando',
   Creates: 'Cria',
   'Last run': 'Última vez',
@@ -45,9 +44,8 @@ export default async function ({ event, last, secrets }) {
   Save: 'Salvar',
   "Identifies the sentinel and doesn't change later.": 'Identifica a sentinela e não muda depois.',
   'Description (optional)': 'Descrição (opcional)',
-  'Event types that make it run, separated by comma or space. Takes *, as in cron.*.':
-    'Tipos de evento que fazem ela rodar, separados por vírgula ou espaço. Aceita *, como em cron.*.',
-  'cron.hourly': 'cron.de-hora-em-hora',
+  'The events that make it run, of anyone or of one person or agent only. Takes *, as in cron.*.':
+    'Os eventos que fazem ela rodar, de qualquer um ou de uma pessoa ou agente só. Aceita *, como em cron.*.',
   'Changes: compares with the last output; the 1st time it only stores it. An empty output never fires.':
     'Mudar: compara com a última saída; a 1ª vez só guarda. Uma saída vazia nunca dispara.',
   'Type of the event it creates': 'Tipo do evento que ela cria',

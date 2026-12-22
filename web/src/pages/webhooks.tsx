@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { api, type Webhook } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
 import { ask } from '@/components/confirm'
+import { Listens, useHeard } from '@/components/listens'
 
 function formatTime(time: string | null) {
   return time ? new Date(time).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) : '-'
@@ -26,6 +27,7 @@ function body(w: Webhook, changes: Partial<Webhook>) {
 export default function Webhooks() {
   const client = useQueryClient()
   const [editing, setEditing] = useState<Webhook | 'new'>()
+  const heard = useHeard()
   const webhooks = useQuery({
     queryKey: ['webhooks'],
     queryFn: () => api<Webhook[]>('GET', '/webhooks'),
@@ -94,7 +96,7 @@ export default function Webhooks() {
                 <p className="font-mono text-xs break-all text-muted-foreground">{w.url}</p>
                 {w.headers.length > 0 && <p className="font-mono text-xs break-all text-muted-foreground">{w.headers.join(' · ')}</p>}
               </TableCell>
-              <TableCell data-wide className="font-mono text-xs whitespace-normal">{w.event_types.join(', ') || '-'}</TableCell>
+              <TableCell data-wide className="font-mono text-xs whitespace-normal">{w.event_types.map(heard).join(', ') || '-'}</TableCell>
               <TableCell className="max-w-xs space-y-1 whitespace-normal">
                 <p>
                   {formatTime(w.last_sent_at)}{' '}
@@ -195,8 +197,8 @@ function WebhookForm(props: { webhook?: Webhook; onSaved: () => void; onClose: (
           required
         />
       </Field>
-      <Field label={t('Listens to')} hint={t('Event types it gets, separated by comma or space. Takes *, as in order.*, or just *.')}>
-        <Input name="event_types" defaultValue={webhook?.event_types.join(', ')} placeholder={t('order.*')} required />
+      <Field label={t('Listens to')} info={t('The events it gets, of anyone or of one person or agent only. Takes *, as in order.*, or just *.')}>
+        <Listens listens={webhook?.event_types} required />
       </Field>
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">{t('Headers')}</p>

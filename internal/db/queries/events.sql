@@ -13,13 +13,13 @@ WITH receivers AS (
         UNION ALL
         SELECT a.slug, false FROM subscriptions s
         JOIN agents a ON a.slug = s.agent_slug
-        WHERE type_matches(@event_type, s.event_type) AND a.enabled AND 'agent:' || a.slug <> @source::text
+        WHERE hears(s.event_type, @event_type, @source::text, @person::text) AND a.enabled AND 'agent:' || a.slug <> @source::text
     ) AS r
     GROUP BY slug
 ), sentinels AS (
     SELECT DISTINCT s.slug FROM sentinel_subscriptions t
     JOIN sentinels s ON s.slug = t.sentinel_slug
-    WHERE type_matches(@event_type, t.event_type) AND s.enabled AND 'sentinel:' || s.slug <> @source::text
+    WHERE hears(t.event_type, @event_type, @source::text, @person::text) AND s.enabled AND 'sentinel:' || s.slug <> @source::text
 ), numbers AS (
     -- whatsapp.<slug>.send is sent by that number.
     SELECT slug FROM whatsapps WHERE @event_type = 'whatsapp.' || slug || '.send'
@@ -57,7 +57,7 @@ WITH receivers AS (
     INSERT INTO webhook_deliveries (event_id, webhook_slug)
     SELECT DISTINCT event.id, w.slug FROM event, webhook_subscriptions t
     JOIN webhooks w ON w.slug = t.webhook_slug
-    WHERE type_matches(@event_type, t.event_type) AND w.enabled
+    WHERE hears(t.event_type, @event_type, @source::text, @person::text) AND w.enabled
 )
 SELECT id FROM event;
 
@@ -196,7 +196,7 @@ UPDATE event_deliveries SET updated_at = now() WHERE turn_id = @turn_id AND stat
 -- Every type that has events, and every subscription (maybe a pattern).
 SELECT event_type FROM events
 UNION
-SELECT event_type FROM subscriptions
+SELECT split_part(event_type, '@', 1) FROM subscriptions
 ORDER BY event_type;
 
 
