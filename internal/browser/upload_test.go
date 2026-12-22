@@ -116,3 +116,32 @@ root.innerHTML = '<slot></slot><input type=file accept=.pdf hidden>'
 root.querySelector('input').addEventListener('change', (e) => out.textContent = 'got ' + e.target.files[0].name + ' ' + e.target.files[0].size)
 </script>
 </body></html>`
+
+// TestWebGL looks for what a photo editor draws with, on a host with no
+// graphics card. It needs a browsers' host.
+func TestWebGL(t *testing.T) {
+	where := os.Getenv("NEXUS_TEST_BROWSER_URL")
+	if where == "" {
+		t.Skip("NEXUS_TEST_BROWSER_URL is not set")
+	}
+	pool := dbtest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := db.New(pool).CreateBrowser(ctx, db.CreateBrowserParams{Slug: "fotos", Name: "Fotos", IdleMinutes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	m.AllowLocal()
+	m.Forget(ctx, "fotos", User)
+	defer m.Forget(context.Background(), "fotos", User)
+	page := `<!doctype html><p id=out></p><script>
+for (const kind of ['webgl', 'webgl2']) {
+	const gl = document.createElement('canvas').getContext(kind), dot = new Uint8Array(4)
+	if (gl) { gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot) }
+	out.textContent += kind + ' drew ' + dot + '; '
+}</script>`
+	text, err := m.Act(ctx, User, "fotos", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(page)})
+	if err != nil || !strings.Contains(text, "webgl drew 0,255,0,255; webgl2 drew 0,255,0,255;") {
+		t.Fatalf("no WebGL: %v\n%s", err, text)
+	}
+}

@@ -385,7 +385,12 @@ func (h *Host) launch(slug string, notifications bool) (*chrome, error) {
 		"--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile,
 		fmt.Sprintf("--window-size=%d,%d", width, height), "--lang=pt-BR", "--accept-lang=pt-BR,pt,en", "--password-store=basic",
 		"--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-component-update",
-		"--disable-background-networking", "--disable-dev-shm-usage", "--disable-gpu",
+		"--disable-background-networking", "--disable-dev-shm-usage",
+		// With no graphics card, pages are drawn by the processor, and WebGL, which
+		// photo editors need, only works if it is asked for. --disable-gpu would
+		// take it away, and --use-angle=swiftshader would draw whole pages that way,
+		// at half the speed.
+		"--enable-unsafe-swiftshader",
 		"--disable-blink-features=AutomationControlled",
 		// A tab that nobody looks at goes on as if someone did: a script that
 		// watches a page there isn't slowed down.
