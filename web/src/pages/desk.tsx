@@ -804,7 +804,7 @@ function Stage({ windows, sections }: Known) {
       name: t('Browsers'),
       add: { label: t('New browser'), go: () => setAdding('browser') },
       things: (browsers.data?.browsers ?? []).map((b) =>
-        thing('/browsers/' + b.slug, b.name, <Globe className="size-4" />, b.request ? 'waiting' : b.state ? 'live' : 'off'),
+        thing('/browsers/' + b.slug, b.name, <Globe className="size-4" />, b.requests.length > 0 ? 'waiting' : b.state ? 'live' : 'off'),
       ),
     },
     {
@@ -837,7 +837,7 @@ function Stage({ windows, sections }: Known) {
     const who = 'agent:' + a.slug
     const running = isOpen(a.turn)
     const uses = [
-      ...(running ? (browsers.data?.browsers ?? []).filter((b) => b.state?.driver === who).map((b) => '/browsers/' + b.slug) : []),
+      ...(running ? (browsers.data?.browsers ?? []).filter((b) => b.state?.tabs.some((tab) => tab.driver === who)).map((b) => '/browsers/' + b.slug) : []),
       ...(running ? (phones.data?.phones ?? []).filter((p) => p.state.driver === who).map((p) => '/phones/' + p.slug) : []),
       ...(environments.data ?? [])
         .filter((e) => (running && a.environment_slug === e.slug) || a.jobs.some((j) => j.connection === e.slug))

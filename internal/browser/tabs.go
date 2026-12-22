@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,23 +25,16 @@ type Browser struct {
 	conn *cdp.Conn
 	ua   string // what its Chrome says it is, to say the same as a phone
 
-	acting  sync.Mutex // one thing is done to it at a time, whoever does it
-	sizing  sync.Mutex // held while a page changes size and while its picture is taken
+	opening sync.Mutex // one new tab at a time, or two would go over the limit
 	keeping sync.Mutex // one look at a time at whether its watchers' pages are open
 
-	mu        sync.Mutex // guards what follows
+	mu        sync.Mutex // guards what follows, and the tabs
 	tabs      []*Tab
-	current   *Tab
-	last      int       // the number of the newest tab
-	driver    string    // who may act now: "", User or agent:<slug>
-	drove     time.Time // the driver's last action
-	unwatched time.Time // when the last person stopped watching it
-	waiting   string    // the agent to tell when the person gives the browser back
-	did       did       // what the person did since taking it
-	used      time.Time // anyone's last action
+	current   *Tab            // the last one used: where who comes begins
+	at        map[string]*Tab // the tab each agent, and the person, works in
+	last      int             // the number of the newest tab
+	used      time.Time       // anyone's last action
 	viewers   map[*Viewer]bool
-	cursor    *Cursor         // where an agent last clicked, to draw its pointer
-	casting   *Tab            // the tab whose picture is being sent
 	attaching map[string]bool // the tabs that are being followed right now
 
 	watchers []db.BrowserWatcher    // the scripts that watch its pages, the ones that are on
@@ -50,14 +46,32 @@ type Browser struct {
 	noticed       []time.Time // when they last did, to hold a flood
 }
 
-// did counts what a person did in a browser: what they typed is never kept.
+// did counts what a person did in a tab: what they typed is never kept.
 type did struct {
 	clicks, keys int
 	went         []string
 }
 
-// Tab is a tab of an open browser.
+// Tab is a tab of an open browser. Who drives, drives a tab: agents and
+// people use a browser at once, each in a tab of theirs, with the same logins.
 type Tab struct {
+	acting  sync.Mutex // one thing is done to it at a time, whoever does it
+	sizing  sync.Mutex // held while its page changes size and while its picture is taken
+	tending sync.Mutex // held while Chrome is told whether to draw it
+
+	driver    string    // who may act now: "", User or agent:<slug>
+	drove     time.Time // the driver's last action
+	agent     string    // the last agent that worked in it, whose tab it is
+	unwatched time.Time // when the last person stopped watching it
+	waiting   string    // the agent to tell when the person gives the tab back
+	asked     string    // the request an agent made to a person here, that waits
+	did       did       // what the person did since taking it
+	cursor    *Cursor   // where an agent last clicked, to draw its pointer
+	opener    *Tab      // the tab whose page opened this one
+	awake     bool      // Chrome draws it even if it isn't the one in front
+	casting   bool      // Chrome sends its picture, which keeps it drawn
+	watching  bool      // someone gets that picture
+
 	n       int // what agents and people call it
 	target  string
 	session string
@@ -72,7 +86,7 @@ type Tab struct {
 	stopped time.Time // when the last page finished coming
 	crashed bool
 	dialog  *Dialog
-	shot    []byte // the last picture of its page, JPEG: Chrome draws only the tab that is seen
+	shot    []byte // the last picture of its page, JPEG
 
 	// The numbers of the page's elements: one stays with its element while
 	// the page lives.
@@ -108,7 +122,7 @@ func (b *Browser) call(ctx context.Context, session, method string, params, resu
 	return err
 }
 
-// tab returns the tab with a number, or the current one for 0.
+// tab returns the tab with a number, or the last one used for 0.
 func (b *Browser) tab(n int) *Tab {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -311,40 +325,134 @@ func (b *Browser) attach(info targetInfo) {
 	b.mu.Lock()
 	b.last++
 	t := &Tab{n: b.last, target: info.TargetID, session: s, url: info.URL, title: info.Title, quiet: true, numbers: map[int64]int{},
-		width: Width, height: Height}
+		width: Width, height: Height, opener: b.byTarget(info.OpenerID)}
 	b.tabs = append(b.tabs, t)
-	// A tab that the current one opened is where things go on.
-	opened := b.current != nil && info.OpenerID == b.current.target
-	if b.current == nil || opened {
+	// A tab that a page opened is where who was on that page goes on.
+	if t.opener != nil && info.OpenerID != "" {
+		b.hand(t.opener, t)
+	}
+	if b.current == nil {
 		b.current = t
 	}
+	opener := t.opener
 	b.mu.Unlock()
-	if opened {
-		b.show(t)
+	if opener != nil {
+		b.tend(ctx, opener, false)
+		b.tend(ctx, t, false)
+		b.remember(ctx)
+		b.changed()
 	}
 	b.listen(ctx, t)
 	b.hearNotices(ctx, t)
 	b.startWatchers(ctx, t, "")
 }
 
+// hand passes who is in a tab, and what goes on there, to another: the one a
+// page opened, or back to it when that one closes. The caller holds b.mu.
+func (b *Browser) hand(from, to *Tab) {
+	if to.driver != "" || to.asked != "" {
+		return // someone else's by now
+	}
+	for who, t := range b.at {
+		if t == from {
+			b.at[who] = to
+		}
+	}
+	if from.agent != "" {
+		to.agent = from.agent
+	}
+	to.driver, to.drove, to.waiting, to.asked, to.did, to.unwatched = from.driver, from.drove, from.waiting, from.asked, from.did, from.unwatched
+	from.driver, from.waiting, from.asked, from.did, from.cursor = "", "", "", did{}, nil
+	for v := range b.viewers {
+		if v.tab == from {
+			v.turn(to)
+		}
+	}
+	if b.current == from {
+		b.current = to
+	}
+}
+
 // drop forgets a tab that is gone. The caller holds b.mu.
 func (b *Browser) drop(t *Tab) {
-	for i, other := range b.tabs {
-		if other == t {
-			b.tabs = append(b.tabs[:i], b.tabs[i+1:]...)
-			break
-		}
+	b.tabs = slices.DeleteFunc(b.tabs, func(other *Tab) bool { return other == t })
+	if t.opener != nil && slices.Contains(b.tabs, t.opener) {
+		b.hand(t, t.opener) // a sign-in's window closed: things go on where it came from
 	}
+	maps.DeleteFunc(b.at, func(_ string, at *Tab) bool { return at == t })
 	if b.current == t {
 		b.current = nil
-		if len(b.tabs) > 0 {
-			b.current = b.tabs[len(b.tabs)-1]
-			go b.show(b.current)
+		for _, other := range b.tabs { // the last one used, or else the newest
+			if b.current == nil || !other.drove.Before(b.current.drove) {
+				b.current = other
+			}
 		}
 	}
-	if b.casting == t {
-		b.casting = nil
+	for v := range b.viewers {
+		if v.tab == t {
+			v.turn(b.current)
+		}
 	}
+	for _, other := range b.tabs {
+		go b.tend(context.Background(), other, false)
+	}
+}
+
+// watched tells whether someone watches a tab. The caller holds b.mu.
+func (b *Browser) watched(t *Tab) bool {
+	for v := range b.viewers {
+		if v.tab == t {
+			return true
+		}
+	}
+	return false
+}
+
+// driven tells who drives a tab now, "" if nobody does: an agent that does
+// nothing for a while doesn't any more. The caller holds b.mu.
+func (t *Tab) driven() string {
+	if t.driver != User && time.Since(t.drove) >= driveTime {
+		return ""
+	}
+	return t.driver
+}
+
+// cast is how the picture of a tab is asked for. The caller holds b.mu.
+func (t *Tab) cast() map[string]any {
+	return map[string]any{"format": "jpeg", "quality": 60, "maxWidth": t.width, "maxHeight": t.height, "everyNthFrame": 1}
+}
+
+// tend tells Chrome what a tab is for now. Chrome draws only the tab in front
+// and lets the others rest. One that is told it has the focus, and whose
+// picture is asked for, it draws and lets run as well: so are those someone
+// drives or watches, any number at once. Without the picture, one that isn't
+// in front stops after a while. When nobody watches, the pictures aren't
+// acknowledged (frame), and Chrome makes two and no more. With again, the
+// picture is sent anew: Chrome sends one only when the page paints, and who
+// comes needs one now.
+func (b *Browser) tend(ctx context.Context, t *Tab, again bool) {
+	t.tending.Lock()
+	defer t.tending.Unlock()
+	b.mu.Lock()
+	watched := b.watched(t)
+	use := watched || t.driven() != ""
+	again = again || watched && !t.watching
+	t.watching = watched
+	casting, awake, stuck := t.casting, t.awake, t.dialog != nil || t.crashed
+	params := t.cast()
+	b.mu.Unlock()
+	if use != awake && !stuck && b.call(ctx, t.session, "Emulation.setFocusEmulationEnabled", map[string]bool{"enabled": use}, nil) == nil {
+		awake = use
+	}
+	if casting && (again || !use) {
+		b.call(ctx, t.session, "Page.stopScreencast", nil, nil)
+	}
+	if use && (again || !casting) {
+		b.call(ctx, t.session, "Page.startScreencast", params, nil)
+	}
+	b.mu.Lock()
+	t.awake, t.casting = awake, use
+	b.mu.Unlock()
 }
 
 // newTab opens a tab and waits for Chrome to tell of it.
@@ -367,19 +475,66 @@ func (b *Browser) newTab(ctx context.Context, url string) (*Tab, error) {
 	return nil, Mistake("the new tab didn't open")
 }
 
-// show makes a tab the one that is seen: by people, and by Chrome, which
-// draws only that one.
-func (b *Browser) show(t *Tab) {
-	ctx := context.Background()
-	b.mu.Lock()
-	b.current = t
-	watched := len(b.viewers) > 0
-	b.mu.Unlock()
+// front makes a tab the one in front in Chrome, which is how Nexus finds the
+// last one used after it restarts.
+func (b *Browser) front(ctx context.Context, t *Tab) {
 	b.call(ctx, "", "Target.activateTarget", map[string]string{"targetId": t.target}, nil)
-	if watched {
-		b.cast(ctx, t)
+}
+
+// another opens a tab with no page, if there may be one more.
+func (b *Browser) another(ctx context.Context) (*Tab, error) {
+	b.opening.Lock()
+	defer b.opening.Unlock()
+	b.mu.Lock()
+	n := len(b.tabs)
+	b.mu.Unlock()
+	if n >= MaxTabs {
+		return nil, Mistake(fmt.Sprintf("this browser has %d tabs, the most it may have. Close one that isn't needed with browser_close and its tab. They are: %s", MaxTabs, b.list(nil, "")))
 	}
-	b.changed()
+	if err := b.m.room(ctx); err != nil {
+		return nil, err
+	}
+	return b.newTab(ctx, "about:blank")
+}
+
+// list is the tabs in a line, each with its number, its title and who is in
+// it, for who reads it. The one of at has a mark.
+func (b *Browser) list(at *Tab, reader string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var tabs []string
+	for _, t := range b.tabs {
+		mark := ""
+		if t == at {
+			mark = "*"
+		}
+		s := fmt.Sprintf("%d%s %s", t.n, mark, short(oneLine(t.title), 40))
+		if t.title == "" {
+			s += "(no page)"
+		}
+		if in := t.inside(reader); in != "" && t != at {
+			s += " (" + in + ")"
+		}
+		tabs = append(tabs, s)
+	}
+	return strings.Join(tabs, " | ")
+}
+
+// inside says who is in a tab, for who reads it. The caller holds b.mu.
+func (t *Tab) inside(reader string) string {
+	switch who := t.driven(); {
+	case who == User:
+		return "the owner is using it"
+	case who != "" && who != reader:
+		return "agent " + strings.TrimPrefix(who, "agent:") + " is using it"
+	case t.asked != "" && "agent:"+t.waiting != reader:
+		return "agent " + t.waiting + " waits for the owner in it"
+	case "agent:"+t.agent == reader:
+		return "yours"
+	case t.agent != "":
+		return "agent " + t.agent + " used it last"
+	}
+	return ""
 }
 
 // restore opens again the tabs a browser had when it closed, unless Chrome
@@ -410,87 +565,218 @@ func (b *Browser) restore(ctx context.Context, saved json.RawMessage) {
 		b.newTab(ctx, u)
 	}
 	if first != nil {
-		b.show(first)
+		b.front(ctx, first)
 	}
 }
 
-// drive makes who the driver, if it may be: a person always may, at once,
-// and an agent may when nobody else is driving.
-func (b *Browser) drive(who string) error {
+// mine is the tab who works in. An agent that has none yet gets the last one
+// used, if it is nobody's; else, to open a page, one with no page, or a new
+// one. So agents don't take each other's pages.
+func (b *Browser) mine(ctx context.Context, who string, opening bool) (*Tab, error) {
+	b.mu.Lock()
+	slug, isAgent := strings.CutPrefix(who, "agent:")
+	t := b.at[who]
+	if t == nil && !isAgent {
+		t = b.current
+	}
+	free := func(t *Tab) bool { return t.driven() == "" && t.asked == "" && (t.agent == "" || t.agent == slug) }
+	if t == nil { // the last of its own
+		for _, other := range b.tabs {
+			if other.agent == slug && free(other) && (t == nil || other.drove.After(t.drove)) {
+				t = other
+			}
+		}
+	}
+	if t == nil && b.current != nil && free(b.current) {
+		t = b.current
+	}
+	if t == nil && opening {
+		for _, other := range b.tabs {
+			if (other.url == "about:blank" || strings.HasPrefix(other.url, "chrome://newtab")) && free(other) {
+				t = other
+			}
+		}
+	}
+	none := len(b.tabs) == 0
+	b.mu.Unlock()
+	if t != nil {
+		return t, nil
+	}
+	if !opening && !none {
+		return nil, Mistake("you have no tab in this browser. Open a page with browser_open, which gives you one, or go to one with browser_read and its tab, if nobody is using it. They are: " + b.list(nil, who))
+	}
+	return b.another(ctx)
+}
+
+// drive makes who the driver of a tab, if it may be: a person always may, at
+// once, and an agent may when nobody else is driving it. The tab is then
+// where who works.
+func (b *Browser) drive(ctx context.Context, t *Tab, who string) error {
 	b.mu.Lock()
 	now := time.Now()
-	was := b.driver
+	was := t.driver
+	slug, isAgent := strings.CutPrefix(who, "agent:")
 	var err error
-	switch {
-	case who == User:
-		if agent, ok := strings.CutPrefix(b.driver, "agent:"); ok {
-			b.waiting = agent
+	switch is := t.driven(); {
+	case !isAgent:
+		if agent, ok := strings.CutPrefix(t.driver, "agent:"); ok {
+			t.waiting = agent
 		}
-		if b.driver != User {
-			b.did = did{}
+		if t.driver != User {
+			t.did = did{}
 		}
-		b.driver = User
-	case b.driver == who || b.driver == "":
-		b.driver = who
-	case b.driver == User:
-		if len(b.viewers) > 0 || now.Sub(b.drove) < driveTime {
-			b.waiting = strings.TrimPrefix(who, "agent:")
-			err = Mistake(fmt.Sprintf("the owner is driving this browser now. Don't try again: you get an event browser.%s.returned when they give it back. End your turn, or work on something else.", b.slug))
-		} else {
-			b.driver = who
+	case is == User && (b.watched(t) || now.Sub(t.drove) < driveTime):
+		if t.asked == "" {
+			t.waiting = slug
 		}
-	case now.Sub(b.drove) < driveTime:
-		err = Mistake(fmt.Sprintf("agent %q is using this browser since %s. Use another one, or ask it with emit.", strings.TrimPrefix(b.driver, "agent:"), b.drove.Format("15:04")))
-	default:
-		b.driver = who
+		err = Mistake(fmt.Sprintf("the owner is using tab %d now. Don't try again: you get an event browser.%s.returned when they give it back. End your turn, or go on with something else in another tab, with browser_open and new_tab.", t.n, b.slug))
+	case is != "" && is != User && is != who:
+		err = Mistake(fmt.Sprintf("agent %q is using tab %d since %s. Work in a tab of your own: browser_open with new_tab opens one.", strings.TrimPrefix(is, "agent:"), t.n, t.drove.Format("15:04")))
+	case t.asked != "" && t.waiting != slug:
+		err = Mistake(fmt.Sprintf("agent %q asked the owner for something in tab %d, and it waits for them. Work in a tab of your own: browser_open with new_tab opens one.", t.waiting, t.n))
 	}
-	if err == nil {
-		b.drove, b.used = now, now
+	if err != nil {
+		b.mu.Unlock()
+		return err
 	}
-	is := b.driver
+	old := b.at[who]
+	t.driver, t.drove, b.used = who, now, now
+	moved := isAgent && old != t
+	if isAgent {
+		t.agent = slug
+		for other, at := range b.at {
+			if at == t && other != who && other != User {
+				delete(b.at, other)
+			}
+		}
+		// It drives one tab at a time, and who watches it work goes along.
+		if moved && old != nil && old.driver != User {
+			if old.driver == who {
+				old.driver = ""
+			}
+			for v := range b.viewers {
+				if v.tab == old {
+					v.turn(t)
+				}
+			}
+		}
+	}
+	b.at[who], b.current = t, t
+	awake := t.awake
 	b.mu.Unlock()
-	if is != was {
-		if is == User {
+	if !awake || moved {
+		b.tend(ctx, t, false)
+	}
+	if moved && old != nil {
+		b.tend(ctx, old, false)
+	}
+	if moved {
+		b.remember(ctx)
+	}
+	if was != who || moved {
+		b.front(ctx, t)
+		if who == User && was != User {
 			b.m.record(b.slug, User, "take", "", "")
 		}
 		b.changed()
 		b.m.changed(b.slug)
 	}
-	return err
+	return nil
 }
 
-// Take makes the person the driver.
-func (b *Browser) Take() { b.drive(User) }
+// owner is whose a tab is, as it is kept.
+type owner struct {
+	Target string `json:"target"`
+	Agent  string `json:"agent"`
+}
 
-// Give ends the person's driving, and tells the agent that asked for the
-// browser, or that was driving it, how the browser is.
-func (b *Browser) Give(ctx context.Context, note string) {
-	if r, err := b.m.q.OpenBrowserRequest(ctx, b.slug); err == nil {
-		b.m.Answer(ctx, r.ID, true, note) // what was asked is done
-		return
-	}
+// remember keeps whose each tab is, the last one used last, for after a
+// restart of Nexus.
+func (b *Browser) remember(ctx context.Context) {
 	b.mu.Lock()
-	if b.driver != User {
+	tabs := slices.Clone(b.tabs)
+	slices.SortStableFunc(tabs, func(x, y *Tab) int { return x.drove.Compare(y.drove) })
+	owners := []owner{}
+	for _, t := range tabs {
+		if t.agent != "" {
+			owners = append(owners, owner{t.target, t.agent})
+		}
+	}
+	b.mu.Unlock()
+	raw, _ := json.Marshal(owners)
+	if err := b.m.q.SetBrowserOwners(ctx, db.SetBrowserOwnersParams{Slug: b.slug, Owners: raw}); err != nil && ctx.Err() == nil {
+		log.Printf("browser %s: keeping whose its tabs are: %v", b.slug, err)
+	}
+}
+
+// remembered gives each tab back to whose it was. The caller holds b.mu.
+func (b *Browser) remembered(raw json.RawMessage) {
+	var owners []owner
+	json.Unmarshal(raw, &owners)
+	for i, o := range owners {
+		if t := b.byTarget(o.Target); t != nil {
+			t.agent, t.drove = o.Agent, time.Unix(int64(i+1), 0) // long ago, in their order
+			b.at["agent:"+o.Agent] = t
+		}
+	}
+}
+
+// Take makes the person the driver of a tab; 0 is the last one used.
+func (b *Browser) Take(ctx context.Context, n int) error {
+	t := b.tab(n)
+	if t == nil {
+		return Mistake(fmt.Sprintf("there is no tab %d", n))
+	}
+	return b.drive(ctx, t, User)
+}
+
+// Give ends the person's driving of a tab, and tells the agent that asked for
+// it, or that was driving it, how it is. 0 is every tab the person drives.
+func (b *Browser) Give(ctx context.Context, n int, note string) {
+	b.mu.Lock()
+	var tabs []*Tab
+	for _, t := range b.tabs {
+		if t.driver == User && (n == 0 || t.n == n) {
+			tabs = append(tabs, t)
+		}
+	}
+	b.mu.Unlock()
+	for _, t := range tabs {
+		b.give(ctx, t, note)
+	}
+}
+
+func (b *Browser) give(ctx context.Context, t *Tab, note string) {
+	b.mu.Lock()
+	if t.driver != User {
 		b.mu.Unlock()
 		return
 	}
-	agent, what := b.waiting, b.did
-	b.driver, b.waiting, b.did = "", "", did{}
+	if asked := t.asked; asked != "" {
+		b.mu.Unlock()
+		if _, err := b.m.Answer(ctx, asked, true, note); err == nil { // what was asked is done
+			return
+		}
+		b.mu.Lock() // it was closed already
+	}
+	agent, what := t.waiting, t.did
+	t.driver, t.waiting, t.asked, t.did = "", "", "", did{}
 	b.mu.Unlock()
 	b.m.record(b.slug, User, "give", "", note)
 	if agent != "" {
-		b.m.tell(agent, b.slug, "returned", nil, b.handover(ctx, note, what))
+		b.m.tell(agent, b.slug, "returned", nil, b.handover(ctx, t, note, what))
 	}
+	b.tend(ctx, t, false)
 	b.changed()
 	b.m.changed(b.slug)
 }
 
-// handover is what an agent is told when a person is done in a browser:
+// handover is what an agent is told when a person is done in a tab:
 // what they did, in kinds and counts, and the page as it is. What they typed
 // is never told, since it is never kept.
-func (b *Browser) handover(ctx context.Context, note string, what did) map[string]any {
-	out := map[string]any{"browser": b.slug,
-		"what": "The owner is done in the browser. That doesn't prove that what you needed happened: check the page before going on."}
+func (b *Browser) handover(ctx context.Context, t *Tab, note string, what did) map[string]any {
+	out := map[string]any{"browser": b.slug, "tab": t.n,
+		"what": "The owner is done in the tab. That doesn't prove that what you needed happened: check the page before going on."}
 	if note != "" {
 		out["note"] = note
 	}
@@ -507,11 +793,8 @@ func (b *Browser) handover(ctx context.Context, note string, what did) map[strin
 	if owner != nil {
 		out["the_owner"] = owner
 	}
-	if t := b.tab(0); t != nil {
-		text, err := b.text(ctx, t, "", 0, 3000)
-		if err == nil {
-			out["page"] = text
-		}
+	if text, err := b.text(ctx, t, "", 0, 3000); err == nil {
+		out["page"] = text
 	}
 	return out
 }
@@ -520,49 +803,79 @@ func (b *Browser) handover(ctx context.Context, note string, what did) map[strin
 func (b *Browser) doing() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	switch {
-	case b.driver == User:
-		return "the owner is driving"
-	case b.driver != "" && time.Since(b.drove) < driveTime:
-		return strings.TrimPrefix(b.driver, "agent:") + " is driving"
+	var in []string
+	for _, t := range b.tabs {
+		if who := t.driven(); who == User {
+			in = append(in, "the owner")
+		} else if who != "" {
+			in = append(in, strings.TrimPrefix(who, "agent:"))
+		}
+	}
+	if in != nil {
+		return "used now by " + strings.Join(in, ", ")
 	}
 	return fmt.Sprintf("idle for %d minutes", int(time.Since(b.used).Minutes()))
 }
 
-// tick is the browser's turn of the clock: a person who left without giving
-// it back gives it back, and so does one who watches but does nothing, unless
-// an agent asked them for help; and a browser nobody uses closes.
+// busy tells who else is in a browser, so that who doesn't close it under
+// them; "" if nobody is.
+func (b *Browser) busy(who string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.tabs {
+		if t.driven() != who || t.asked != "" {
+			if in := t.inside(who); in != "" && (t.driven() != "" || t.asked != "") {
+				return fmt.Sprintf("tab %d: %s", t.n, in)
+			}
+		}
+	}
+	return ""
+}
+
+// tick is the browser's turn of the clock: a person who left a tab without
+// giving it back gives it back, and so does one who watches but does nothing,
+// unless an agent asked them for help; an agent that stopped lets its tab
+// rest; and a browser nobody uses closes.
 func (b *Browser) tick(ctx context.Context) {
 	b.mu.Lock()
 	now := time.Now()
-	watched := len(b.viewers) > 0
-	left, idle := gone(watched, now, b.unwatched, b.drove)
-	if b.driver != User {
-		left, idle = false, false
-	}
-	unused := !watched && !b.keep && now.Sub(b.used) > b.idle
-	b.mu.Unlock()
-	if idle {
-		if _, err := b.m.q.OpenBrowserRequest(ctx, b.slug); err == nil {
-			left = false // asked for help: the person may be finding a code
+	var left, rest []*Tab
+	asked := false
+	for _, t := range b.tabs {
+		asked = asked || t.asked != ""
+		if t.driver == User {
+			// Asked for help, the person may be finding a code.
+			if l, idle := gone(b.watched(t), now, t.unwatched, t.drove); l && !(idle && t.asked != "") {
+				left = append(left, t)
+			}
+		} else if t.driver != "" && t.driven() == "" {
+			t.driver = ""
+			rest = append(rest, t)
 		}
 	}
-	if left {
-		b.Give(ctx, "")
+	unused := len(b.viewers) == 0 && !b.keep && now.Sub(b.used) > b.idle
+	b.mu.Unlock()
+	for _, t := range left {
+		b.give(ctx, t, "")
+	}
+	for _, t := range rest {
+		b.tend(ctx, t, false)
+	}
+	if rest != nil {
+		b.changed()
+		b.m.changed(b.slug)
 	}
 	b.keepWatched(ctx)
-	if !unused {
+	if !unused || asked { // someone was asked to come: it waits for them
 		return
 	}
-	if _, err := b.m.q.OpenBrowserRequest(ctx, b.slug); err == nil {
-		return // someone was asked to come: it waits for them
-	}
-	if err := b.m.Close(ctx, b.slug, "nexus"); err != nil {
+	if waits, err := b.m.q.OpenBrowserRequests(ctx, b.slug); err != nil || len(waits) > 0 {
 		return
 	}
+	b.m.Close(ctx, b.slug, "nexus")
 }
 
-// gone says whether a person who drives a browser let it go: they stopped
+// gone says whether a person who drives a tab let it go: they stopped
 // watching it a while ago (left), or watch it and did nothing in it for
 // driveTime (idle).
 func gone(watched bool, now, unwatched, drove time.Time) (left, idle bool) {
@@ -576,40 +889,42 @@ func gone(watched bool, now, unwatched, drove time.Time) (left, idle bool) {
 // State is how a browser is now, for the web app.
 type State struct {
 	Open    bool       `json:"open"`
-	Driver  string     `json:"driver"` // "", user or agent:<slug>
-	Waiting string     `json:"waiting,omitempty"`
 	Tabs    []TabState `json:"tabs"`
-	Dialog  *Dialog    `json:"dialog,omitempty"`
-	Cursor  *Cursor    `json:"cursor,omitempty"`
 	Viewers int        `json:"viewers"`
 }
 
 // TabState is a tab, for the web app.
 type TabState struct {
-	N       int    `json:"n"`
-	URL     string `json:"url"`
-	Title   string `json:"title"`
-	Current bool   `json:"current"`
-	Loading bool   `json:"loading"`
-	Width   int    `json:"width"` // of its page, in pixels
-	Height  int    `json:"height"`
-	Mobile  bool   `json:"mobile"` // it is shown as on a phone
+	N       int     `json:"n"`
+	URL     string  `json:"url"`
+	Title   string  `json:"title"`
+	Current bool    `json:"current"` // the one that is watched, or the last one used
+	Loading bool    `json:"loading"`
+	Width   int     `json:"width"` // of its page, in pixels
+	Height  int     `json:"height"`
+	Mobile  bool    `json:"mobile"` // it is shown as on a phone
+	Driver  string  `json:"driver"` // who uses it now: "", user or agent:<slug>
+	Agent   string  `json:"agent"`  // whose tab it is: the last agent that worked in it
+	Waiting string  `json:"waiting,omitempty"`
+	Request string  `json:"request,omitempty"` // the id of what an agent asked a person to do in it
+	Dialog  *Dialog `json:"dialog,omitempty"`
+	Cursor  *Cursor `json:"cursor,omitempty"`
 }
 
 // State tells how the browser is.
 func (b *Browser) State() State {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	s := State{Open: true, Driver: b.driver, Waiting: b.waiting, Tabs: []TabState{}, Cursor: b.cursor, Viewers: len(b.viewers)}
-	if strings.HasPrefix(b.driver, "agent:") && time.Since(b.drove) >= driveTime {
-		s.Driver = ""
-	}
+	return b.state(b.current)
+}
+
+// state is how the browser is for who watches a tab. The caller holds b.mu.
+func (b *Browser) state(at *Tab) State {
+	s := State{Open: true, Tabs: []TabState{}, Viewers: len(b.viewers)}
 	for _, t := range b.tabs {
-		s.Tabs = append(s.Tabs, TabState{N: t.n, URL: t.url, Title: t.title, Current: t == b.current, Loading: t.loading,
-			Width: t.width, Height: t.height, Mobile: t.mobile})
-	}
-	if b.current != nil {
-		s.Dialog = b.current.dialog
+		s.Tabs = append(s.Tabs, TabState{N: t.n, URL: t.url, Title: t.title, Current: t == at, Loading: t.loading,
+			Width: t.width, Height: t.height, Mobile: t.mobile, Driver: t.driven(), Agent: t.agent, Waiting: t.waiting,
+			Request: t.asked, Dialog: t.dialog, Cursor: t.cursor})
 	}
 	return s
 }

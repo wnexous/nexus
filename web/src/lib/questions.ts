@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type Agent, api, type Browser, type Browsers, type QuestionLine, type User } from '@/lib/api'
+import { type Agent, api, type Browsers, type QuestionLine, type User } from '@/lib/api'
 import { useApprovals } from '@/lib/approvals'
 import { turnState, useNow } from '@/lib/turns'
 
@@ -19,7 +19,7 @@ export function useWaiting() {
   const open = (questions.data ?? []).filter((q) => q.status === 'waiting')
   const mine = open.filter((q) => q.waiting_for === me)
   const asked = (approvals.data ?? []).filter((a) => a.status === 'waiting')
-  const stuck = (browsers.data?.browsers ?? []).filter((b): b is Browser & { request: NonNullable<Browser['request']> } => !!b.request)
+  const stuck = (browsers.data?.browsers ?? []).flatMap((browser) => browser.requests.map((request) => ({ browser, request })))
   return {
     me,
     loaded: questions.isSuccess,

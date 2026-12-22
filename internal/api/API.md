@@ -601,11 +601,16 @@ POST /api/environments/{slug}/engines/{kind}
 
 Real Chromes that agents drive and people watch and drive, each with its own saved data, so its
 logins stay between uses. They run in a container apart from Nexus, and reach the internet but not
-the local network. At most 3 are open at once, each with up to 4 tabs; one closes by itself after
+the local network. Each has up to 8 tabs; one closes by itself after
 its idle_minutes without use, unless someone watches it, an agent's request waits in it, or it has
-keep_open, which also makes Nexus open it again whenever it finds it closed. One
-driver at a time: an agent drives by acting, and a person takes the browser at once by acting on
-it. What a person types is never recorded. Events about a browser have the source browser:<slug>:
+keep_open, which also makes Nexus open it again whenever it finds it closed.
+
+Several agents and people use a browser at once, each in a tab of theirs, with the same logins: who
+signs out of an account signs everyone out. A tab has one driver at a time: an agent drives by
+acting, and a person takes the tab at once by acting on it, while the others go on. An agent that
+has no tab yet gets the last one used, if no agent worked in it, or else a new one; a tab is its
+while it acts there, and nobody's 2 minutes after. A window that a page opens belongs to who was on
+that page. What a person types is never recorded. Events about a browser have the source browser:<slug>:
 browser.<slug>.returned (a person is done, with the page as it is), .declined (they declined what
 an agent asked), .unanswered (nobody answered a request in 24 hours) and .crashed (it stopped by
 itself), directed to the agent they are for. An agent asks with the tool browser_ask, which also
@@ -639,11 +644,12 @@ GET /api/browsers
 : {browsers, host, setup, max_tabs}. Any number may be open, while the host has memory: from 90% of
   its limit, no other opens until one closes. Each browser has slug, name, description (for
   agents: what it is for), enabled, agents (who may use it), all_agents, idle_minutes, tabs (the
-  addresses it had when it last closed), memory and disk (bytes), request (what an agent asked a
-  person to do in it and waits: {id, agent_slug, reason, created_at}, or null) and state, null if
-  it is closed: {open, driver ("", user or agent:<slug>), waiting (the agent that is told when the
-  person gives it back), tabs: [{n, url, title, current, loading, width, height, mobile}], dialog,
-  cursor, viewers}. Each also has keep_open, notifications and watchers: [{slug, name, url, script, agents,
+  addresses it had when it last closed), memory and disk (bytes), requests (what agents asked a
+  person to do in it and wait for: [{id, agent_slug, reason, created_at, tab (0 if it isn't open)}])
+  and state, null if it is closed: {open, viewers, tabs: [{n, url, title, current, loading, width,
+  height, mobile, driver ("", user or agent:<slug>), agent (the last one that worked in it), waiting
+  (the agent that is told when the person gives it back), request (the id of the one that waits in
+  it), dialog, cursor}]}. Each also has keep_open, notifications and watchers: [{slug, name, url, script, agents,
   only_changes, max_per_hour, enabled, last_payload (what it last told), last_event_at,
   last_error}]. host
   is how the browsers' container is: {chrome (its version), sandbox (whether Chrome's own sandbox
@@ -696,27 +702,29 @@ POST /api/browsers/{slug}/act
   as 390 by 844 with mobile for a phone, and loads it again; upload {ref, file}, which puts a file
   of the files (up to 20 MB) in a file field, ref being the field or the button that chooses the
   file, or none for the one file field of the page, even a hidden one (behind a drop zone); close {tab; without it, the whole browser}. ref is a number of the last page
-  you got. An agent may act only in a browser it was given, and gets 409 while a person or
-  another agent drives. As a person, it takes the browser.
+  you got. It acts in the caller's own tab, and read with tab goes to another. An agent may act only
+  in a browser it was given, and gets 409 while a person or another agent uses that tab; it closes
+  the whole browser only when nobody else is in it. As a person, it takes the tab.
 
 POST /api/browsers/{slug}/go
-: For a person at the page: {url, new_tab} opens an address without waiting for the page; url
+: For a person at the page: {url, new_tab} opens an address in the last tab they used, without
+  waiting for the page; url
   "new" opens a new tab with no page, as Chrome's +.
 
 GET /api/browsers/{slug}/screenshot
-: A JPEG of the current tab, at its page's size. ?tab=<n> is that tab: Chrome draws only the tab
-  that is seen, so of another one it is the last picture taken while it was seen, and 409 if it
-  has none yet.
+: A JPEG of the caller's tab, or of the last one used, at its page's size. ?tab=<n> is that tab: of
+  one nobody uses it is the last picture taken, if there is one.
 
 POST /api/browsers/{slug}/take
-: The person calling drives from now on. Only for people. It is given back by itself 15 to 45
-  seconds after the person stops watching the browser, and after 2 minutes of doing nothing in
+: {tab}, or the last one used. The person calling drives that tab from now on. Only for people. It is given back by itself 15 to 45
+  seconds after the person stops watching the tab, and after 2 minutes of doing nothing in
   it while watching, unless an agent's request for help is open.
 
 POST /api/browsers/{slug}/give
-: {note}. The person is done: the agent that asked for the browser, or that was driving when the
+: {tab, note}; without tab, every one they drive. The person is done: the agent that asked for the
+  tab, or that was driving when the
   person took it, gets browser.<slug>.returned with the note, what the person did in kinds and
-  counts, and the page. An open request for it is closed as done. Only for people.
+  counts, the tab's number and the page. An open request in it is closed as done. Only for people.
 
 GET /api/browsers/{slug}/actions
 : What was done in it, the newest 100 first: {id, at, actor (agent:<slug>, user or nexus), kind,
@@ -739,7 +747,8 @@ POST /api/browser-requests/{id}/decline
 : {note}. A person won't do it: the agent gets browser.<slug>.declined. Only for people.
 
 GET /ws/browsers/{slug}
-: A WebSocket, for people: the browser live. Binary messages are JPEGs of the current tab, sent
+: A WebSocket, for people: a tab of the browser live, ?tab=<n> or the last one used, and then the
+  one they go to with {t: "tab", n}, which takes it from nobody. Binary messages are its JPEGs, sent
   when the page paints; text ones are its state, as in GET /api/browsers, or {error}. It takes
   what the person does, as JSON: {t: "mouse", type (mousePressed, mouseReleased, mouseMoved,
   mouseWheel), x, y, button, buttons, clicks, mods, dx, dy}, {t: "key", type (keyDown, keyUp),

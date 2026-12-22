@@ -108,6 +108,7 @@ type Browser struct {
 	KeepOpen      bool            `json:"keep_open"`
 	Notifications bool            `json:"notifications"`
 	NotifiedAt    float64         `json:"notified_at"`
+	Owners        json.RawMessage `json:"owners"`
 }
 
 type BrowserAction struct {
@@ -141,6 +142,7 @@ type BrowserRequest struct {
 	Note        string     `json:"note"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ClosedAt    *time.Time `json:"closed_at"`
+	Target      string     `json:"target"`
 }
 
 type BrowserWatcher struct {

@@ -73,12 +73,12 @@ export default function Questions() {
               {waiting.approvals.map((a) => (
                 <ApprovalRow key={a.id} approval={a} agents={waiting.agents} />
               ))}
-              {waiting.browsers.map((b) => (
-                <Link key={b.slug} to={`/browsers/${b.slug}`} className="flex min-w-0 items-center gap-3 border-b px-2 py-2.5 hover:bg-ink-2">
-                  <Mark name={b.request.agent_slug} size={28} />
+              {waiting.browsers.map(({ browser, request }) => (
+                <Link key={request.id} to={`/browsers/${browser.slug}`} className="flex min-w-0 items-center gap-3 border-b px-2 py-2.5 hover:bg-ink-2">
+                  <Mark name={request.agent_slug} size={28} />
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate text-sm font-medium">{t('Help in the browser {browser}', { browser: b.name })}</span>
-                    <span className="line-clamp-2 text-xs text-muted-foreground">{b.request.reason}</span>
+                    <span className="truncate text-sm font-medium">{t('Help in the browser {browser}', { browser: browser.name })}</span>
+                    <span className="line-clamp-2 text-xs text-muted-foreground">{request.reason}</span>
                   </span>
                 </Link>
               ))}

@@ -68,10 +68,10 @@ func (s *Server) allowed(r *http.Request, slug string) error {
 
 type browserView struct {
 	db.ListBrowsersRow
-	State   *browser.State     `json:"state"`   // nil if it is closed
-	Memory  int64              `json:"memory"`  // bytes its Chrome uses, 0 if closed
-	Disk    int64              `json:"disk"`    // bytes of its saved data
-	Request *db.BrowserRequest `json:"request"` // what an agent asked a person to do in it, if it waits
+	State    *browser.State    `json:"state"`    // nil if it is closed
+	Memory   int64             `json:"memory"`   // bytes its Chrome uses, 0 if closed
+	Disk     int64             `json:"disk"`     // bytes of its saved data
+	Requests []browser.Request `json:"requests"` // what agents asked a person to do in it, that waits
 	// Watchers are the scripts that watch its pages and tell what happens there.
 	Watchers []db.BrowserWatcher `json:"watchers"`
 }
@@ -88,7 +88,7 @@ func (s *Server) listBrowsers(_ http.ResponseWriter, r *http.Request) (any, erro
 		MaxTabs  int             `json:"max_tabs"`
 	}{Browsers: make([]browserView, len(rows)), Setup: s.browsers != nil, MaxTabs: browser.MaxTabs}
 	var stored map[string]browser.Stored
-	requests := map[string]db.BrowserRequest{}
+	requests := map[string][]browser.Request{}
 	if s.browsers != nil {
 		if health, has, err := s.browsers.Glance(r.Context()); err == nil {
 			out.Host, stored = &health, has
@@ -114,8 +114,8 @@ func (s *Server) listBrowsers(_ http.ResponseWriter, r *http.Request) (any, erro
 				v.State = &state
 			}
 		}
-		if request, ok := requests[row.Slug]; ok {
-			v.Request = &request
+		if v.Requests = requests[row.Slug]; v.Requests == nil {
+			v.Requests = []browser.Request{}
 		}
 		out.Browsers[i] = v
 	}
@@ -292,7 +292,7 @@ func (s *Server) stopBrowser(_ http.ResponseWriter, r *http.Request) (any, error
 }
 
 // actBrowser does in a browser what the agents' tools do, and answers with
-// the same text: the page as it is then. As a person, it takes the browser.
+// the same text: the page as it is then. As a person, it takes the tab.
 func (s *Server) actBrowser(_ http.ResponseWriter, r *http.Request) (any, error) {
 	m, err := s.managed()
 	if err != nil {
@@ -341,7 +341,7 @@ func (s *Server) goBrowser(_ http.ResponseWriter, r *http.Request) (any, error) 
 	if caller.Agent(r.Context()) != "" {
 		return nil, fail(http.StatusBadRequest, "this is for people at the page: use POST /api/browsers/{slug}/act with action open")
 	}
-	return nil, m.Go(r.Context(), slug, in.URL, in.NewTab)
+	return nil, m.Go(r.Context(), slug, in.URL, in.NewTab, nil)
 }
 
 func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -357,14 +357,12 @@ func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any,
 	if b == nil {
 		return nil, fail(http.StatusConflict, "the browser is closed")
 	}
-	// ?tab=<n> is that tab; without it, the one that is seen.
-	tab := 0
-	if v := r.URL.Query().Get("tab"); v != "" {
-		if tab, err = strconv.Atoi(v); err != nil || tab < 0 {
-			return nil, fail(http.StatusBadRequest, "tab is the number of a tab")
-		}
+	// ?tab=<n> is that tab; without it, the one the caller works in.
+	tab, err := tabOf(r)
+	if err != nil {
+		return nil, err
 	}
-	shot, err := b.ScreenshotTab(r.Context(), tab)
+	shot, err := b.Screenshot(r.Context(), who(r), tab)
 	if err != nil {
 		return nil, err
 	}
@@ -374,19 +372,43 @@ func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any,
 	return nil, errWritten
 }
 
-// takeBrowser makes the person the driver; giveBrowser ends it, and tells
-// the agent that waits.
+// tabOf reads ?tab=<n>, the number of a tab, 0 if it isn't given.
+func tabOf(r *http.Request) (int, error) {
+	v := r.URL.Query().Get("tab")
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, fail(http.StatusBadRequest, "tab is the number of a tab")
+	}
+	return n, nil
+}
+
+// takeBrowser makes the person the driver of a tab; giveBrowser ends it, and
+// tells the agent that waits.
 func (s *Server) takeBrowser(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Tab int `json:"tab"` // 0 is the last one used
+	}
+	if r.ContentLength != 0 {
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+	}
 	b, err := s.openBrowser(r)
 	if err != nil {
 		return nil, err
 	}
-	b.Take()
+	if err := b.Take(r.Context(), in.Tab); err != nil {
+		return nil, err
+	}
 	return b.State(), nil
 }
 
 func (s *Server) giveBrowser(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
+		Tab  int    `json:"tab"`  // 0 is every one the person uses
 		Note string `json:"note"` // for the agent; optional
 	}
 	if err := read(r, &in); err != nil {
@@ -396,7 +418,7 @@ func (s *Server) giveBrowser(_ http.ResponseWriter, r *http.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
-	b.Give(r.Context(), in.Note)
+	b.Give(r.Context(), in.Tab, in.Note)
 	return b.State(), nil
 }
 
@@ -499,8 +521,9 @@ func (s *Server) answerBrowserRequest(done bool) handler {
 	}
 }
 
-// liveBrowser shows a browser as it is: pictures and its state go down, and
-// what the person does on the picture comes up. Binary messages are JPEGs;
+// liveBrowser shows a tab of a browser as it is, ?tab=<n> or the last one
+// used, and then the one the person goes to: pictures and the browser's state
+// go down, and what the person does on the picture comes up. Binary messages are JPEGs;
 // text ones are JSON.
 func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 	refuse := func(err error) {
@@ -516,6 +539,11 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 		refuse(fail(http.StatusConflict, "the browser is closed"))
 		return
 	}
+	tab, err := tabOf(r)
+	if err != nil {
+		refuse(err)
+		return
+	}
 	conn, err := websocket.Accept(w, r, nil) // refuses other origins
 	if err != nil {
 		return
@@ -524,7 +552,7 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	viewer := b.Watch(ctx)
+	viewer := b.Watch(ctx, tab)
 	defer b.Unwatch(viewer)
 
 	problems := make(chan string, 4)
@@ -542,7 +570,7 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 			if in.T == "nav" {
 				// A page takes its time: what comes next doesn't wait for it.
 				go func() {
-					if err := s.browsers.Go(ctx, slug, in.URL, in.N == -1); err != nil && ctx.Err() == nil {
+					if err := s.browsers.Go(ctx, slug, in.URL, in.N == -1, viewer); err != nil && ctx.Err() == nil {
 						select {
 						case problems <- explain(err).message:
 						default:
@@ -551,7 +579,7 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 				}()
 				continue
 			}
-			if err := b.Input(ctx, in); err != nil && ctx.Err() != nil {
+			if err := b.Input(ctx, viewer, in); err != nil && ctx.Err() != nil {
 				return
 			}
 		}

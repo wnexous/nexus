@@ -21,15 +21,16 @@ import (
 
 type browserList struct {
 	Browsers []struct {
-		Slug    string
-		Agents  []string
-		Enabled bool
-		State   *browser.State
-		Request *struct {
+		Slug     string
+		Agents   []string
+		Enabled  bool
+		State    *browser.State
+		Requests []struct {
 			ID        string `json:"id"`
 			AgentSlug string `json:"agent_slug"`
 			Reason    string `json:"reason"`
-		}
+			Tab       int    `json:"tab"`
+		} `json:"requests"`
 	}
 	Setup bool
 	Host  *browser.Health
@@ -162,8 +163,8 @@ func TestBrowsers(t *testing.T) {
 	}
 	c.do("GET", "/api/browsers", nil, 200, &list)
 	b := list.Browsers[0]
-	if b.State == nil || b.Request == nil || b.Request.AgentSlug != "ana" || b.Request.Reason != "Digitar a senha da loja" || b.State.Driver != "" {
-		t.Fatalf("after the agent asked: %+v %+v", b.State, b.Request)
+	if b.State == nil || len(b.Requests) != 1 || b.Requests[0].Tab != 1 || b.Requests[0].AgentSlug != "ana" || b.Requests[0].Reason != "Digitar a senha da loja" || b.State.Tabs[0].Driver != "" {
+		t.Fatalf("after the agent asked: %+v %+v", b.State, b.Requests)
 	}
 
 	// The person watches: the state and a picture come.
@@ -208,15 +209,15 @@ func TestBrowsers(t *testing.T) {
 	conn.Write(ctx, websocket.MessageText, []byte(`{"t":"mouse","type":"mousePressed","x":300,"y":95,"button":"left","buttons":1,"clicks":1}`))
 	conn.Write(ctx, websocket.MessageText, []byte(`{"t":"mouse","type":"mouseReleased","x":300,"y":95,"button":"left","clicks":1}`))
 	conn.Write(ctx, websocket.MessageText, []byte(`{"t":"text","text":"senha-do-joao"}`))
-	next(func() bool { return state.Driver == "user" })
+	next(func() bool { return len(state.Tabs) == 1 && state.Tabs[0].Driver == "user" })
 	// An agent can't act while the person drives, and never answers its own request.
 	var answer struct{ Text, Error string }
 	c.do("POST", "/api/browsers/apiteste/act", object{"action": "read"}, 200, &answer)
 	if !strings.Contains(answer.Text, `textbox "E-mail" = "ana@example.com"`) || strings.Contains(answer.Text, "senha-do-joao") {
 		t.Fatalf("the page, read by the person: %s", answer.Text)
 	}
-	c.do("POST", "/api/browser-requests/"+b.Request.ID+"/done", object{"note": "entrei"}, 200, nil)
-	c.do("POST", "/api/browser-requests/"+b.Request.ID+"/done", object{}, 404, nil)
+	c.do("POST", "/api/browser-requests/"+b.Requests[0].ID+"/done", object{"note": "entrei"}, 200, nil)
+	c.do("POST", "/api/browser-requests/"+b.Requests[0].ID+"/done", object{}, 404, nil)
 	var events []struct {
 		EventType string `json:"event_type"`
 		Context   string

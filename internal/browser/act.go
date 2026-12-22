@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -51,9 +52,9 @@ type Action struct {
 // what a model reads: the page as it is then. A Mistake is for whoever asked.
 func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, error) {
 	if a.Kind == "close" && a.Tab == 0 {
-		if b := m.Get(slug); b != nil {
-			if err := b.drive(who); err != nil {
-				return "", err
+		if b := m.Get(slug); b != nil && who != User {
+			if busy := b.busy(who); busy != "" {
+				return "", Mistake("others are in this browser, so it stays open (" + busy + "). Close only your tab, with its number.")
 			}
 		}
 		if err := m.Close(ctx, slug, who); err != nil {
@@ -65,22 +66,20 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 	if err != nil {
 		return "", err
 	}
-	if err := b.drive(who); err != nil {
-		return "", err
+	if a.Kind == "close" {
+		return b.closeTab(ctx, who, a.Tab)
 	}
-	t := b.tab(0)
-	if t == nil {
-		if t, err = b.newTab(ctx, "about:blank"); err != nil {
-			return "", err
-		}
+	t, err := b.place(ctx, who, a)
+	if err != nil {
+		return "", err
 	}
 	before, wait, limit := "", settleTime, pageChars
 	switch a.Kind {
 	case "open":
-		t, before, err = b.open(ctx, who, t, a)
+		before, err = b.open(ctx, who, t, strings.TrimSpace(a.URL))
 		wait = loadTime
 	case "read":
-		t, before, err = b.read(ctx, t, a)
+		before, err = b.read(ctx, t, a)
 		wait, limit = 0, readChars
 	case "click":
 		err = b.click(ctx, who, t, a.Ref, a.Double)
@@ -95,18 +94,11 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 		wait = loadTime
 	case "upload":
 		err = b.upload(ctx, who, t, a)
-	case "close":
-		if t = b.tab(a.Tab); t == nil {
-			return "", Mistake(fmt.Sprintf("there is no tab %d", a.Tab))
-		}
-		err = b.call(ctx, "", "Target.closeTarget", map[string]string{"targetId": t.target}, nil)
-		time.Sleep(300 * time.Millisecond)
-		if t = b.tab(0); t == nil && err == nil {
-			t, err = b.newTab(ctx, "about:blank")
-		}
-		wait = 0
 	default:
 		return "", Mistake("action is one of: open, read, click, type, key, mouse, size, upload, close")
+	}
+	if now := b.went(who, t); err == nil && now != t {
+		t = now // its page opened another tab: that is where who goes on
 	}
 	var stale staleRef
 	switch {
@@ -123,11 +115,93 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 	if wait > 0 && !b.settle(ctx, t, wait) {
 		before += fmt.Sprintf("the page is still loading after %d seconds. What there is so far:\n", int(wait.Seconds()))
 	}
+	if now := b.went(who, t); now != t {
+		t = now
+		b.settle(ctx, t, wait)
+	}
 	text, err := b.text(ctx, t, who, a.Start, limit)
 	if err != nil {
 		return "", err
 	}
 	return before + text, nil
+}
+
+// went is where who is now, after doing something in a tab: a tab its page
+// opened, the one it came from if it closed itself, or the same.
+func (b *Browser) went(who string, t *Tab) *Tab {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if now := b.at[who]; now != nil && (now.opener == t || !slices.Contains(b.tabs, t)) {
+		return now
+	}
+	return t
+}
+
+// place finds the tab an action is for, and makes who its driver.
+func (b *Browser) place(ctx context.Context, who string, a Action) (*Tab, error) {
+	var t *Tab
+	var err error
+	to := strings.TrimSpace(a.URL)
+	history := to == "back" || to == "forward" || to == "reload"
+	if a.Kind == "open" && !history {
+		if err := b.m.address(ctx, to); err != nil {
+			return nil, err
+		}
+	}
+	switch {
+	case a.Kind == "open" && a.NewTab && !history:
+		t, err = b.another(ctx)
+	case a.Kind == "read" && a.Tab != 0:
+		if t = b.tab(a.Tab); t == nil {
+			err = Mistake(fmt.Sprintf("there is no tab %d. They are: %s", a.Tab, b.list(nil, who)))
+		}
+	default:
+		t, err = b.mine(ctx, who, a.Kind == "open" && !history)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return t, b.drive(ctx, t, who)
+}
+
+// closeTab closes a tab, unless someone else is in it.
+func (b *Browser) closeTab(ctx context.Context, who string, n int) (string, error) {
+	t := b.tab(n)
+	if t == nil {
+		return "", Mistake(fmt.Sprintf("there is no tab %d. They are: %s", n, b.list(nil, who)))
+	}
+	b.mu.Lock()
+	in := ""
+	if who != User && (t.asked != "" || t.driven() != "" && t.driven() != who) {
+		in = t.inside(who)
+	}
+	b.mu.Unlock()
+	if in != "" {
+		return "", Mistake(fmt.Sprintf("tab %d stays open: %s", n, in))
+	}
+	if err := b.call(ctx, "", "Target.closeTarget", map[string]string{"targetId": t.target}, nil); err != nil {
+		return "", err
+	}
+	for range 60 { // Chrome tells it is gone a moment later
+		if b.tab(n) == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if b.tab(0) == nil { // a browser always has a tab
+		if _, err := b.newTab(ctx, "about:blank"); err != nil {
+			return "", err
+		}
+	}
+	t, err := b.mine(ctx, who, false)
+	if err == nil {
+		err = b.drive(ctx, t, who)
+	}
+	if err != nil {
+		return fmt.Sprintf("ok, tab %d is closed, and you have none now: browser_open gives you one. tabs: %s", n, b.list(nil, who)), nil
+	}
+	text, err := b.text(ctx, t, who, 0, pageChars)
+	return text, err
 }
 
 // staleRef is a number that the page no longer has.
@@ -166,14 +240,30 @@ func (b *Browser) settle(ctx context.Context, t *Tab, most time.Duration) bool {
 	}
 }
 
-// open goes to an address, or back, forward or again to the same.
-func (b *Browser) open(ctx context.Context, who string, t *Tab, a Action) (*Tab, string, error) {
-	b.acting.Lock()
-	defer b.acting.Unlock()
-	if err := b.answered(t); err != nil {
-		return t, "", err
+// address tells what is wrong with an address to open, if something is.
+func (m *Manager) address(ctx context.Context, to string) error {
+	u, err := url.Parse(to)
+	if m.local && err == nil && u.Scheme == "data" {
+		return nil // tests have their pages in the address itself
 	}
-	switch to := strings.TrimSpace(a.URL); to {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return Mistake(fmt.Sprintf("invalid url %q: it starts with http:// or https://, or is back, forward or reload", to))
+	}
+	if !m.local && private(ctx, u.Hostname()) {
+		return Mistake(web.ErrPrivate.Error())
+	}
+	return nil
+}
+
+// open goes to an address, which address said is right, or back, forward or
+// again to the same. It tells what went wrong with the page.
+func (b *Browser) open(ctx context.Context, who string, t *Tab, to string) (string, error) {
+	t.acting.Lock()
+	defer t.acting.Unlock()
+	if err := b.answered(t); err != nil {
+		return "", err
+	}
+	switch to {
 	case "back", "forward":
 		var history struct {
 			CurrentIndex int `json:"currentIndex"`
@@ -182,58 +272,37 @@ func (b *Browser) open(ctx context.Context, who string, t *Tab, a Action) (*Tab,
 			} `json:"entries"`
 		}
 		if err := b.call(ctx, t.session, "Page.getNavigationHistory", nil, &history); err != nil {
-			return t, "", err
+			return "", err
 		}
 		i := history.CurrentIndex - 1
 		if to == "forward" {
 			i = history.CurrentIndex + 1
 		}
 		if i < 0 || i >= len(history.Entries) {
-			return t, "", Mistake("there is no page to go " + to + " to")
+			return "", Mistake("there is no page to go " + to + " to")
 		}
 		b.m.record(b.slug, who, "open", t.url, to)
-		return t, "", b.call(ctx, t.session, "Page.navigateToHistoryEntry", map[string]int{"entryId": history.Entries[i].ID}, nil)
+		return "", b.call(ctx, t.session, "Page.navigateToHistoryEntry", map[string]int{"entryId": history.Entries[i].ID}, nil)
 	case "reload":
 		b.m.record(b.slug, who, "open", t.url, to)
-		return t, "", b.call(ctx, t.session, "Page.reload", nil, nil)
+		return "", b.call(ctx, t.session, "Page.reload", nil, nil)
 	default:
-		u, err := url.Parse(to)
-		if b.m.local && err == nil && u.Scheme == "data" {
-			u.Host = "data" // tests have their pages in the address itself
-		} else if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return t, "", Mistake(fmt.Sprintf("invalid url %q: it starts with http:// or https://, or is back, forward or reload", a.URL))
-		}
-		if !b.m.local && private(ctx, u.Hostname()) {
-			return t, "", Mistake(web.ErrPrivate.Error())
-		}
-		if a.NewTab {
-			b.mu.Lock()
-			n := len(b.tabs)
-			b.mu.Unlock()
-			if n >= MaxTabs {
-				return t, "", Mistake(fmt.Sprintf("this browser has %d tabs, the most it may have. Close one with browser_close and its tab, or open the page in the current tab.", MaxTabs))
-			}
-			if t, err = b.newTab(ctx, "about:blank"); err != nil {
-				return t, "", err
-			}
-			b.show(t)
-		}
 		b.m.record(b.slug, who, "open", to, "")
 		if who == User {
 			b.mu.Lock()
-			b.did.went = append(b.did.went, short(to, 200))
+			t.did.went = append(t.did.went, short(to, 200))
 			b.mu.Unlock()
 		}
 		var went struct {
 			ErrorText string `json:"errorText"`
 		}
 		if err := b.call(ctx, t.session, "Page.navigate", map[string]string{"url": to}, &went); err != nil {
-			return t, "", err
+			return "", err
 		}
 		if went.ErrorText != "" && went.ErrorText != "net::ERR_ABORTED" { // aborted: it became a download
-			return t, "error: the page didn't open: " + went.ErrorText + ". What the browser shows:\n", nil
+			return "error: the page didn't open: " + went.ErrorText + ". What the browser shows:\n", nil
 		}
-		return t, "", nil
+		return "", nil
 	}
 }
 
@@ -255,18 +324,10 @@ func private(ctx context.Context, host string) bool {
 	return true
 }
 
-// read changes tab or waits for a text, before the page is read.
-func (b *Browser) read(ctx context.Context, t *Tab, a Action) (*Tab, string, error) {
-	if a.Tab != 0 {
-		other := b.tab(a.Tab)
-		if other == nil {
-			return t, "", Mistake(fmt.Sprintf("there is no tab %d", a.Tab))
-		}
-		t = other
-		b.show(t)
-	}
+// read waits for a text, before the page is read.
+func (b *Browser) read(ctx context.Context, t *Tab, a Action) (string, error) {
 	if a.WaitFor == "" {
-		return t, "", nil
+		return "", nil
 	}
 	want, _ := json.Marshal(a.WaitFor)
 	deadline := time.Now().Add(loadTime)
@@ -280,17 +341,17 @@ func (b *Browser) read(ctx context.Context, t *Tab, a Action) (*Tab, string, err
 		dialog := t.dialog != nil
 		b.mu.Unlock()
 		if dialog {
-			return t, "", nil
+			return "", nil
 		}
 		err := b.call(ctx, t.session, "Runtime.evaluate", map[string]any{"returnByValue": true,
 			"expression": "(document.body ? document.body.innerText : '').includes(" + string(want) + ")"}, &out)
 		switch {
 		case err == nil && out.Result.Value:
-			return t, "", nil
+			return "", nil
 		case ctx.Err() != nil:
-			return t, "", ctx.Err()
+			return "", ctx.Err()
 		case time.Now().After(deadline):
-			return t, fmt.Sprintf("the page doesn't say %q after %d seconds. What it says:\n", a.WaitFor, int(loadTime.Seconds())), nil
+			return fmt.Sprintf("the page doesn't say %q after %d seconds. What it says:\n", a.WaitFor, int(loadTime.Seconds())), nil
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -488,8 +549,8 @@ var soft = map[string]bool{"checkbox": true, "radio": true, "switch": true, "opt
 	"menuitemcheckbox": true, "menuitemradio": true, "tab": true, "treeitem": true}
 
 func (b *Browser) click(ctx context.Context, who string, t *Tab, ref int, double bool) error {
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	if err := b.answered(t); err != nil {
 		return err
 	}
@@ -542,7 +603,7 @@ func (b *Browser) clickAt(ctx context.Context, t *Tab, e element, ref int, what 
 		var over string
 		if over, err = b.with(ctx, t, e, coveredBy, x, y); err == nil && over == "" {
 			b.mu.Lock()
-			b.cursor = &Cursor{X: x, Y: y, Label: short(e.name, 40)}
+			t.cursor = &Cursor{X: x, Y: y, Label: short(e.name, 40)}
 			b.mu.Unlock()
 			b.changed()
 			return b.unless(ctx, t, func() error { return b.press(ctx, t, x, y, double) })
@@ -614,8 +675,8 @@ const (
 // the button none nothing is pressed: the mouse only goes over the points.
 // A page sized as a phone gets a finger instead, as it expects.
 func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]float64, button string, double bool) error {
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	if err := b.answered(t); err != nil {
 		return err
 	}
@@ -654,7 +715,7 @@ func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]flo
 	last := strokes[len(strokes)-1]
 	b.m.record(b.slug, who, "mouse", t.url, fmt.Sprintf("%d strokes, %d points, button %s, ending at (%g, %g)", len(strokes), points, button, last[len(last)-2], last[len(last)-1]))
 	b.mu.Lock()
-	b.cursor = &Cursor{X: last[len(last)-2], Y: last[len(last)-1], Label: "mouse"}
+	t.cursor = &Cursor{X: last[len(last)-2], Y: last[len(last)-1], Label: "mouse"}
 	b.mu.Unlock()
 	b.changed()
 
@@ -768,8 +829,8 @@ const pageFileField = `(() => {
 // upload puts a file of the files in a file field of the page, as if the
 // person had chosen it on their computer.
 func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) error {
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	if err := b.answered(t); err != nil {
 		return err
 	}
@@ -839,8 +900,8 @@ func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) erro
 }
 
 func (b *Browser) typeIn(ctx context.Context, who string, t *Tab, a Action) error {
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	if err := b.answered(t); err != nil {
 		return err
 	}
@@ -983,8 +1044,8 @@ func (b *Browser) stroke(ctx context.Context, t *Tab, k keyDef, mods int) error 
 }
 
 func (b *Browser) key(ctx context.Context, who string, t *Tab, name string, times int) error {
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	k, mods, ok := parseKey(name)
 	if !ok {
 		return Mistake(fmt.Sprintf("there is no key %q: it is one of Enter, Escape, Tab, Backspace, Delete, Space, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, PageDown, PageUp, Home, End, a letter or a digit, alone or after Control+, Shift+ or Alt+", name))
@@ -998,7 +1059,7 @@ func (b *Browser) key(ctx context.Context, who string, t *Tab, name string, time
 			return b.answered(t)
 		}
 		b.m.record(b.slug, who, "dialog", t.url, map[bool]string{true: "accepted", false: "dismissed"}[k.key == "Enter"])
-		return b.Answer(ctx, k.key == "Enter", "")
+		return b.answer(ctx, t, k.key == "Enter", "")
 	}
 	times = min(max(times, 1), 20)
 	b.m.record(b.slug, who, "key", t.url, fmt.Sprintf("%s x%d", name, times))
@@ -1012,12 +1073,8 @@ func (b *Browser) key(ctx context.Context, who string, t *Tab, name string, time
 	})
 }
 
-// Answer answers the dialog the current tab shows.
-func (b *Browser) Answer(ctx context.Context, accept bool, text string) error {
-	t := b.tab(0)
-	if t == nil {
-		return nil
-	}
+// answer answers the dialog a tab shows.
+func (b *Browser) answer(ctx context.Context, t *Tab, accept bool, text string) error {
 	err := b.call(ctx, t.session, "Page.handleJavaScriptDialog", map[string]any{"accept": accept, "promptText": text}, nil)
 	b.mu.Lock()
 	t.dialog = nil
@@ -1026,49 +1083,65 @@ func (b *Browser) Answer(ctx context.Context, accept bool, text string) error {
 	return err
 }
 
-// Screenshot is a JPEG of the current tab.
-func (b *Browser) Screenshot(ctx context.Context) ([]byte, error) {
-	return b.ScreenshotTab(ctx, 0)
-}
-
-// ScreenshotTab is a picture of a tab's page, JPEG; n 0 is the current tab.
-// Chrome draws only the tab that is seen, so of another one it is the last
-// picture taken while it was seen, if there is one.
-func (b *Browser) ScreenshotTab(ctx context.Context, n int) ([]byte, error) {
+// Screenshot is a picture of a tab's page, JPEG, for who asks; n 0 is the tab
+// who works in, or the last one used if there is none.
+func (b *Browser) Screenshot(ctx context.Context, who string, n int) ([]byte, error) {
 	t := b.tab(n)
-	if t == nil {
-		if n == 0 {
-			return nil, Mistake("the browser has no tab")
-		}
-		return nil, Mistake(fmt.Sprintf("there is no tab %d", n))
-	}
 	b.mu.Lock()
-	seen, kept := t == b.current, t.shot
+	if at := b.at[who]; n == 0 && at != nil {
+		t = at
+	}
+	var kept []byte
+	awake := false
+	if t != nil {
+		kept, awake = t.shot, t.awake
+	}
 	b.mu.Unlock()
-	if !seen {
-		if kept == nil {
-			return nil, Mistake(fmt.Sprintf("there is no picture of tab %d yet: there is one once it has been seen", n))
-		}
-		return kept, nil
+	switch {
+	case t == nil && n == 0:
+		return nil, Mistake("the browser has no tab")
+	case t == nil:
+		return nil, Mistake(fmt.Sprintf("there is no tab %d", n))
+	case n != 0 && !awake && kept != nil:
+		return kept, nil // nobody is in it, and it rests: it is as it was
 	}
-	var shot struct {
-		Data string `json:"data"`
-	}
-	// Chrome puts back the size the page had when it began the picture: one
-	// changed meanwhile would be lost.
-	b.sizing.Lock()
-	err := b.call(ctx, t.session, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 70}, &shot)
-	b.sizing.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	jpeg, err := base64.StdEncoding.DecodeString(shot.Data)
+	jpeg, err := b.shoot(ctx, t)
 	if err == nil {
 		b.mu.Lock()
 		t.shot = jpeg
 		b.mu.Unlock()
 	}
 	return jpeg, err
+}
+
+// shoot takes a picture of a tab. Of one that isn't in front, Chrome takes it
+// only while it sends the tab's picture, as to someone who watches: asked
+// without that, it waits for one that never comes, and the page stops.
+func (b *Browser) shoot(ctx context.Context, t *Tab) ([]byte, error) {
+	t.tending.Lock()
+	defer t.tending.Unlock()
+	b.mu.Lock()
+	casting := t.casting
+	params := t.cast()
+	b.mu.Unlock()
+	if !casting {
+		if err := b.call(ctx, t.session, "Page.startScreencast", params, nil); err != nil {
+			return nil, err
+		}
+		defer b.call(context.WithoutCancel(ctx), t.session, "Page.stopScreencast", nil, nil)
+	}
+	var shot struct {
+		Data string `json:"data"`
+	}
+	// Chrome puts back the size the page had when it began the picture: one
+	// changed meanwhile would be lost.
+	t.sizing.Lock()
+	err := b.call(ctx, t.session, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 70}, &shot)
+	t.sizing.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(shot.Data)
 }
 
 // secretFields are the fields whose value is never told.
@@ -1117,14 +1190,6 @@ func (b *Browser) text(ctx context.Context, t *Tab, who string, start, limit int
 	if err == nil {
 		t.url, t.title = now.TargetInfo.URL, now.TargetInfo.Title
 	}
-	var tabs []string
-	for _, other := range b.tabs {
-		mark := ""
-		if other == t {
-			mark = "*"
-		}
-		tabs = append(tabs, fmt.Sprintf("%d%s %s", other.n, mark, short(oneLine(other.title), 40)))
-	}
 	address, dialog, crashed := t.url, t.dialog, t.crashed
 	b.mu.Unlock()
 	var sb strings.Builder
@@ -1132,7 +1197,7 @@ func (b *Browser) text(ctx context.Context, t *Tab, who string, start, limit int
 	if who != "" && who != User {
 		sb.WriteString(" (you are driving)")
 	}
-	fmt.Fprintf(&sb, "\ntabs: %s\nurl: %s\n", strings.Join(tabs, " | "), short(address, 300))
+	fmt.Fprintf(&sb, "\ntabs: %s\nurl: %s\n", b.list(t, who), short(address, 300))
 	switch {
 	case crashed:
 		sb.WriteString("The tab crashed, probably out of memory. Open its address again with browser_open.\n")
@@ -1199,8 +1264,8 @@ func (b *Browser) resize(ctx context.Context, who string, t *Tab, width, height 
 	if width < minSide || width > maxWidth || height < minSide || height > maxHeight {
 		return Mistake(fmt.Sprintf("a page is from %d to %d pixels wide and from %d to %d high, like 1280x800 for a computer and 390x844 for a phone", minSide, maxWidth, minSide, maxHeight))
 	}
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	if err := b.answered(t); err != nil {
 		return err
 	}
@@ -1213,12 +1278,12 @@ func (b *Browser) resize(ctx context.Context, who string, t *Tab, width, height 
 		}
 		agent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + version + " Mobile Safari/537.36"
 	}
-	b.sizing.Lock()
+	t.sizing.Lock()
 	err := errors.Join(
 		b.call(ctx, t.session, "Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": mobile}, nil),
 		b.call(ctx, t.session, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": mobile}, nil),
 	)
-	b.sizing.Unlock()
+	t.sizing.Unlock()
 	if agent != "" {
 		err = errors.Join(err, b.call(ctx, t.session, "Emulation.setUserAgentOverride", map[string]any{"userAgent": agent, "acceptLanguage": "pt-BR,pt,en"}, nil))
 	}
@@ -1227,7 +1292,7 @@ func (b *Browser) resize(ctx context.Context, who string, t *Tab, width, height 
 	}
 	b.mu.Lock()
 	t.width, t.height, t.mobile = width, height, mobile
-	casting := b.casting == t
+	casting := t.casting
 	b.mu.Unlock()
 	kind := "computer"
 	if mobile {
@@ -1235,7 +1300,7 @@ func (b *Browser) resize(ctx context.Context, who string, t *Tab, width, height 
 	}
 	b.m.record(b.slug, who, "size", t.url, fmt.Sprintf("%dx%d, as on a %s", width, height, kind))
 	if casting {
-		b.cast(ctx, t)
+		b.tend(ctx, t, true)
 	}
 	b.changed()
 	return b.call(ctx, t.session, "Page.reload", nil, nil)

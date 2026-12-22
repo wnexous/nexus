@@ -30,7 +30,7 @@ import (
 
 // The limits, which the Navegadores page states.
 const (
-	MaxTabs = 4 // tabs in a browser
+	MaxTabs = 8 // tabs in a browser
 	Width   = 1280
 	Height  = 800
 
@@ -41,7 +41,7 @@ const (
 	callTime   = 20 * time.Second
 	// driveTime is how long a driver that does nothing still drives.
 	driveTime = 2 * time.Minute
-	// leaveTime is how long after a person stops watching a browser they
+	// leaveTime is how long after a person stops watching a tab they
 	// drive it is theirs still, as for a page loaded again.
 	leaveTime = 15 * time.Second
 	// User is the person at the web page, as a driver and as an actor.
@@ -273,7 +273,7 @@ func (m *Manager) connect(ctx context.Context, row db.Browser) (*Browser, error)
 		return nil, ErrDown
 	}
 	b := &Browser{m: m, slug: row.Slug, name: row.Name, idle: time.Duration(row.IdleMinutes) * time.Minute, keep: row.KeepOpen,
-		used: time.Now(), viewers: map[*Viewer]bool{}, notifications: row.Notifications, notifiedAt: row.NotifiedAt}
+		used: time.Now(), viewers: map[*Viewer]bool{}, at: map[string]*Tab{}, notifications: row.Notifications, notifiedAt: row.NotifiedAt}
 	if err := b.loadWatchers(ctx); err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -304,7 +304,7 @@ func (m *Manager) connect(ctx context.Context, row db.Browser) (*Browser, error)
 			b.attach(info)
 		}
 	}
-	// The tab that is seen is where things go on.
+	// The tab in front is where things go on.
 	b.mu.Lock()
 	tabs := slices.Clone(b.tabs)
 	b.mu.Unlock()
@@ -334,6 +334,20 @@ func (m *Manager) connect(ctx context.Context, row db.Browser) (*Browser, error)
 			return nil, err
 		}
 	}
+	// What agents asked of people waits in its tabs still.
+	waits, err := m.q.OpenBrowserRequests(ctx, row.Slug)
+	if err != nil {
+		b.conn.Close()
+		return nil, err
+	}
+	b.mu.Lock()
+	b.remembered(row.Owners)
+	for _, r := range waits {
+		if t := b.byTarget(r.Target); t != nil {
+			t.asked, t.waiting, t.agent, b.at["agent:"+r.AgentSlug] = r.ID, r.AgentSlug, r.AgentSlug, t
+		}
+	}
+	b.mu.Unlock()
 	m.mu.Lock()
 	m.open[row.Slug] = b
 	m.mu.Unlock()
@@ -353,7 +367,13 @@ func (m *Manager) gone(b *Browser) {
 	}
 	m.mu.Unlock()
 	b.mu.Lock()
-	meant, driver := b.closing, b.driver
+	meant := b.closing
+	var agents []string
+	for _, t := range b.tabs {
+		if agent, ok := strings.CutPrefix(t.driven(), "agent:"); ok {
+			agents = append(agents, agent)
+		}
+	}
 	for v := range b.viewers {
 		v.end()
 	}
@@ -361,7 +381,7 @@ func (m *Manager) gone(b *Browser) {
 	if !meant {
 		log.Printf("browser %s: it stopped by itself", b.slug)
 		m.record(b.slug, "nexus", "crash", "", "")
-		if agent, ok := strings.CutPrefix(driver, "agent:"); ok {
+		for _, agent := range agents {
 			m.tell(agent, b.slug, "crashed", nil, map[string]any{"browser": b.slug,
 				"what": "The browser stopped by itself, while you were using it. Its logins are kept. Open it again with browser_open, and read the page before going on."})
 		}
@@ -493,6 +513,9 @@ func (m *Manager) Run(ctx context.Context) error {
 		for _, r := range expired {
 			m.tell(r.AgentSlug, r.BrowserSlug, "unanswered", r.ParentIds, map[string]any{"browser": r.BrowserSlug, "asked": r.Reason,
 				"what": "Nobody answered your request in 24 hours, and it is closed. Ask again with browser_ask if it still matters."})
+			if b := m.Get(r.BrowserSlug); b != nil {
+				b.settled(r.ID)
+			}
 			m.changed(r.BrowserSlug)
 		}
 		if n%4 == 0 {

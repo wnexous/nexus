@@ -103,9 +103,9 @@ it again because of a pause.
 	}
 	if len(browsers) > 0 {
 		fmt.Fprintf(&sb, "- Use a real browser (%s), which keeps its logins: browser_open, then browser_click, browser_type and\n"+
-			"  browser_key on the numbers of the page. What has no number, like a canvas or something to drag, takes\n"+
-			"  browser_mouse at points of the picture that browser_see shows. For a login, a code or a captcha, ask the\n"+
-			"  owner: browser_ask.\n", strings.Join(browsers, ", "))
+			"  browser_key on the numbers of the page. You work in a tab of your own, beside those of others. What has no\n"+
+			"  number, like a canvas or something to drag, takes browser_mouse at points of the picture that browser_see\n"+
+			"  shows. For a login, a code or a captcha, ask the owner: browser_ask.\n", strings.Join(browsers, ", "))
 	}
 	if len(phones) > 0 {
 		fmt.Fprintf(&sb, "- Use a real Android phone (%s), which keeps its apps and logins: phone_open an app, then phone_tap,\n"+

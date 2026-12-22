@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -14,12 +13,14 @@ import (
 
 // A person watches a browser as a picture: Chrome sends a JPEG each time
 // the page paints, and Nexus passes it on. Nobody watching, no picture:
-// Chrome encodes nothing then.
+// Chrome encodes nothing then, or the first two of a tab an agent uses.
 
-// Viewer is someone watching a browser. It gets the newest picture and the
-// newest state: one that is slow skips pictures, and never holds the others.
+// Viewer is someone watching a tab of a browser, whichever they choose. It
+// gets the newest picture and the newest state: one that is slow skips
+// pictures, and never holds the others.
 type Viewer struct {
 	Wake chan struct{} // there is something new
+	tab  *Tab          // the one that is watched; the browser's mu guards it
 
 	mu     sync.Mutex
 	frame  []byte
@@ -61,59 +62,69 @@ func (v *Viewer) end() {
 	}
 }
 
-// Watch starts sending the browser's picture to a new viewer.
-func (b *Browser) Watch(ctx context.Context) *Viewer {
+// Watch starts sending the picture of a tab to a new viewer; n 0 is the last
+// one used.
+func (b *Browser) Watch(ctx context.Context, n int) *Viewer {
+	t := b.tab(n)
+	if t == nil {
+		t = b.tab(0)
+	}
 	v := &Viewer{Wake: make(chan struct{}, 1)}
 	b.mu.Lock()
 	b.viewers[v] = true
-	t := b.current
 	b.mu.Unlock()
-	if t != nil {
-		b.cast(ctx, t)
-	}
-	state, _ := json.Marshal(b.State())
-	v.put(nil, state)
-	b.changed()
+	b.look(ctx, v, t)
 	return v
+}
+
+// turn makes a tab the one that a viewer watches, with its last picture. The
+// caller holds the browser's mu, and tends the tab afterwards.
+func (v *Viewer) turn(t *Tab) {
+	v.tab = t
+	if t != nil && t.shot != nil {
+		v.put(t.shot, nil)
+	}
+}
+
+// look makes a tab the one that a viewer watches. It takes it from nobody.
+func (b *Browser) look(ctx context.Context, v *Viewer, t *Tab) {
+	b.mu.Lock()
+	if !b.viewers[v] {
+		b.mu.Unlock()
+		return
+	}
+	old := v.tab
+	v.turn(t)
+	if old != nil && old != t && !b.watched(old) {
+		old.unwatched = time.Now()
+	}
+	b.mu.Unlock()
+	if old != nil && old != t {
+		b.tend(ctx, old, false)
+	}
+	if t != nil {
+		b.tend(ctx, t, true)
+	}
+	b.changed()
 }
 
 // Unwatch ends a viewer's watching.
 func (b *Browser) Unwatch(v *Viewer) {
 	b.mu.Lock()
 	delete(b.viewers, v)
-	t := b.casting
-	if len(b.viewers) > 0 {
-		t = nil
-	} else {
-		b.casting = nil
-		b.unwatched = time.Now()
+	t := v.tab
+	if t != nil && !b.watched(t) {
+		t.unwatched = time.Now()
 	}
 	b.mu.Unlock()
 	if t != nil {
-		b.call(context.Background(), t.session, "Page.stopScreencast", nil, nil)
+		b.tend(context.Background(), t, false)
 	}
 	b.changed()
 }
 
-// cast makes a tab the one whose picture is sent.
-func (b *Browser) cast(ctx context.Context, t *Tab) {
-	b.mu.Lock()
-	old := b.casting
-	b.casting = t
-	b.mu.Unlock()
-	if old != nil && old != t {
-		b.call(ctx, old.session, "Page.stopScreencast", nil, nil)
-	}
-	if old == t {
-		// A new viewer of the same tab: Chrome sends a picture only when the
-		// page paints, so ask for one now.
-		b.call(ctx, t.session, "Page.stopScreencast", nil, nil)
-	}
-	b.call(ctx, t.session, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "maxWidth": t.width, "maxHeight": t.height, "everyNthFrame": 1}, nil)
-}
-
-// frame passes a picture on to the viewers, and tells Chrome it may send
-// the next one.
+// frame passes a picture on to who watches its tab, and tells Chrome it may
+// send the next one. Nobody watching, it doesn't, and Chrome makes no more.
 func (b *Browser) frame(e cdp.Event) {
 	var p struct {
 		Data      string `json:"data"`
@@ -122,39 +133,34 @@ func (b *Browser) frame(e cdp.Event) {
 	if json.Unmarshal(e.Params, &p) != nil {
 		return
 	}
+	b.mu.Lock()
+	t := b.bySession(e.Session)
+	watched := t != nil && t.watching
+	b.mu.Unlock()
+	if !watched {
+		return
+	}
 	go b.call(context.Background(), e.Session, "Page.screencastFrameAck", map[string]int{"sessionId": p.SessionID}, nil)
 	jpeg, err := base64.StdEncoding.DecodeString(p.Data)
 	if err != nil {
 		return
 	}
 	b.mu.Lock()
-	current := b.casting != nil && b.casting.session == e.Session
-	if current {
-		b.casting.shot = jpeg
-	}
-	viewers := make([]*Viewer, 0, len(b.viewers))
+	defer b.mu.Unlock()
+	t.shot = jpeg
 	for v := range b.viewers {
-		viewers = append(viewers, v)
-	}
-	b.mu.Unlock()
-	if !current || len(viewers) == 0 {
-		return
-	}
-	for _, v := range viewers {
-		v.put(jpeg, nil)
+		if v.tab == t {
+			v.put(jpeg, nil)
+		}
 	}
 }
 
 // changed tells the viewers how the browser is now.
 func (b *Browser) changed() {
-	state, _ := json.Marshal(b.State())
 	b.mu.Lock()
-	viewers := make([]*Viewer, 0, len(b.viewers))
+	defer b.mu.Unlock()
 	for v := range b.viewers {
-		viewers = append(viewers, v)
-	}
-	b.mu.Unlock()
-	for _, v := range viewers {
+		state, _ := json.Marshal(b.state(v.tab))
 		v.put(nil, state)
 	}
 }
@@ -183,24 +189,38 @@ type Input struct {
 	Mobile  bool    `json:"mobile"`
 }
 
-// Input does what a person did on the picture. Doing something takes the
-// browser from an agent, at once; moving the mouse over it doesn't.
-func (b *Browser) Input(ctx context.Context, in Input) error {
-	if in.T == "mouse" && in.Type == "mouseMoved" {
-		b.mu.Lock()
-		driving := b.driver == User
-		b.mu.Unlock()
-		if !driving {
-			return nil
+// Input does what a person did on the picture, or on the tabs, of what they
+// watch. Doing something in a page takes its tab from an agent, at once;
+// moving the mouse over it, or watching another tab, takes nothing.
+func (b *Browser) Input(ctx context.Context, v *Viewer, in Input) error {
+	switch in.T {
+	case "tab":
+		if other := b.tab(in.N); other != nil && in.N != 0 {
+			b.look(ctx, v, other)
 		}
-	}
-	b.drive(User)
-	t := b.tab(0)
-	if t == nil {
+		return nil
+	case "closetab":
+		if other := b.tab(in.N); other != nil && in.N != 0 {
+			return b.call(ctx, "", "Target.closeTarget", map[string]string{"targetId": other.target}, nil)
+		}
 		return nil
 	}
-	b.acting.Lock()
-	defer b.acting.Unlock()
+	b.mu.Lock()
+	t := v.tab
+	driving := t != nil && t.driver == User
+	b.mu.Unlock()
+	if t == nil || in.T == "mouse" && in.Type == "mouseMoved" && !driving {
+		return nil
+	}
+	b.drive(ctx, t, User)
+	switch in.T {
+	case "dialog":
+		return b.answer(ctx, t, in.Accept, in.Text)
+	case "size":
+		return b.resize(ctx, User, t, in.W, in.H, in.Mobile)
+	}
+	t.acting.Lock()
+	defer t.acting.Unlock()
 	switch in.T {
 	case "mouse":
 		switch in.Type {
@@ -214,7 +234,7 @@ func (b *Browser) Input(ctx context.Context, in Input) error {
 		}
 		if in.Type == "mousePressed" {
 			b.mu.Lock()
-			b.did.clicks++
+			t.did.clicks++
 			b.mu.Unlock()
 		}
 		return b.call(ctx, t.session, "Input.dispatchMouseEvent", map[string]any{"type": in.Type, "x": in.X, "y": in.Y, "button": button,
@@ -225,7 +245,7 @@ func (b *Browser) Input(ctx context.Context, in Input) error {
 			kind = "keyUp"
 		} else {
 			b.mu.Lock()
-			b.did.keys++
+			t.did.keys++
 			b.mu.Unlock()
 		}
 		event := map[string]any{"type": kind, "key": in.Key, "code": in.Code, "windowsVirtualKeyCode": in.VK, "modifiers": in.Mods}
@@ -237,77 +257,62 @@ func (b *Browser) Input(ctx context.Context, in Input) error {
 		// What the person's own browser composed: accents, a paste. It is
 		// passed on and never kept.
 		b.mu.Lock()
-		b.did.keys++
+		t.did.keys++
 		b.mu.Unlock()
 		return b.call(ctx, t.session, "Input.insertText", map[string]string{"text": in.Text}, nil)
-	case "dialog":
-		b.acting.Unlock()
-		err := b.Answer(ctx, in.Accept, in.Text)
-		b.acting.Lock()
-		return err
-	case "size":
-		b.acting.Unlock()
-		err := b.resize(ctx, User, t, in.W, in.H, in.Mobile)
-		b.acting.Lock()
-		return err
-	case "tab":
-		if other := b.tab(in.N); other != nil {
-			b.show(other)
-		}
-	case "closetab":
-		if other := b.tab(in.N); other != nil {
-			return b.call(ctx, "", "Target.closeTarget", map[string]string{"targetId": other.target}, nil)
-		}
 	}
 	return nil
 }
 
-// blank is a person opening a new tab with no page yet, as Chrome's + does.
-func (m *Manager) blank(ctx context.Context, slug string) error {
+// Go is a person opening an address, or going back, forward or again, in the
+// tab they watch, or in the last one they used when they watch none (v nil);
+// "new" opens a new tab with no page. A new tab is the one they watch then.
+func (m *Manager) Go(ctx context.Context, slug, to string, newTab bool, v *Viewer) error {
 	b, err := m.Open(ctx, slug, User)
 	if err != nil {
 		return err
 	}
-	b.drive(User)
-	b.acting.Lock()
-	defer b.acting.Unlock()
-	b.mu.Lock()
-	n := len(b.tabs)
-	b.mu.Unlock()
-	if n >= MaxTabs {
-		return Mistake(fmt.Sprintf("this browser has %d tabs, the most it may have: close one first", MaxTabs))
-	}
-	t, err := b.newTab(ctx, "about:blank")
-	if err != nil {
-		return err
-	}
-	b.show(t)
-	b.m.record(b.slug, User, "open", "", "a new tab")
-	return nil
-}
-
-// Go is a person opening an address, or going back, forward or again; "new"
-// opens a new tab with no page.
-func (m *Manager) Go(ctx context.Context, slug, to string, newTab bool) error {
 	to = strings.TrimSpace(to)
-	if to == "new" {
-		return m.blank(ctx, slug)
-	}
-	if to != "back" && to != "forward" && to != "reload" && !strings.Contains(to, "://") && !strings.HasPrefix(to, "data:") {
-		to = "https://" + to
-	}
-	b, err := m.Open(ctx, slug, User)
-	if err != nil {
-		return err
-	}
-	b.drive(User)
-	t := b.tab(0)
-	if t == nil {
-		if t, err = b.newTab(ctx, "about:blank"); err != nil {
+	history := to == "back" || to == "forward" || to == "reload"
+	if to != "new" && !history {
+		if !strings.Contains(to, "://") && !strings.HasPrefix(to, "data:") {
+			to = "https://" + to
+		}
+		if err := m.address(ctx, to); err != nil {
 			return err
 		}
 	}
-	_, failed, err := b.open(ctx, User, t, Action{URL: to, NewTab: newTab})
+	var t *Tab
+	switch {
+	case to == "new" || newTab && !history:
+		if t, err = b.another(ctx); err != nil {
+			return err
+		}
+		defer b.changed()
+	case v != nil:
+		b.mu.Lock()
+		t = v.tab
+		b.mu.Unlock()
+	}
+	if t == nil {
+		if t, err = b.mine(ctx, User, true); err != nil {
+			return err
+		}
+	}
+	b.drive(ctx, t, User)
+	if v != nil {
+		b.mu.Lock()
+		watching := v.tab == t
+		b.mu.Unlock()
+		if !watching {
+			b.look(ctx, v, t)
+		}
+	}
+	if to == "new" {
+		b.m.record(b.slug, User, "open", "", "a new tab")
+		return nil
+	}
+	failed, err := b.open(ctx, User, t, to)
 	if err == nil && failed != "" {
 		err = Mistake(strings.TrimSuffix(strings.TrimPrefix(failed, "error: "), ". What the browser shows:\n"))
 	}

@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Copy, Eraser, Globe, ListCollapse, Loader2, Moni
 import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { Sign, type SignKind } from '@/components/brand'
+import { Mark, Sign, type SignKind } from '@/components/brand'
 import { Choice, UsersField } from '@/components/choices'
 import { Empty, Field, FormDialog, Info, NameSlug, SectionTitle } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { type Agent, api, type Browser, type BrowserAction, type Browsers, type BrowserState, type BrowserWatcher } from '@/lib/api'
+import { type Agent, api, type Browser, type BrowserAction, type Browsers, type BrowserState, type BrowserTab, type BrowserWatcher } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
 import { painter } from '@/lib/picture'
 import { cn, toggle } from '@/lib/utils'
@@ -36,10 +36,13 @@ function who(actor: string, agents: Agent[]) {
 
 // how a browser is, in a sign and a few words.
 export function browserState(b: Browser, agents: Agent[]): { sign: SignKind; text: string; tone?: string } {
-  if (b.request) return { sign: 'waiting', text: t('{name} needs you', { name: who(b.request.agent_slug, agents) }), tone: 'text-ocre' }
+  const names = (actors: string[]) => new Intl.ListFormat(locale()).format([...new Set(actors)].map((a) => who(a, agents)))
+  if (b.requests.length > 0) return { sign: 'waiting', text: t('{name} needs you', { name: names(b.requests.map((r) => r.agent_slug)) }), tone: 'text-ocre' }
   if (!b.state) return { sign: 'off', text: t('closed') }
-  if (b.state.driver === 'user') return { sign: 'live', text: t('open · you in control') }
-  if (b.state.driver) return { sign: 'reading', text: t('open · {name} driving', { name: who(b.state.driver, agents) }) }
+  const drivers = b.state.tabs.map((tab) => tab.driver).filter(Boolean)
+  const working = drivers.filter((d) => d !== 'user')
+  if (working.length > 0) return { sign: 'reading', text: t('open · {name} driving', { name: names(working) }) }
+  if (drivers.length > 0) return { sign: 'live', text: t('open · you in control') }
   return { sign: 'live', text: t('open · free') }
 }
 
@@ -105,8 +108,8 @@ export function BrowserList() {
             </p>
             <p>
               {t(
-                "Limits: any number of browsers may be open while there is memory (from 90% of the container's, no other opens until you close one), with up to {tabs} tabs each. A browser closes by itself after the idle time you choose (15 minutes if you don't change it), unless someone is watching, a request for help is waiting, or it is marked as always open; the logins stay. Nexus reopens an always-open one by itself within 30 seconds if it crashes or is closed. They only go out to the internet, they can't reach the local network. What you type here is never recorded: the history says you typed, not what. A request for help with no answer closes in 24 hours. The history keeps 30 days. The agent only sees the text of the page's main frame: what is inside frames from other sites (captcha, payment box) it doesn't read. A native list of options (select) doesn't show in the picture: choose with the keyboard arrows. The page size (computer, tablet, phone) is per tab: you change it with the icons beside the address and the agent with the browser_size tool, from 240 to 1920 wide; it goes back to 1280×800 when Nexus restarts. There is no file upload or download through the browser yet. Some sites refuse automated browsers; there is no trick here to get around that, and no captcha solver.",
-                { tabs: data?.max_tabs ?? 4 },
+                "Limits: any number of browsers may be open while there is memory (from 90% of the container's, no other opens until you close one), with up to {tabs} tabs each. Each agent works in a tab of its own, so several use the same browser at once, with the same logins: one that signs out of an account signs everyone out. A browser closes by itself after the idle time you choose (15 minutes if you don't change it), unless someone is watching, a request for help is waiting, or it is marked as always open; the logins stay. Nexus reopens an always-open one by itself within 30 seconds if it crashes or is closed. They only go out to the internet, they can't reach the local network. What you type here is never recorded: the history says you typed, not what. A request for help with no answer closes in 24 hours. The history keeps 30 days. The agent only sees the text of the page's main frame: what is inside frames from other sites (captcha, payment box) it doesn't read. A native list of options (select) doesn't show in the picture: choose with the keyboard arrows. The page size (computer, tablet, phone) is per tab: you change it with the icons beside the address and the agent with the browser_size tool, from 240 to 1920 wide; it goes back to 1280×800 when Nexus restarts. An agent can put one of the files in a page; there is no download through the browser yet. Some sites refuse automated browsers; there is no trick here to get around that, and no captcha solver.",
+                { tabs: data?.max_tabs ?? 8 },
               )}
             </p>
             <p>
@@ -212,16 +215,17 @@ export function BrowserList() {
   )
 }
 
-// Preview is a browser's open tabs, in pictures: the one that is seen
-// first. Of a tab that isn't seen, the picture is the last one taken while it
-// was. They come again every 20 seconds while the page is in view.
+// Preview is a browser's open tabs, in pictures: those in use first, and the
+// last one used. Of a tab nobody uses, the picture is the last one taken. They come again every 20 seconds while the page is in view.
 function Preview({ browser }: { browser: Browser }) {
   const [at, setAt] = useState(() => Date.now())
   useEffect(() => {
     const every = window.setInterval(() => document.hidden || setAt(Date.now()), 20_000)
     return () => clearInterval(every)
   }, [])
-  const tabs = [...(browser.state?.tabs ?? [])].sort((a, b) => Number(b.current) - Number(a.current)).slice(0, 4)
+  const rank = (tab: BrowserTab) => (tab.driver ? 2 : 0) + (tab.current ? 1 : 0)
+  const all = [...(browser.state?.tabs ?? [])].sort((a, b) => rank(b) - rank(a))
+  const tabs = all.slice(0, 4)
   return (
     <div className="relative aspect-[16/10] overflow-hidden rounded-2xl bg-ink-1">
       {!browser.state ? (
@@ -239,6 +243,8 @@ function Preview({ browser }: { browser: Browser }) {
               key={tab.n}
               src={`/api/browsers/${browser.slug}/screenshot?tab=${tab.n}&at=${at}`}
               title={tab.title || tab.url || t('new tab')}
+              tab={tab}
+              more={i === 3 ? all.length - 4 : 0}
               className={tabs.length === 3 && i === 0 ? 'row-span-2' : undefined}
             />
           ))}
@@ -248,15 +254,24 @@ function Preview({ browser }: { browser: Browser }) {
   )
 }
 
+// Face is the agent whose tab it is: lit while it works there, and quiet when
+// it only was the last one that did.
+function Face({ tab, size = 16 }: { tab: BrowserTab; size?: number }) {
+  if (!tab.agent) return null
+  return <Mark name={tab.agent} size={size} className={tab.driver === 'agent:' + tab.agent || tab.request ? 'ring-2 ring-ocre' : 'opacity-45'} />
+}
+
 // Shot is the picture of a tab with its title over it, or only the title
-// when there is no picture of it yet.
-function Shot({ src, title, className }: { src: string; title: string; className?: string }) {
+// when there is no picture of it yet. more is how many tabs aren't shown.
+function Shot({ src, title, tab, more, className }: { src: string; title: string; tab: BrowserTab; more: number; className?: string }) {
   const [failed, setFailed] = useState('')
   return (
     <div className={cn('relative min-h-0 overflow-hidden bg-ink-2', className)}>
       {failed !== src && <img src={src} alt="" loading="lazy" className="size-full object-cover object-top" onError={() => setFailed(src)} />}
-      <span className="absolute inset-x-1.5 bottom-1.5 truncate rounded-full bg-ink-0/75 px-2 py-0.5 text-[11px] text-paper backdrop-blur-sm" title={title}>
-        {title}
+      <span className="absolute inset-x-1.5 bottom-1.5 flex items-center gap-1.5 rounded-full bg-ink-0/75 px-2 py-0.5 text-[11px] text-paper backdrop-blur-sm" title={title}>
+        <Face tab={tab} size={13} />
+        <span className="min-w-0 truncate">{title}</span>
+        {more > 0 && <span className="ml-auto shrink-0 text-muted-foreground">+{more}</span>}
       </span>
     </div>
   )
@@ -464,9 +479,10 @@ function destination(text: string) {
 }
 
 // Live shows a browser as it is now, and passes on what the person does on
-// its picture. Doing anything in it while someone else, or no one, drives
-// asks first whether to take control; the person gives it back, or it goes
-// back by itself when they leave or do nothing for a while.
+// its picture: a tab of it, the one the person chose, whoever is in the
+// others. Doing anything in it while someone else, or no one, drives it asks
+// first whether to take control of that tab; the person gives it back, or it
+// goes back by itself when they leave or do nothing for a while.
 function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[]; actions: ReactNode }) {
   const client = useQueryClient()
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -482,6 +498,8 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
   const [note, setNote] = useState('')
   const [answer, setAnswer] = useState('')
   const slug = browser.slug
+  // The tab that is watched, to come back to it: first, one where an agent waits.
+  const at = useRef(browser.requests[0]?.tab ?? 0)
 
   useEffect(() => {
     let ws: WebSocket
@@ -489,7 +507,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
     let stopped = false
     const paint = painter(() => canvas.current)
     const connect = () => {
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/browsers/${slug}`)
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/browsers/${slug}?tab=${at.current}`)
       ws.binaryType = 'blob'
       socket.current = ws
       ws.onopen = () => setConnected(true)
@@ -497,7 +515,10 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
         if (typeof message.data === 'string') {
           const told = JSON.parse(message.data) as BrowserState | { error: string }
           if ('error' in told) toast.error(told.error)
-          else setState(told)
+          else {
+            at.current = told.tabs.find((tab) => tab.current)?.n ?? 0
+            setState(told)
+          }
           return
         }
         paint.show(message.data as Blob)
@@ -517,8 +538,13 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
     }
   }, [slug, client])
 
-  const driver = state?.driver ?? ''
+  const current = state?.tabs.find((tab) => tab.current)
+  const driver = current?.driver ?? ''
   const mine = driver === 'user'
+  const request = browser.requests.find((r) => r.id === current?.request)
+  const elsewhere = browser.requests.find((r) => r.tab > 0 && r.tab !== current?.n)
+  // Who already uses one tab needs no question to go on in a free one.
+  const may = mine || (!driver && !request && !!state?.tabs.some((tab) => tab.driver === 'user'))
   const driving = useRef(mine)
   useEffect(() => {
     driving.current = mine
@@ -526,10 +552,19 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
   const send = (input: Record<string, unknown>) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(input))
   }
-  // guard does something in the browser at once if the person drives it, and
-  // else asks first.
-  const guard = (then: () => void) => (mine ? then() : setAsking({ then }))
-  const current = state?.tabs.find((t) => t.current)
+  // guard does something in the tab at once if the person drives it, and else
+  // asks first.
+  const guard = (then: () => void) => (may ? then() : setAsking({ then }))
+  const watch = (n: number) => {
+    send({ t: 'tab', n })
+    setTyping(false)
+    setAsking(null)
+  }
+  const closeTab = (tab: BrowserTab) => {
+    const close = () => send({ t: 'closetab', n: tab.n })
+    if (!tab.driver.startsWith('agent:') && !tab.request) return close()
+    ask(t('{name} is using this tab. Close it?', { name: who(tab.agent, agents) })).then((yes) => yes && close())
+  }
   const blank = (url?: string) => !url || url === 'about:blank'
   const shown = typing ? address : blank(current?.url) ? '' : (current?.url ?? '')
   // The picture has the size of the tab's page, which may be a phone's.
@@ -549,7 +584,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
       moved.current = Date.now()
     } else {
       e.preventDefault()
-      if (!mine) {
+      if (!may) {
         if (type === 'mousePressed') guard(() => keys.current?.focus({ preventScroll: true }))
         return
       }
@@ -598,25 +633,25 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
       send({ t: 'nav', url, n: 0 })
       setTyping(false)
     })
-  // A new tab, as Chrome's +: with no page, and the address bar ready.
-  const another = () =>
-    guard(() => {
-      send({ t: 'nav', url: 'new', n: 0 })
-      setAddress('')
-      setTyping(true)
-      bar.current?.focus()
-    })
+  // A new tab, as Chrome's +: with no page, and the address bar ready. It
+  // takes nothing from anyone.
+  const another = () => {
+    send({ t: 'nav', url: 'new', n: 0 })
+    setAddress('')
+    setTyping(true)
+    bar.current?.focus()
+  }
 
   const give = useMutation({
-    mutationFn: () => api('POST', `/browsers/${slug}/give`, { note }),
+    mutationFn: () => api('POST', `/browsers/${slug}/give`, { tab: current?.n ?? 0, note }),
     onSuccess: () => setNote(''),
     onSettled: () => client.invalidateQueries({ queryKey: ['browsers'] }),
   })
   const take = useMutation({
-    mutationFn: () => api('POST', `/browsers/${slug}/take`),
+    mutationFn: () => api('POST', `/browsers/${slug}/take`, { tab: current?.n ?? 0 }),
   })
   const decide = useMutation({
-    mutationFn: (done: boolean) => api('POST', `/browser-requests/${browser.request?.id}/${done ? 'done' : 'decline'}`, { note }),
+    mutationFn: (done: boolean) => api('POST', `/browser-requests/${request?.id}/${done ? 'done' : 'decline'}`, { note }),
     onSuccess: () => setNote(''),
     onSettled: () => client.invalidateQueries({ queryKey: ['browsers'] }),
   })
@@ -634,11 +669,11 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
     <>
       <div className="flex shrink-0 items-start gap-2 border-b py-1 pr-2 pl-3 text-sm">
         <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1" role="status">
-          {browser.request ? (
+          {request ? (
             <>
               <Sign kind="waiting" />
               <span className="min-w-0">
-                <span className="font-medium text-ocre">{t('{name} asked for help:', { name: who(browser.request.agent_slug, agents) })}</span> {browser.request.reason}
+                <span className="font-medium text-ocre">{t('{name} asked for help:', { name: who(request.agent_slug, agents) })}</span> {request.reason}
               </span>
               <span className="ml-auto flex flex-wrap items-center gap-2">
                 {noteField(t('Note (optional)'))}
@@ -655,9 +690,9 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
               <Sign kind="live" />
               <span>{t('You are in control. It goes back by itself if you leave or do nothing for 2 minutes.')}</span>
               <span className="ml-auto flex flex-wrap items-center gap-2">
-                {state?.waiting && noteField(t('Note (optional)'))}
+                {current?.waiting && noteField(t('Note (optional)'))}
                 <Button size="sm" disabled={give.isPending} onClick={() => give.mutate()}>
-                  {state?.waiting ? t('Give back to {name}', { name: who(state.waiting, agents) }) : t('Give back')}
+                  {current?.waiting ? t('Give back to {name}', { name: who(current.waiting, agents) }) : t('Give back')}
                 </Button>
               </span>
             </>
@@ -678,28 +713,55 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
         </div>
         <span className="flex h-8 items-center">{actions}</span>
       </div>
+      {elsewhere && !request && (
+        <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">
+          <Sign kind="waiting" />
+          <span className="min-w-0 truncate">
+            <span className="font-medium text-ocre">{t('{name} asked for help in another tab:', { name: who(elsewhere.agent_slug, agents) })}</span> {elsewhere.reason}
+          </span>
+          <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => watch(elsewhere.tab)}>
+            {t('Go to it')}
+          </Button>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col bg-ink-1">
-        {/* The tabs, as Chrome's: the one seen joins the bar under it. */}
-        <div className="flex shrink-0 items-end gap-px overflow-x-auto px-2 pt-2 [scrollbar-width:none]" role="tablist" aria-label={t('Tabs')}>
+        {/* The tabs, as Chrome's: the one seen joins the bar under it, and many get narrow. */}
+        <div className="flex shrink-0 items-end gap-px px-2 pt-2" role="tablist" aria-label={t('Tabs')}>
           {state?.tabs.map((tab) => (
             <div
               key={tab.n}
               role="tab"
               aria-selected={tab.current}
               className={cn(
-                'group relative flex h-9 w-56 min-w-28 shrink items-center gap-2 rounded-t-xl pr-1.5 pl-3 text-xs',
+                '@container relative flex h-9 w-56 min-w-0 shrink items-center gap-1 rounded-t-xl pr-1.5 pl-2.5 text-xs',
                 tab.current ? 'bg-ink-3 text-paper' : 'text-muted-foreground hover:bg-ink-2',
               )}
             >
-              {tab.loading ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <Globe className="size-3.5 shrink-0" />}
-              <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => guard(() => send({ t: 'tab', n: tab.n }))} title={tab.url}>
-                {tab.title || (blank(tab.url) ? t('New tab') : tab.url)}
+              <button
+                type="button"
+                className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+                onClick={() => watch(tab.n)}
+                title={[tab.agent && who(tab.driver && tab.driver !== 'user' ? tab.driver : tab.agent, agents), tab.title, tab.url].filter(Boolean).join('\n')}
+              >
+                {tab.loading ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                ) : tab.agent ? (
+                  <Face tab={tab} />
+                ) : (
+                  <Globe className="size-3.5 shrink-0" />
+                )}
+                {tab.driver === 'user' && <Sign kind="live" />}
+                {tab.request && <Sign kind="waiting" />}
+                <span className="min-w-0 flex-1 truncate">{tab.title || (blank(tab.url) ? t('New tab') : tab.url)}</span>
               </button>
               <button
                 type="button"
-                className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink-1 hover:text-paper"
+                className={cn(
+                  'grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink-1 hover:text-paper',
+                  !tab.current && '@max-[5.5rem]:hidden',
+                )}
                 aria-label={t('Close the tab {title}', { title: tab.title })}
-                onClick={() => guard(() => send({ t: 'closetab', n: tab.n }))}
+                onClick={() => closeTab(tab)}
               >
                 <X className="size-3" />
               </button>
@@ -773,26 +835,26 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
               onInput={typed}
               onCompositionEnd={typed}
             />
-            {state?.cursor && driver.startsWith('agent:') && (
+            {current?.cursor && driver.startsWith('agent:') && (
               <span
                 className="pointer-events-none absolute flex -translate-x-1 -translate-y-1 items-center gap-1"
-                style={{ left: `${(state.cursor.x / width) * 100}%`, top: `${(state.cursor.y / height) * 100}%` }}
+                style={{ left: `${(current.cursor.x / width) * 100}%`, top: `${(current.cursor.y / height) * 100}%` }}
               >
                 <span className="size-2.5 rounded-full bg-ocre ring-2 ring-ink-0" />
                 <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-semibold text-ink-0">
                   {who(driver, agents)}
-                  {state.cursor.label ? ` · ${state.cursor.label}` : ''}
+                  {current.cursor.label ? ` · ${current.cursor.label}` : ''}
                 </span>
               </span>
             )}
-            {state?.dialog && mine && (
+            {current?.dialog && mine && (
               <div className="absolute inset-0 grid place-items-center bg-ink-0/70 p-4">
                 <div className="glass-float grid w-full max-w-md gap-3 rounded-3xl p-5 text-sm">
                   <p className="label-caps text-muted-foreground">{t('The page asks')}</p>
-                  <p className="break-words whitespace-pre-wrap">{state.dialog.message}</p>
-                  {state.dialog.type === 'prompt' && <Input value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label={t('Answer')} autoFocus />}
+                  <p className="break-words whitespace-pre-wrap">{current.dialog.message}</p>
+                  {current.dialog.type === 'prompt' && <Input value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label={t('Answer')} autoFocus />}
                   <div className="flex justify-end gap-2">
-                    {state.dialog.type !== 'alert' && (
+                    {current.dialog.type !== 'alert' && (
                       <Button size="sm" variant="outline" onClick={() => send({ t: 'dialog', accept: false })}>
                         {t('Cancel')}
                       </Button>
@@ -816,10 +878,10 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
                   <p className="text-base font-semibold">{t('Take control?')}</p>
                   <p className="text-muted-foreground">
                     {driver
-                      ? t('{name} is using this browser. While you use it, it waits, and it is told when you give it back.', { name: who(driver, agents) })
-                      : browser.request
-                        ? t('{name} asked for your help here. While you use it, no agent acts in it.', { name: who(browser.request.agent_slug, agents) })
-                        : t('While you use it, no agent acts in it.')}{' '}
+                      ? t('{name} is using this tab. While you use it, it waits, and it is told when you give it back. The other tabs go on.', { name: who(driver, agents) })
+                      : request
+                        ? t('{name} asked for your help here. While you use this tab, no agent acts in it.', { name: who(request.agent_slug, agents) })
+                        : t('While you use this tab, no agent acts in it.')}{' '}
                     {t('It goes back by itself if you leave or do nothing for 2 minutes.')}
                   </p>
                   <div className="flex justify-end gap-2">

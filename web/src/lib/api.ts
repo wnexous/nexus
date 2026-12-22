@@ -372,17 +372,31 @@ export type Browser = {
   memory: number // bytes its Chrome uses, 0 if closed
   disk: number // bytes of its saved data
   state: BrowserState | null // null if it is closed
-  request: BrowserRequest | null // what an agent asked a person to do in it
+  requests: BrowserRequest[] // what agents asked a person to do in it, the oldest first
 }
 
 export type BrowserState = {
   open: boolean
-  driver: string // "", user or agent:<slug>
+  tabs: BrowserTab[]
+  viewers: number
+}
+
+// A tab: agents and people use a browser at once, each in a tab of theirs.
+export type BrowserTab = {
+  n: number
+  url: string
+  title: string
+  current: boolean // the one that is watched, or the last one used
+  loading: boolean
+  width: number
+  height: number
+  mobile: boolean
+  driver: string // who uses it now: "", user or agent:<slug>
+  agent: string // whose tab it is: the last agent that worked in it
   waiting?: string // the agent that is told when the person gives it back
-  tabs: { n: number; url: string; title: string; current: boolean; loading: boolean; width: number; height: number; mobile: boolean }[]
+  request?: string // the id of what an agent asked a person to do in it
   dialog?: { type: string; message: string }
   cursor?: { x: number; y: number; label: string } // where an agent last clicked
-  viewers: number
 }
 
 // A script that runs in the pages of a site and tells Nexus what happens
@@ -453,7 +467,8 @@ export type CanvasPeer = { id: string; who: string; name: string; cursor?: { x: 
 
 export type Canvas = { items: CanvasItem[]; agents: { agent_slug: string; can_change: boolean }[]; people: CanvasPeer[] }
 
-export type BrowserRequest = { id: string; browser_slug: string; agent_slug: string; reason: string; created_at: string }
+// tab is where it is, 0 if it isn't open.
+export type BrowserRequest = { id: string; browser_slug: string; agent_slug: string; reason: string; created_at: string; tab: number }
 
 export type BrowserAction = { id: number; at: string; actor: string; kind: string; url: string; detail: string }
 

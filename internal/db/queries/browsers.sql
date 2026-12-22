@@ -57,9 +57,9 @@ ORDER BY id DESC LIMIT @max_actions;
 -- name: DeleteOldBrowserActions :exec
 DELETE FROM browser_actions WHERE at < now() - interval '30 days';
 
--- name: OpenBrowserRequest :one
--- The request that waits for a person in a browser, if there is one.
-SELECT * FROM browser_requests WHERE browser_slug = @browser AND status = 'open';
+-- name: OpenBrowserRequests :many
+-- The requests that wait for a person in a browser, the oldest first.
+SELECT * FROM browser_requests WHERE browser_slug = @browser AND status = 'open' ORDER BY created_at;
 
 -- name: ListBrowserRequests :many
 SELECT * FROM browser_requests
@@ -67,8 +67,8 @@ WHERE (@status::text = '' OR status = @status)
 ORDER BY created_at DESC LIMIT 100;
 
 -- name: CreateBrowserRequest :one
-INSERT INTO browser_requests (browser_slug, agent_slug, reason, parent_ids)
-VALUES (@browser, @agent, @reason, coalesce(@parent_ids::text[], '{}'))
+INSERT INTO browser_requests (browser_slug, agent_slug, reason, target, parent_ids)
+VALUES (@browser, @agent, @reason, @target, coalesce(@parent_ids::text[], '{}'))
 RETURNING *;
 
 -- name: CloseBrowserRequest :one
@@ -129,3 +129,7 @@ SELECT at, slug, memory FROM browser_memory WHERE at >= @since ORDER BY at;
 
 -- name: DeleteOldBrowserMemory :exec
 DELETE FROM browser_memory WHERE at < now() - interval '7 days';
+
+-- name: SetBrowserOwners :exec
+-- Whose each tab of an open browser is.
+UPDATE browsers SET owners = @owners WHERE slug = @slug;

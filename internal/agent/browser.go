@@ -79,21 +79,21 @@ func init() {
 	registry = append(registry,
 		tool{
 			name: "browser_list", effect: reads, needs: "browser", args: noArgs{},
-			def: `{"type":"function","function":{"name":"browser_list","description":"List the browsers you may use: each one's slug, what it is for, whether it is open, its tabs and who is driving it. A browser is a real Chrome that keeps its logins between uses, and the owner can watch it and take over.","parameters":{"type":"object","properties":{}}}}`,
+			def: `{"type":"function","function":{"name":"browser_list","description":"List the browsers you may use: each one's slug, what it is for, whether it is open, its tabs and who is using each. A browser is a real Chrome that keeps its logins between uses. You work in a tab of your own: other agents may use the same browser at once in theirs, with the same logins, so don't sign out of an account. The owner can watch your tab and take it over.","parameters":{"type":"object","properties":{}}}}`,
 			run: with(func(ctx context.Context, t *turn, _ noArgs) (string, error) {
 				return t.browserList(ctx)
 			}),
 		},
 		tool{
 			name: "browser_open", effect: repeats, needs: "browser", args: browserOpenArgs{},
-			def: `{"type":"function","function":{"name":"browser_open","description":"Open a URL in a browser, starting it if it is closed, and get the page as text with its elements numbered, like [7] button \"Entrar\". Use it for pages that need a login, clicks, forms or JavaScript; to just read a public page, web_fetch is cheaper. It waits up to 30 seconds for the page. It doesn't reach the local network.","parameters":{"type":"object","properties":{"browser":{"type":"string","description":"the browser's slug, from browser_list"},"url":{"type":"string","description":"a URL starting with http:// or https://, or: back, forward, reload"},"new_tab":{"type":"boolean","description":"open it in a new tab instead of the current one (optional)"}},"required":["browser","url"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_open","description":"Open a URL in a browser, starting it if it is closed, and get the page as text with its elements numbered, like [7] button \"Entrar\". Use it for pages that need a login, clicks, forms or JavaScript; to just read a public page, web_fetch is cheaper. It waits up to 30 seconds for the page. It opens in your tab, and gives you one if you have none. It doesn't reach the local network.","parameters":{"type":"object","properties":{"browser":{"type":"string","description":"the browser's slug, from browser_list"},"url":{"type":"string","description":"a URL starting with http:// or https://, or: back, forward, reload"},"new_tab":{"type":"boolean","description":"open it in a new tab, which becomes yours, instead of the one you are in (optional)"}},"required":["browser","url"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserOpenArgs) (string, error) {
 				return t.browserAct(ctx, a.Browser, browser.Action{Kind: "open", URL: a.URL, NewTab: a.NewTab})
 			}),
 		},
 		tool{
 			name: "browser_read", effect: reads, needs: "browser", args: browserReadArgs{},
-			def: `{"type":"function","function":{"name":"browser_read","description":"Read the page a browser is on now, as text with its elements numbered, 20000 characters at a time. Use it to read on with start, to wait for something with wait_for, or to change tab. After browser_open, browser_click, browser_type and browser_key you already get the page: don't call this just to check.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"start":{"type":"integer","description":"the character to start from, to read on (optional)"},"wait_for":{"type":"string","description":"a text to wait for on the page, up to 30 seconds (optional)"},"tab":{"type":"integer","description":"the number of the tab to change to (optional)"}},"required":["browser"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_read","description":"Read the page your tab of a browser is on now, as text with its elements numbered, 20000 characters at a time. Use it to read on with start, to wait for something with wait_for, or to go to another tab that nobody is using. After browser_open, browser_click, browser_type and browser_key you already get the page: don't call this just to check.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"start":{"type":"integer","description":"the character to start from, to read on (optional)"},"wait_for":{"type":"string","description":"a text to wait for on the page, up to 30 seconds (optional)"},"tab":{"type":"integer","description":"the number of the tab to go to (optional)"}},"required":["browser"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserReadArgs) (string, error) {
 				return t.browserAct(ctx, a.Browser, browser.Action{Kind: "read", Start: a.Start, WaitFor: a.WaitFor, Tab: a.Tab})
 			}),
@@ -140,28 +140,28 @@ func init() {
 		},
 		tool{
 			name: "browser_see", effect: reads, needs: "browser", args: browserSeeArgs{},
-			def: `{"type":"function","function":{"name":"browser_see","description":"See the page a browser is on yourself, as a picture of what it shows now (1280x800, or the size you gave it with browser_size): like fs_see, it enters your conversation right after the results of this round of calls, and costs about 1,500 tokens in every later call. Use it when the text of the page isn't enough: an image, a chart, a map, how something looks. To act on the page you need its text and numbers, not this. Your model must take images. With save, the picture also goes to the files, as a JPEG, to send to someone.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"save":{"type":"string","description":"a path in the files to save the picture to (optional)"}},"required":["browser"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_see","description":"See the page your tab of a browser is on yourself, as a picture of what it shows now (1280x800, or the size you gave it with browser_size): like fs_see, it enters your conversation right after the results of this round of calls, and costs about 1,500 tokens in every later call. Use it when the text of the page isn't enough: an image, a chart, a map, how something looks. To act on the page you need its text and numbers, not this. Your model must take images. With save, the picture also goes to the files, as a JPEG, to send to someone.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"save":{"type":"string","description":"a path in the files to save the picture to (optional)"}},"required":["browser"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserSeeArgs) (string, error) {
 				return t.browserSee(ctx, a.Browser, a.Save)
 			}),
 		},
 		tool{
 			name: "browser_ask", effect: repeats, needs: "browser", args: browserAskArgs{},
-			def: `{"type":"function","function":{"name":"browser_ask","description":"Ask the owner to do in the browser what you can't or mustn't: log in, type a password or a code that arrives on their phone, solve a captcha, confirm a payment. The owner is told, sees the browser live and takes the mouse and keyboard. Don't wait and don't try again: end your turn. When they finish you get an event browser.<slug>.returned directed to you, with the page as it is then; if they refuse, browser.<slug>.declined.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"reason":{"type":"string","description":"what the owner must do, in their language, like: Entrar na conta do banco e digitar o código do SMS"},"event_id":{"type":"string","description":"one of your events that depends on this: it is set aside as pending for you (optional)"}},"required":["browser","reason"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_ask","description":"Ask the owner to do in the browser what you can't or mustn't: log in, type a password or a code that arrives on their phone, solve a captcha, confirm a payment. The owner is told, sees your tab live and takes the mouse and keyboard; the tab waits for them, and nobody else uses it. Don't wait and don't try again: end your turn. When they finish you get an event browser.<slug>.returned directed to you, with the page as it is then; if they refuse, browser.<slug>.declined.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"reason":{"type":"string","description":"what the owner must do, in their language, like: Entrar na conta do banco e digitar o código do SMS"},"event_id":{"type":"string","description":"one of your events that depends on this: it is set aside as pending for you (optional)"}},"required":["browser","reason"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserAskArgs) (string, error) {
 				return t.browserAsk(ctx, a)
 			}),
 		},
 		tool{
 			name: "browser_size", effect: repeats, needs: "browser", args: browserSizeArgs{},
-			def: `{"type":"function","function":{"name":"browser_size","description":"Give the page of the current tab another size, to see a site as its visitors do: 390 by 844 with mobile true is a phone (touch, and the site is told it is a phone), 820 by 1180 a tablet, 1280 by 800 a computer, which is what a tab starts with. The page is loaded again at that size, and you get it as text; browser_see then shows it at that size. The size stays with the tab.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"width":{"type":"integer","description":"in pixels, from 240 to 1920"},"height":{"type":"integer","description":"in pixels, from 240 to 2400"},"mobile":{"type":"boolean","description":"as on a phone (optional)"}},"required":["browser","width","height"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_size","description":"Give the page of your tab another size, to see a site as its visitors do: 390 by 844 with mobile true is a phone (touch, and the site is told it is a phone), 820 by 1180 a tablet, 1280 by 800 a computer, which is what a tab starts with. The page is loaded again at that size, and you get it as text; browser_see then shows it at that size. The size stays with the tab.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"width":{"type":"integer","description":"in pixels, from 240 to 1920"},"height":{"type":"integer","description":"in pixels, from 240 to 2400"},"mobile":{"type":"boolean","description":"as on a phone (optional)"}},"required":["browser","width","height"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserSizeArgs) (string, error) {
 				return t.browserAct(ctx, a.Browser, browser.Action{Kind: "size", Width: a.Width, Height: a.Height, Mobile: a.Mobile})
 			}),
 		},
 		tool{
 			name: "browser_close", effect: repeats, needs: "browser", args: browserCloseArgs{},
-			def: `{"type":"function","function":{"name":"browser_close","description":"Close a tab of a browser, or the whole browser when you are done with it, which frees memory. Its logins are kept for the next time.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"tab":{"type":"integer","description":"the tab's number; without it, the whole browser (optional)"}},"required":["browser"]}}}`,
+			def: `{"type":"function","function":{"name":"browser_close","description":"Close a tab of a browser, when you are done with it, or the whole browser if nobody else is in it: it frees memory. The logins are kept for the next time.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"tab":{"type":"integer","description":"the tab's number; without it, the whole browser (optional)"}},"required":["browser"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserCloseArgs) (string, error) {
 				return t.browserAct(ctx, a.Browser, browser.Action{Kind: "close", Tab: a.Tab})
 			}),
@@ -232,23 +232,25 @@ func (t *turn) browserList(ctx context.Context) (string, error) {
 			sb.WriteString("\n  closed: browser_open starts it, with its logins\n")
 			continue
 		}
-		s := b.State()
-		driver := "nobody is driving"
-		switch {
-		case s.Driver == "agent:"+t.agent:
-			driver = "you are driving"
-		case s.Driver == browser.User:
-			driver = "the owner is driving"
-		case s.Driver != "":
-			driver = strings.TrimPrefix(s.Driver, "agent:") + " is driving"
-		}
-		fmt.Fprintf(&sb, "\n  open, %s\n", driver)
-		for _, tab := range s.Tabs {
-			mark := ""
-			if tab.Current {
-				mark = "*"
+		sb.WriteString("\n  open\n")
+		me := "agent:" + t.agent
+		for _, tab := range b.State().Tabs {
+			in := "free"
+			switch {
+			case tab.Driver == me:
+				in = "you are using it"
+			case tab.Driver == browser.User:
+				in = "the owner is using it"
+			case tab.Driver != "":
+				in = strings.TrimPrefix(tab.Driver, "agent:") + " is using it"
+			case tab.Request != "":
+				in = tab.Waiting + " waits for the owner in it"
+			case tab.Agent == t.agent:
+				in = "yours"
+			case tab.Agent != "":
+				in = "free, " + tab.Agent + " used it last"
 			}
-			fmt.Fprintf(&sb, "  tab %d%s: %s (%s)\n", tab.N, mark, oneLine(tab.Title), short(tab.URL, 120))
+			fmt.Fprintf(&sb, "  tab %d: %s (%s), %s\n", tab.N, oneLine(tab.Title), short(tab.URL, 120), in)
 		}
 	}
 	fmt.Fprintf(&sb, "Each browser has at most %d tabs; one closes by itself when nobody uses it, unless it stays open always. "+
@@ -289,7 +291,7 @@ func (t *turn) browserSee(ctx context.Context, slug, save string) (string, error
 	if b == nil {
 		return "error: the browser is closed: open a page with browser_open first", nil
 	}
-	shot, err := b.Screenshot(ctx)
+	shot, err := b.Screenshot(ctx, "agent:"+t.agent, 0)
 	if err != nil {
 		return browsed(ctx, "", err)
 	}

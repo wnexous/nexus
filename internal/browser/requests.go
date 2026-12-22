@@ -3,10 +3,8 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-
-	"github.com/jackc/pgx/v5"
+	"slices"
 
 	"nexus/internal/db"
 )
@@ -23,27 +21,43 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 	}
 	answer := fmt.Sprintf("The owner was told. End your turn now: don't wait and don't try again. When they finish you get an event browser.%s.returned "+
 		"directed to you, with the page as it is then; if they refuse, browser.%s.declined.", slug, slug)
-	switch old, err := m.q.OpenBrowserRequest(ctx, slug); {
-	case err == nil && old.AgentSlug == agent:
-		return "you already asked for this browser: " + old.Reason + ". " + answer, nil
-	case err == nil:
-		return "", Mistake(fmt.Sprintf("agent %q already asked the owner for this browser, and one request waits at a time. Try later, or use another browser.", old.AgentSlug))
-	case !errors.Is(err, pgx.ErrNoRows):
-		return "", err
-	}
-	// Open, so that the person finds the page the agent stopped at.
-	b, err := m.Open(ctx, slug, "agent:"+agent)
+	waits, err := m.q.OpenBrowserRequests(ctx, slug)
 	if err != nil {
 		return "", err
 	}
-	if _, err := m.q.CreateBrowserRequest(ctx, db.CreateBrowserRequestParams{Browser: slug, Agent: agent, Reason: short(reason, 1000), ParentIds: parents}); err != nil {
+	for _, old := range waits {
+		if old.AgentSlug == agent {
+			return "you already asked for something in this browser: " + old.Reason + ". " + answer, nil
+		}
+	}
+	// Open, so that the person finds the page the agent stopped at.
+	who := "agent:" + agent
+	b, err := m.Open(ctx, slug, who)
+	if err != nil {
 		return "", err
 	}
-	at := ""
-	if t := b.tab(0); t != nil {
-		at = t.url
+	t, err := b.mine(ctx, who, false)
+	if err != nil {
+		return "", err
 	}
-	m.record(slug, "agent:"+agent, "ask", at, reason)
+	// The tab is the agent's, unless the person is in it already: then what is
+	// asked is asked there too.
+	b.mu.Lock()
+	taken := t.driver == User
+	b.mu.Unlock()
+	if !taken {
+		if err := b.drive(ctx, t, who); err != nil {
+			return "", err
+		}
+	}
+	b.mu.Lock()
+	at, target := t.url, t.target
+	b.mu.Unlock()
+	r, err := m.q.CreateBrowserRequest(ctx, db.CreateBrowserRequestParams{Browser: slug, Agent: agent, Reason: short(reason, 1000), Target: target, ParentIds: parents})
+	if err != nil {
+		return "", err
+	}
+	m.record(slug, who, "ask", at, reason)
 	// An event that anything on the bus can take further: a WhatsApp number,
 	// another agent, a webhook.
 	told, _ := json.Marshal(map[string]string{"browser": slug, "reason": reason, "url": short(at, 300), "link": "/browsers/" + slug})
@@ -51,11 +65,12 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 		return "", err
 	}
 	b.mu.Lock()
-	b.waiting = agent
-	if b.driver == "agent:"+agent {
-		b.driver = "" // it is the person's turn
+	t.asked, t.waiting = r.ID, agent
+	if t.driver == who {
+		t.driver = "" // it is the person's turn
 	}
 	b.mu.Unlock()
+	b.tend(ctx, t, false)
 	b.changed()
 	m.changed(slug)
 	if m.Notify != nil {
@@ -67,17 +82,52 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 	return "asked. " + answer, nil
 }
 
-// Requests are the requests that wait for a person.
-func (m *Manager) Requests(ctx context.Context) (map[string]db.BrowserRequest, error) {
+// Request is what an agent asked of a person, and the tab where it is.
+type Request struct {
+	db.BrowserRequest
+	Tab int `json:"tab"` // 0 if it isn't open
+}
+
+// Requests are the requests that wait for a person, by browser, the oldest
+// first.
+func (m *Manager) Requests(ctx context.Context) (map[string][]Request, error) {
 	open, err := m.q.ListBrowserRequests(ctx, "open")
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]db.BrowserRequest, len(open))
-	for _, r := range open {
-		out[r.BrowserSlug] = r
+	out := map[string][]Request{}
+	for _, r := range slices.Backward(open) {
+		one := Request{BrowserRequest: r}
+		if b := m.Get(r.BrowserSlug); b != nil {
+			b.mu.Lock()
+			for _, t := range b.tabs {
+				if t.asked == r.ID {
+					one.Tab = t.n
+				}
+			}
+			b.mu.Unlock()
+		}
+		out[r.BrowserSlug] = append(out[r.BrowserSlug], one)
 	}
 	return out, nil
+}
+
+// settled frees the tab where a request waited, once it is closed, and tells
+// which it was, nil if it isn't there any more, and what the person did there.
+func (b *Browser) settled(id string) (*Tab, did) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.tabs {
+		if t.asked == id {
+			what := t.did
+			if t.driver == User {
+				t.driver = ""
+			}
+			t.waiting, t.asked, t.did = "", "", did{}
+			return t, what
+		}
+	}
+	return nil, did{}
 }
 
 // Answer closes a request: the person did what was asked, or declined. The
@@ -91,21 +141,20 @@ func (m *Manager) Answer(ctx context.Context, id string, done bool, note string)
 	if err != nil {
 		return r, err
 	}
-	var what did
+	told := map[string]any{"browser": r.BrowserSlug, "asked": r.Reason}
 	b := m.Get(r.BrowserSlug)
 	if b != nil {
-		b.mu.Lock()
-		what = b.did
-		if b.driver == User {
-			b.driver = ""
+		t, what := b.settled(id)
+		if t == nil { // it was closed: the page is where the agent is now
+			t, _ = b.mine(ctx, "agent:"+r.AgentSlug, false)
 		}
-		b.waiting, b.did = "", did{}
-		b.mu.Unlock()
-	}
-	told := map[string]any{"browser": r.BrowserSlug, "asked": r.Reason}
-	if b != nil && done {
-		told = b.handover(ctx, note, what)
-		told["asked"] = r.Reason
+		if t != nil && done {
+			told = b.handover(ctx, t, note, what)
+			told["asked"] = r.Reason
+		}
+		if t != nil {
+			b.tend(ctx, t, false)
+		}
 	}
 	if !done {
 		told["what"] = "The owner declined to do what you asked. Don't ask again for the same thing: tell whoever needs to know, or go another way."

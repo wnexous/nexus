@@ -80,7 +80,7 @@ An environment is a Linux machine that Nexus reaches over SSH. Nexus logs in wit
 
 ## Browsers
 
-Browsers are real Chromes that agents drive and people watch. They run apart from Nexus, in the `browser` service (`nexus browser-host`), which starts one Chrome for each open browser.
+Browsers are real Chromes that agents drive and people watch. They run apart from Nexus, in the `browser` service (`nexus browser-host`), which starts one Chrome for each open browser. Several agents and people use one browser at once, with the same logins, each in a tab of theirs: a tab has one driver at a time, and a person takes over only the tab they act on.
 
 - **How agents and people see a page.**
   - An agent gets the page as text, with what can be acted on numbered, so a model without vision can drive it.

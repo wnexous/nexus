@@ -217,12 +217,12 @@ func TestBrowser(t *testing.T) {
 	text = act(wolf, Action{Kind: "key", Key: "Escape"})
 	has(text, "tabs: 1* mantido")
 
-	// Another agent waits; a person doesn't, and the agent is told when they are done.
-	if _, err := m.Act(ctx, "agent:ana", "teste", Action{Kind: "read"}); err == nil || !strings.Contains(err.Error(), `agent "wolf" is using`) {
+	// Another agent doesn't get that tab; a person does, and the agent is told when they are done.
+	if _, err := m.Act(ctx, "agent:ana", "teste", Action{Kind: "read"}); err == nil || !strings.Contains(err.Error(), "you have no tab") || !strings.Contains(err.Error(), "agent wolf is using it") {
 		t.Fatalf("a second agent: %v", err)
 	}
 	b := m.Get("teste")
-	viewer := b.Watch(ctx)
+	viewer := b.Watch(ctx, 0)
 	var frame []byte
 	for range 100 {
 		if f, _, _ := viewer.Next(); f != nil {
@@ -234,16 +234,16 @@ func TestBrowser(t *testing.T) {
 	if len(frame) < 1000 || frame[0] != 0xff || frame[1] != 0xd8 {
 		t.Fatalf("no picture came: %d bytes", len(frame))
 	}
-	if err := b.Input(ctx, Input{T: "mouse", Type: "mouseMoved", X: 10, Y: 10}); err != nil || b.State().Driver != wolf {
+	if err := b.Input(ctx, viewer, Input{T: "mouse", Type: "mouseMoved", X: 10, Y: 10}); err != nil || b.State().Tabs[0].Driver != wolf {
 		t.Fatalf("moving the mouse took the browser: %v %+v", err, b.State())
 	}
-	if err := b.Input(ctx, Input{T: "key", Type: "keyDown", Key: "Tab", Code: "Tab", VK: 9}); err != nil || b.State().Driver != User {
+	if err := b.Input(ctx, viewer, Input{T: "key", Type: "keyDown", Key: "Tab", Code: "Tab", VK: 9}); err != nil || b.State().Tabs[0].Driver != User {
 		t.Fatalf("a key didn't take the browser: %v %+v", err, b.State())
 	}
-	if _, err := m.Act(ctx, wolf, "teste", Action{Kind: "read"}); err == nil || !strings.Contains(err.Error(), "the owner is driving") {
+	if _, err := m.Act(ctx, wolf, "teste", Action{Kind: "read"}); err == nil || !strings.Contains(err.Error(), "the owner is using tab 1") {
 		t.Fatalf("an agent while the owner drives: %v", err)
 	}
-	b.Give(ctx, "pode continuar")
+	b.Give(ctx, 0, "pode continuar")
 	b.Unwatch(viewer)
 	events, err := q.ListEvents(ctx, db.ListEventsParams{MaxEvents: 10})
 	if err != nil || len(events) != 1 || events[0].EventType != "browser.teste.returned" || !strings.Contains(events[0].Context, "pode continuar") ||
@@ -261,7 +261,7 @@ func TestBrowser(t *testing.T) {
 	has(text, `heading "Entrar"`)
 	text = act(wolf, Action{Kind: "open", URL: "data:text/html,<title>Nova</title><p>aba nova</p>", NewTab: true})
 	has(text, "| 2* Nova", "aba nova")
-	shot, err := b.Screenshot(ctx)
+	shot, err := b.Screenshot(ctx, wolf, 0)
 	if err != nil || len(shot) < 1000 {
 		t.Fatalf("screenshot: %d bytes, %v", len(shot), err)
 	}
@@ -439,9 +439,8 @@ setInterval(() => { if (document.title !== last) { last = document.title; nexus.
 		}
 		return tab != nil
 	})
-	b.show(tab)
 	wolf := "agent:wolf"
-	text, err := m.Act(ctx, wolf, "vigiado", Action{Kind: "read"})
+	text, err := m.Act(ctx, wolf, "vigiado", Action{Kind: "read", Tab: tab.n})
 	if err != nil || strings.Contains(text, "a pagina ve o vigia") || !strings.Contains(text, "1280x800 computador") {
 		t.Fatalf("the page: %s %v", text, err)
 	}

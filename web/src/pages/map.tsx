@@ -214,7 +214,9 @@ function Floor({ agents }: { agents: Agent[] }) {
       thinking: [
         ...new Set(running.filter((a) => !a.turn?.doing || a.turn.doing === 'model' || a.turn.doing === 'summary').flatMap((a) => (a.engine_slug ? [a.engine_slug] : []))),
       ],
-      driving: (browsers.data?.browsers ?? []).flatMap((b) => (b.state?.driver.startsWith('agent:') ? [`${b.slug}:${b.state.driver.slice(6)}`] : [])),
+      driving: (browsers.data?.browsers ?? []).flatMap((b) =>
+        (b.state?.tabs ?? []).flatMap((tab) => (tab.driver.startsWith('agent:') ? [`${b.slug}:${tab.driver.slice(6)}`] : [])),
+      ),
       // A tool names the environment it works in first, as the journal says it.
       busy: agents.flatMap((a) => {
         const words = (a.turn?.status === 'running' && a.turn.doing?.split(' ')) || []
@@ -1014,7 +1016,7 @@ function WireSheet({ ids, items, data: d, onChoose }: { ids: string[]; items: Ma
     what = t('{agent} can use the browser {browser}.', { agent: agent.name, browser: b?.name ?? of('browser') })
     how = b?.all_agents ? t('The browser is for all agents.') : t('Chosen on the browser.')
     now =
-      b?.state?.driver === 'agent:' + agent.slug
+      b?.state?.tabs.some((tab) => tab.driver === 'agent:' + agent.slug)
         ? t('{name} is driving now.', { name: agent.name })
         : b?.state
           ? t('Open, without it driving.')
