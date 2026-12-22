@@ -252,3 +252,39 @@ func TestFilm(t *testing.T) {
 	}
 	t.Logf("%d frames in all", filmed)
 }
+
+// A phone's container is made when there is none, even with its volume there,
+// made again if it is of before phones drew at this rate, with the Android it
+// had, and only started if not.
+func TestStarting(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "docker"), []byte(`#!/bin/sh
+echo "$*" | cut -d' ' -f1-2 >> "$LOG"
+[ "$1 $2" = "container inspect" ] && { [ -n "$CMD" ] || exit 1; case "$4" in *Cmd*) echo "$CMD";; *Image*) echo old/android;; esac; exit 0; }
+[ "$1" = inspect ] && { echo '[]'; exit 0; } # it finds the volume
+[ "$1" = run ] && echo "$*" | grep -o '[^ ]*/[^ ]* androidboot.redroid_width.*' >> "$LOG"
+exit 0
+`), 0o755)
+	row := db.Phone{Slug: "zap", Port: 15600, Width: 720, Height: 1440, Dpi: 320}
+	args := " androidboot.redroid_width=720 androidboot.redroid_height=1440 androidboot.redroid_dpi=320 androidboot.redroid_fps=30 androidboot.redroid_gpu_mode=guest"
+	for has, want := range map[string]string{
+		"":                                "run -d\n" + Image + args,
+		`["androidboot.redroid_dpi=320"]`: "rm nexus-phone-zap\nrun -d\nold/android" + args,
+		`["androidboot.redroid_fps=30","androidboot.redroid_gpu_mode"]`: "start nexus-phone-zap",
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+		cmd := exec.Command("sh", "-c", starting(row))
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "LOG="+log, "CMD="+has)
+		said, err := cmd.CombinedOutput()
+		done, _ := os.ReadFile(log)
+		var acted []string
+		for line := range strings.Lines(string(done)) {
+			if !strings.HasPrefix(line, "container inspect") {
+				acted = append(acted, line)
+			}
+		}
+		if got := strings.TrimSpace(strings.Join(acted, "")); err != nil || got != want {
+			t.Errorf("with %q: %v %s\ngot  %s\nwant %s", has, err, said, got, want)
+		}
+	}
+}

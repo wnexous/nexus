@@ -195,12 +195,13 @@ grep -qw binder /proc/filesystems || { echo "the server's kernel has no binder: 
 
 // starting is the command that starts a phone's container, making it if it
 // isn't there. One made before phones drew at frameRate is made again, of the
-// same Android: all it has is in its volume.
+// same Android: all it has is in its volume, which has the same name, so that
+// docker has to be told which of the two is asked for.
 func starting(row db.Phone) string {
 	return fmt.Sprintf(`make() { docker run -d --privileged --name %[1]s --memory %[2]s -p 127.0.0.1:%[3]d:5555 -v %[1]s:/data "$1" androidboot.redroid_width=%[5]d androidboot.redroid_height=%[6]d androidboot.redroid_dpi=%[7]d androidboot.redroid_fps=%[8]d androidboot.redroid_gpu_mode=guest >/dev/null; }
-if ! docker inspect %[1]s >/dev/null 2>&1; then make %[4]s
-elif docker inspect -f '{{json .Config.Cmd}}' %[1]s | grep -q 'redroid_fps=%[8]d"'; then docker start %[1]s >/dev/null
-else image=$(docker inspect -f '{{.Config.Image}}' %[1]s); if docker rm %[1]s >/dev/null 2>&1; then make "$image"; else docker start %[1]s >/dev/null; fi
+if ! docker container inspect %[1]s >/dev/null 2>&1; then make %[4]s
+elif docker container inspect -f '{{json .Config.Cmd}}' %[1]s | grep -q 'redroid_fps=%[8]d"'; then docker start %[1]s >/dev/null
+else image=$(docker container inspect -f '{{.Config.Image}}' %[1]s); if docker rm %[1]s >/dev/null 2>&1; then make "$image"; else docker start %[1]s >/dev/null; fi
 fi`, Container(row.Slug), Memory, row.Port, Image, row.Width, row.Height, row.Dpi, frameRate)
 }
 
