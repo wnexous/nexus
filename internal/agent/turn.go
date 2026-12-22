@@ -146,6 +146,21 @@ type run struct {
 	lastCall string // that call and its result
 }
 
+// repeats counts how many times in a row the same call gave the same result.
+// The images a call put in the conversation are part of its result: who
+// looks at a video frame by frame reads the same words every time.
+func (run *run) repeats(name, arguments, result string, images []seenImage) {
+	key := name + "\x00" + arguments + "\x00" + result
+	for _, image := range images {
+		key += "\x00" + image.ID
+	}
+	if key == run.lastCall {
+		run.same++
+	} else {
+		run.lastCall, run.same = key, 1
+	}
+}
+
 // begin finds what the agent has to do: its open turn, if it is time to go on
 // with it, or a new turn for the events in its inbox. A nil run means there
 // is nothing to run; a run with an error is a turn that can't go on.
@@ -754,14 +769,11 @@ func (run *run) loop(ctx context.Context) error {
 				return err
 			}
 			took := int32(time.Since(began).Milliseconds())
-			if err := run.append(ctx, run.result(call.ID, result), nil, db.AddMessageParams{TookMs: &took}); err != nil {
+			message := run.result(call.ID, result)
+			if err := run.append(ctx, message, nil, db.AddMessageParams{TookMs: &took}); err != nil {
 				return err
 			}
-			if key := call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result; key == run.lastCall {
-				run.same++
-			} else {
-				run.lastCall, run.same = key, 1
-			}
+			run.repeats(call.Function.Name, call.Function.Arguments, result, imagesOf(message))
 		}
 		if run.same >= sameStop {
 			last := reply.ToolCalls[len(reply.ToolCalls)-1]

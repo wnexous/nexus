@@ -837,11 +837,7 @@ func (d *driven) call(ctx context.Context, f claude.Frame, id string) error {
 	if err := d.sdk.Result(ctx, f.ID, result, images, strings.HasPrefix(result, "error:")); err != nil {
 		return fmt.Errorf("%w: %v", claude.ErrDown, err)
 	}
-	if key := u.name + "\x00" + u.input + "\x00" + result; key == run.lastCall {
-		run.same++
-	} else {
-		run.lastCall, run.same = key, 1
-	}
+	run.repeats(u.name, u.input, result, imagesOf(message))
 	if run.same >= sameStop && d.stopped == "" {
 		// Going in circles: the run is told to stop, and the turn ends as one that was stopped.
 		d.stopped = fmt.Sprintf("it made the same call %d times in a row with the same result: %s", run.same, brief(call))

@@ -2,10 +2,12 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"strings"
@@ -225,5 +227,41 @@ func TestSSHSee(t *testing.T) {
 	}
 	if list, _ := store.List(ctx, "", 10); len(list) != 0 {
 		t.Errorf("files were written: %v", list)
+	}
+}
+
+// film is a store whose one picture is another each time it is read, of the
+// same size, until it ends.
+type film struct {
+	files.Memory
+	read, frames int
+}
+
+func (f *film) Get(_ context.Context, _ string) (files.File, error) {
+	frame := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	draw.Draw(frame, frame.Bounds(), image.NewUniform(color.Gray{uint8(20 * min(f.read, f.frames))}), image.Point{}, draw.Src)
+	f.read++
+	var b bytes.Buffer
+	err := png.Encode(&b, frame)
+	return files.File{Content: b.Bytes(), Type: "image/png"}, err
+}
+
+// Looking again at what changed isn't going in circles, though each look
+// answers with the same words; at what stays as it was, it is.
+func TestSeeAgain(t *testing.T) {
+	for frames, stopped := range map[int]bool{10: false, 2: true} {
+		fake := &llm.Fake{Replies: []llm.Reply{llm.Calls(llm.Call("fs_see", map[string]string{"path": "media/a.png"})), llm.Text("OK")}}
+		for range 8 {
+			fake.Replies = append(fake.Replies, llm.Calls(llm.Call("fs_see", map[string]string{"path": "media/a.png"})))
+		}
+		fake.Replies = append(fake.Replies, llm.Text(""), llm.Text(""))
+		r, q, pool := setup(t, fake)
+		r.Files = &film{frames: frames}
+		addAgent(t, q, "ana")
+		tell(t, q, "ana", "watch it")
+		turn1(t, r, "ana")
+		if status, reason := lastTurn(t, pool, "ana"); (status == "stopped") != stopped || stopped && !strings.Contains(reason, "same call 6 times") {
+			t.Errorf("%d frames: %s, %s", frames, status, reason)
+		}
 	}
 }
