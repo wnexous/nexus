@@ -9,7 +9,9 @@ import { cn } from '@/lib/utils'
 // of the page it is in, as those of the same conversation.
 export function Picture({ file, name, className, children }: Shown & { className?: string; children: ReactNode }) {
   const look = (e: { currentTarget: HTMLElement }) => {
-    const all = [...document.querySelectorAll<HTMLElement>('[data-picture]')]
+    // In the order they are seen: a conversation has its newest first in the page.
+    const top = new Map([...document.querySelectorAll<HTMLElement>('[data-picture]')].map((el) => [el, el.getBoundingClientRect().top]))
+    const all = [...top.keys()].sort((a, b) => top.get(a)! - top.get(b)!)
     view({ list: all.map((el) => JSON.parse(el.dataset.picture!) as Shown), at: all.indexOf(e.currentTarget) })
   }
   return (
