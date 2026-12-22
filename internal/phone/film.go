@@ -30,7 +30,6 @@ const (
 	frameRate     = 30 // what a phone draws and what its video has, at most, in a second
 	bitRate       = 4_000_000
 
-	maxQueued  = 2 * frameRate          // frames a viewer may be behind by, before it skips to the newest
 	refreshGap = 500 * time.Millisecond // between two whole frames asked for
 	filmTries  = 2                      // starts without one frame, before a phone's viewers get pictures
 	maxFrame   = 16 << 20
@@ -170,7 +169,7 @@ func (p *Phone) take(ctx context.Context, f *film, command string, stream func(c
 			f.mu.Unlock()
 		}
 		n++
-		p.show(f, frame, key)
+		p.show(f, frame)
 	})
 	f.mu.Lock()
 	f.in = nil
@@ -237,7 +236,7 @@ func reel(r io.Reader, each func(frame []byte, key bool)) error {
 }
 
 // show gives a frame to who watches the video.
-func (p *Phone) show(f *film, frame []byte, key bool) {
+func (p *Phone) show(f *film, frame []byte) {
 	p.mu.Lock()
 	viewers := make([]*Viewer, 0, len(p.viewers))
 	for v := range p.viewers {
@@ -248,7 +247,7 @@ func (p *Phone) show(f *film, frame []byte, key bool) {
 	p.mu.Unlock()
 	behind := false
 	for _, v := range viewers {
-		behind = v.film(frame, key) || behind
+		behind = v.film(frame) || behind
 	}
 	if behind {
 		f.refresh()

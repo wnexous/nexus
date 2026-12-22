@@ -137,8 +137,8 @@ func TestTabs(t *testing.T) {
 	}
 
 	// A person watches one tab and then the other: it takes nothing from anyone.
-	viewer := b.Watch(ctx, 1)
-	other := b.Watch(ctx, 2)
+	viewer := b.Watch(ctx, 1, false)
+	other := b.Watch(ctx, 2, false)
 	defer b.Unwatch(other)
 	at := func(v *Viewer) int {
 		b.mu.Lock()
@@ -149,7 +149,7 @@ func TestTabs(t *testing.T) {
 		return v.tab.n
 	}
 	picture := func(v *Viewer) func() bool {
-		return func() bool { frame, _, _ := v.Next(); return frame != nil }
+		return func() bool { frames, _, _ := v.Next(); return frames != nil }
 	}
 	until("the pictures of two tabs", picture(viewer))
 	until("the pictures of two tabs", picture(other))

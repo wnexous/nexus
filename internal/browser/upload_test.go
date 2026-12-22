@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"nexus/internal/browser/host"
 	"nexus/internal/db"
 	"nexus/internal/db/dbtest"
+	"nexus/internal/video"
 )
 
 // An application form, its file field hidden behind a button of its own.
@@ -179,5 +181,94 @@ func TestDrawingDies(t *testing.T) {
 	}
 	if text, err := m.Act(ctx, User, "teimoso", Action{Kind: "read"}); err != nil || !strings.Contains(text, "continuo aqui") {
 		t.Fatalf("the browser didn't go on: %v\n%s", err, text)
+	}
+}
+
+// TestVideo watches a page that moves, as video. It needs a browsers' host
+// and nexus-film.
+func TestVideo(t *testing.T) {
+	where := os.Getenv("NEXUS_TEST_BROWSER_URL")
+	if where == "" || !video.Installed() {
+		t.Skip("NEXUS_TEST_BROWSER_URL is not set, or nexus-film isn't installed")
+	}
+	pool := dbtest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := db.New(pool).CreateBrowser(ctx, db.CreateBrowserParams{Slug: "cinema", Name: "Cinema", IdleMinutes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	m.AllowLocal()
+	m.Forget(ctx, "cinema", User)
+	defer m.Forget(context.Background(), "cinema", User)
+	still := "data:text/html," + url.PathEscape(`<!doctype html><title>parada</title><h1>Parada</h1>`)
+	moves := "data:text/html," + url.PathEscape(`<!doctype html><title>anda</title><div id=d style="width:200px;height:200px;background:teal;position:absolute"></div>
+<script>let n=0;const f=()=>{d.style.left=(n++%900)+'px';requestAnimationFrame(f)};f()</script>`)
+	if _, err := m.Act(ctx, User, "cinema", Action{Kind: "open", URL: moves}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Act(ctx, "agent:ana", "cinema", Action{Kind: "open", URL: still, NewTab: true}); err != nil {
+		t.Fatal(err)
+	}
+	b := m.Get("cinema")
+	// take is what a viewer gets for a while: how many frames, of what kinds.
+	take := func(v *Viewer, d time.Duration) (whole, changes, pictures, size int) {
+		for end := time.After(d); ; {
+			select {
+			case <-v.Wake:
+				frames, _, _ := v.Next()
+				for _, f := range frames {
+					size += len(f)
+					switch f[0] {
+					case 1:
+						whole++
+					case 0:
+						changes++
+					default:
+						pictures++
+					}
+				}
+			case <-end:
+				return
+			}
+		}
+	}
+	films := func() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.films) }
+	v := b.Watch(ctx, 1, true)
+	whole, changes, pictures, size := take(v, 2*time.Second)
+	if whole == 0 || changes < 40 || pictures != 0 {
+		t.Fatalf("a page that moves: %d whole frames, %d changes, %d pictures", whole, changes, pictures)
+	}
+	// Another watches it in pictures, at the same time.
+	old := b.Watch(ctx, 1, false)
+	if w, c, p, s := take(old, 2*time.Second); w+c != 0 || p < 40 || s < 3*size {
+		t.Fatalf("in pictures: %d frames, %d pictures of %d bytes, and the video had %d", w+c, p, s, size)
+	} else {
+		t.Logf("in 2 s: %d frames of video in %d KB, %d pictures in %d KB", whole+changes, size/1000, p, s/1000)
+	}
+	b.Unwatch(old)
+	// They go to a tab that is still: it comes whole, once, and then finer.
+	b.Input(ctx, v, Input{T: "tab", N: 2})
+	v.Next()
+	b.Input(ctx, v, Input{T: "tab", N: 1})
+	b.Input(ctx, v, Input{T: "tab", N: 2})
+	if w, c, p, _ := take(v, 2*time.Second); w == 0 || w+c > 12 || p != 0 {
+		t.Fatalf("a page that is still: %d whole frames, %d changes, %d pictures", w, c, p)
+	}
+	if n := films(); n != 1 {
+		t.Fatalf("%d videos are made for one who watches", n)
+	}
+	// What makes the video dies: pictures come in its place.
+	b.Input(ctx, v, Input{T: "tab", N: 1})
+	time.Sleep(200 * time.Millisecond)
+	exec.Command("pkill", "-x", "nexus-film", "-P", strconv.Itoa(os.Getpid())).Run()
+	time.Sleep(200 * time.Millisecond)
+	v.Next()
+	if w, c, p, _ := take(v, time.Second); w+c != 0 || p < 20 {
+		t.Fatalf("with no video: %d frames, %d pictures", w+c, p)
+	}
+	b.Unwatch(v)
+	if n := films(); n != 0 {
+		t.Fatalf("%d videos are made for nobody", n)
 	}
 }

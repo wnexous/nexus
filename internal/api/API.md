@@ -748,13 +748,15 @@ POST /api/browser-requests/{id}/decline
 
 GET /ws/browsers/{slug}
 : A WebSocket, for people: a tab of the browser live, ?tab=<n> or the last one used, and then the
-  one they go to with {t: "tab", n}, which takes it from nobody. Binary messages are its JPEGs, sent
-  when the page paints; text ones are its state, as in GET /api/browsers, or {error}. It takes
-  what the person does, as JSON: {t: "mouse", type (mousePressed, mouseReleased, mouseMoved,
-  mouseWheel), x, y, button, buttons, clicks, mods, dx, dy}, {t: "key", type (keyDown, keyUp),
-  key, code, vk, mods}, {t: "text", text} (typed or pasted text), {t: "nav", url (or back,
-  forward, reload)}, {t: "tab", n}, {t: "closetab", n}, {t: "size", w, h, mobile} and {t: "dialog",
-  accept, text}. Coordinates are pixels of the picture, which has the size of the tab's page:
+  one they go to with {t: "tab", n}, which takes it from nobody. Binary messages are its picture,
+  sent when the page paints: JPEGs or, with ?video=1, frames of H.264 as those of GET
+  /ws/phones/{slug}. Where the video can't be made, JPEGs come to all: a JPEG never starts with 0 or
+  1. Text messages are its state, as in GET /api/browsers, or {error}. It takes what the person
+  does, as JSON: {t: "mouse", type (mousePressed, mouseReleased, mouseMoved, mouseWheel), x, y,
+  button, buttons, clicks, mods, dx, dy}, {t: "key", type (keyDown, keyUp), key, code, vk, mods},
+  {t: "text", text} (typed or pasted text), {t: "nav", url (or back, forward, reload)}, {t: "tab",
+  n}, {t: "closetab", n}, {t: "size", w, h, mobile} and {t: "dialog", accept, text}. Coordinates
+  are pixels of the picture, which has the size of the tab's page:
   1280x800 unless it was given another.
 
 ## Phones

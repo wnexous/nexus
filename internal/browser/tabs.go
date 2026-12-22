@@ -13,6 +13,8 @@ import (
 
 	"nexus/internal/browser/cdp"
 	"nexus/internal/db"
+
+	"nexus/internal/video"
 )
 
 // Browser is a browser that is open.
@@ -35,7 +37,8 @@ type Browser struct {
 	last      int             // the number of the newest tab
 	used      time.Time       // anyone's last action
 	viewers   map[*Viewer]bool
-	attaching map[string]bool // the tabs that are being followed right now
+	films     map[*Tab]*video.Maker // of the tabs that someone watches as video
+	attaching map[string]bool       // the tabs that are being followed right now
 
 	watchers []db.BrowserWatcher    // the scripts that watch its pages, the ones that are on
 	told     map[string][]time.Time // when each of them last became events, to hold a runaway one
@@ -365,7 +368,7 @@ func (b *Browser) hand(from, to *Tab) {
 	from.driver, from.waiting, from.asked, from.did, from.cursor = "", "", "", did{}, nil
 	for v := range b.viewers {
 		if v.tab == from {
-			v.turn(to)
+			b.turn(v, to)
 		}
 	}
 	if b.current == from {
@@ -390,7 +393,7 @@ func (b *Browser) drop(t *Tab) {
 	}
 	for v := range b.viewers {
 		if v.tab == t {
-			v.turn(b.current)
+			b.turn(v, b.current)
 		}
 	}
 	for _, other := range b.tabs {
@@ -656,7 +659,7 @@ func (b *Browser) drive(ctx context.Context, t *Tab, who string) error {
 			}
 			for v := range b.viewers {
 				if v.tab == old {
-					v.turn(t)
+					b.turn(v, t)
 				}
 			}
 		}

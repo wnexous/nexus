@@ -4,43 +4,63 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"nexus/internal/browser/cdp"
+	"nexus/internal/video"
 )
 
 // A person watches a browser as a picture: Chrome sends a JPEG each time
-// the page paints, and Nexus passes it on. Nobody watching, no picture:
-// Chrome encodes nothing then, or the first two of a tab an agent uses.
+// the page paints, and Nexus makes video of them, or passes them on to who
+// plays none. Nobody watching, there is neither: Chrome encodes nothing then,
+// or the first two of a tab an agent uses.
 
 // Viewer is someone watching a tab of a browser, whichever they choose. It
-// gets the newest picture and the newest state: one that is slow skips
-// pictures, and never holds the others.
+// gets the frames of its video, or the newest picture, and the newest state:
+// one that is slow skips some, and never holds the others.
 type Viewer struct {
-	Wake chan struct{} // there is something new
-	tab  *Tab          // the one that is watched; the browser's mu guards it
+	Wake  chan struct{} // there is something new
+	tab   *Tab          // the one that is watched; the browser's mu guards it
+	video bool          // it plays video; the browser's mu guards it
 
 	mu     sync.Mutex
-	frame  []byte
+	frames video.Queue
 	state  []byte
 	closed bool
 }
 
-// Next returns the picture and the state that came since the last call;
-// nil for none. Ended tells that the browser closed.
-func (v *Viewer) Next() (frame, state []byte, ended bool) {
+// Next returns the frames and the state that came since the last call; nil
+// for none. A frame is a JPEG, or of the video, with a byte in front: 1 for a
+// whole one, 0 for one that says only what changed. Ended tells that the
+// browser closed.
+func (v *Viewer) Next() (frames [][]byte, state []byte, ended bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	frame, state, v.frame, v.state = v.frame, v.state, nil, nil
-	return frame, state, v.closed
+	frames, state, v.state = v.frames.Take(), v.state, nil
+	return frames, state, v.closed
+}
+
+// film gives it a frame of the video, and tells if it needs a whole one.
+func (v *Viewer) film(frame []byte) (behind bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.frames.Add(frame) {
+		return true
+	}
+	select {
+	case v.Wake <- struct{}{}:
+	default:
+	}
+	return false
 }
 
 func (v *Viewer) put(frame, state []byte) {
 	v.mu.Lock()
 	if frame != nil {
-		v.frame = frame
+		v.frames.Only(frame)
 	}
 	if state != nil {
 		v.state = state
@@ -63,13 +83,13 @@ func (v *Viewer) end() {
 }
 
 // Watch starts sending the picture of a tab to a new viewer; n 0 is the last
-// one used.
-func (b *Browser) Watch(ctx context.Context, n int) *Viewer {
+// one used. It comes as video if they play it and there is what makes it.
+func (b *Browser) Watch(ctx context.Context, n int, plays bool) *Viewer {
 	t := b.tab(n)
 	if t == nil {
 		t = b.tab(0)
 	}
-	v := &Viewer{Wake: make(chan struct{}, 1)}
+	v := &Viewer{Wake: make(chan struct{}, 1), video: plays && video.Installed()}
 	b.mu.Lock()
 	b.viewers[v] = true
 	b.mu.Unlock()
@@ -79,11 +99,90 @@ func (b *Browser) Watch(ctx context.Context, n int) *Viewer {
 
 // turn makes a tab the one that a viewer watches, with its last picture. The
 // caller holds the browser's mu, and tends the tab afterwards.
-func (v *Viewer) turn(t *Tab) {
+func (b *Browser) turn(v *Viewer, t *Tab) {
 	v.tab = t
-	if t != nil && t.shot != nil {
+	if v.video {
+		v.mu.Lock()
+		v.frames.Restart()
+		v.mu.Unlock()
+	}
+	b.film()
+	switch {
+	case t == nil:
+	case v.video:
+		b.films[t].Whole()
+	case t.shot != nil:
 		v.put(t.shot, nil)
 	}
+}
+
+// film starts the video of each tab that someone who plays it watches, and
+// ends the others'. The caller holds the browser's mu.
+func (b *Browser) film() {
+	wanted := map[*Tab]bool{}
+	for v := range b.viewers {
+		if v.video && v.tab != nil {
+			wanted[v.tab] = true
+		}
+	}
+	for t, maker := range b.films {
+		if !wanted[t] {
+			maker.Close()
+			delete(b.films, t)
+		}
+	}
+	for t := range wanted {
+		if b.films[t] != nil {
+			continue
+		}
+		var maker *video.Maker // what it calls waits for b.mu, and finds it here
+		maker = video.Make(func(frame []byte) {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if b.films[t] == maker {
+				b.filmed(t, frame)
+			}
+		}, func(err error) {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if b.films[t] == maker {
+				b.unfilmed(t, err)
+			}
+		})
+		if t.shot != nil {
+			maker.Show(t.shot)
+		}
+		b.films[t] = maker
+	}
+}
+
+// filmed gives a frame of a tab's video to who watches it. The caller holds
+// b.mu.
+func (b *Browser) filmed(t *Tab, frame []byte) {
+	behind := false
+	for v := range b.viewers {
+		if v.video && v.tab == t {
+			behind = v.film(frame) || behind
+		}
+	}
+	if behind {
+		b.films[t].Whole()
+	}
+}
+
+// unfilmed gives pictures, from here on, to who watched a video that ended by
+// itself. The caller holds b.mu.
+func (b *Browser) unfilmed(t *Tab, err error) {
+	log.Printf("browser %s: a tab can't be filmed, so it is shown in pictures: %v", b.slug, err)
+	for v := range b.viewers {
+		if v.video && v.tab == t {
+			v.video = false
+			if t.shot != nil {
+				v.put(t.shot, nil)
+			}
+		}
+	}
+	b.film()
 }
 
 // look makes a tab the one that a viewer watches. It takes it from nobody.
@@ -94,7 +193,7 @@ func (b *Browser) look(ctx context.Context, v *Viewer, t *Tab) {
 		return
 	}
 	old := v.tab
-	v.turn(t)
+	b.turn(v, t)
 	if old != nil && old != t && !b.watched(old) {
 		old.unwatched = time.Now()
 	}
@@ -112,6 +211,7 @@ func (b *Browser) look(ctx context.Context, v *Viewer, t *Tab) {
 func (b *Browser) Unwatch(v *Viewer) {
 	b.mu.Lock()
 	delete(b.viewers, v)
+	b.film()
 	t := v.tab
 	if t != nil && !b.watched(t) {
 		t.unwatched = time.Now()
@@ -148,8 +248,11 @@ func (b *Browser) frame(e cdp.Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t.shot = jpeg
+	if maker := b.films[t]; maker != nil {
+		maker.Show(jpeg)
+	}
 	for v := range b.viewers {
-		if v.tab == t {
+		if v.tab == t && !v.video {
 			v.put(jpeg, nil)
 		}
 	}

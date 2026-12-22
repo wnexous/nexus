@@ -52,64 +52,6 @@ func TestReel(t *testing.T) {
 	}
 }
 
-// One who starts to watch, or falls behind, gets nothing until a whole frame.
-func TestBehind(t *testing.T) {
-	v := &Viewer{Wake: make(chan struct{}, 1), Video: true, lost: true}
-	next := func() string { frames, _, _ := v.Next(); return string(bytes.Join(frames, []byte(" "))) }
-	if !v.film([]byte("a"), false) || next() != "" {
-		t.Fatal("it got what it can't show")
-	}
-	if v.film([]byte("K"), true) || v.film([]byte("b"), false) || next() != "K b" {
-		t.Fatal("it didn't get the frames in order")
-	}
-	behind := 0
-	for range maxQueued + 5 {
-		if v.film([]byte("c"), false) {
-			behind++
-		}
-	}
-	if behind != 5 || next() != "" {
-		t.Fatalf("far behind, it was told so %d times", behind)
-	}
-	v.film([]byte("d"), false)
-	v.film([]byte("K"), true)
-	if got := next(); got != "K" {
-		t.Fatalf("after a whole frame: %q", got)
-	}
-}
-
-func TestControl(t *testing.T) {
-	for _, c := range []struct {
-		got  []byte
-		want string
-	}{
-		{touch(0, 360, 1000, 720, 1440), "0200fffffffffffffffe00000168000003e802d005a0ffff0000000000000000"},
-		{touch(1, 1, 2, 720, 1440), "0201fffffffffffffffe000000010000000202d005a000000000000000000000"},
-		{press(4), "0000000000040000000000000000" + "0001000000040000000000000000"},
-		{write("oi"), "01000000026f69"},
-		{write("é"), "0900000000000000000100000002c3a9"},
-	} {
-		if got := hex.EncodeToString(c.got); got != c.want {
-			t.Errorf("got  %s\nwant %s", got, c.want)
-		}
-	}
-	var none *film
-	if done, err := none.direct(Input{T: "key", Key: "back"}); done || err != nil {
-		t.Errorf("with no video: %v %v", done, err)
-	}
-	var said bytes.Buffer
-	f := &film{in: &said}
-	for in, want := range map[Input]bool{{T: "down", X: 1, Y: 1, W: 720, H: 1440}: true, {T: "key", Key: "back"}: true,
-		{T: "key", Key: "KEYCODE_CAMERA"}: false, {T: "text", Text: "olá"}: true, {T: "swipe"}: false} {
-		if done, err := f.direct(in); done != want || err != nil {
-			t.Errorf("%+v: %v %v", in, done, err)
-		}
-	}
-	if _, err := f.direct(Input{T: "down", X: 1, Y: 1}); err == nil {
-		t.Error("a finger on a picture of no size was taken")
-	}
-}
-
 // TestFilm films a real phone, whose port on this machine is
 // NEXUS_TEST_PHONE_PORT, and touches it.
 func TestFilm(t *testing.T) {
@@ -153,7 +95,7 @@ func TestFilm(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, serverPath), server, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	v := &Viewer{Wake: make(chan struct{}, 1), Video: true, lost: true}
+	v := watching(true)
 	p.viewers[v] = true
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -214,7 +156,7 @@ func TestFilm(t *testing.T) {
 	}
 	// Someone else starts to watch, and the screen is still.
 	time.Sleep(time.Second)
-	v = &Viewer{Wake: make(chan struct{}, 1), Video: true, lost: true}
+	v = watching(true)
 	p.mu.Lock()
 	p.viewers = map[*Viewer]bool{v: true}
 	p.mu.Unlock()

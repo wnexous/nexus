@@ -222,11 +222,11 @@ func TestBrowser(t *testing.T) {
 		t.Fatalf("a second agent: %v", err)
 	}
 	b := m.Get("teste")
-	viewer := b.Watch(ctx, 0)
+	viewer := b.Watch(ctx, 0, false)
 	var frame []byte
 	for range 100 {
 		if f, _, _ := viewer.Next(); f != nil {
-			frame = f
+			frame = f[0]
 			break
 		}
 		time.Sleep(100 * time.Millisecond)

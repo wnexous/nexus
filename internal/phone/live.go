@@ -14,6 +14,7 @@ import (
 
 	"nexus/internal/connection/ssh"
 	"nexus/internal/db"
+	"nexus/internal/video"
 )
 
 // A person watches a phone as video (film.go), or as pictures if their
@@ -28,10 +29,15 @@ type Viewer struct {
 	Video bool          // it plays video; the phone's mu guards it
 
 	mu     sync.Mutex
-	frames [][]byte
-	lost   bool // what comes means nothing to it until a whole frame does
+	frames video.Queue
 	state  []byte
 	closed bool
+}
+
+func watching(plays bool) *Viewer {
+	v := &Viewer{Wake: make(chan struct{}, 1), Video: plays}
+	v.frames.Restart()
+	return v
 }
 
 // Next returns the frames and the state that came since the last call; nil
@@ -41,22 +47,18 @@ type Viewer struct {
 func (v *Viewer) Next() (frames [][]byte, state []byte, ended bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	frames, state, v.frames, v.state = v.frames, v.state, nil, nil
+	frames, state, v.state = v.frames.Take(), v.state, nil
 	return frames, state, v.closed
 }
 
 // film gives it a frame of the video, and tells if it needs a whole one: it
 // is new, or so far behind that it skips what it has to see.
-func (v *Viewer) film(frame []byte, key bool) (behind bool) {
+func (v *Viewer) film(frame []byte) (behind bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if key {
-		v.frames, v.lost = nil, false // the ones before it show nothing more
-	} else if v.lost || len(v.frames) >= maxQueued {
-		v.frames, v.lost = nil, true
+	if v.frames.Add(frame) {
 		return true
 	}
-	v.frames = append(v.frames, frame)
 	select {
 	case v.Wake <- struct{}{}:
 	default:
@@ -67,7 +69,7 @@ func (v *Viewer) film(frame []byte, key bool) (behind bool) {
 func (v *Viewer) put(frame, state []byte) {
 	v.mu.Lock()
 	if frame != nil {
-		v.frames = [][]byte{frame}
+		v.frames.Only(frame)
 	}
 	if state != nil {
 		v.state = state
@@ -97,7 +99,7 @@ func (m *Manager) Watch(ctx context.Context, slug string, video bool) (*Viewer, 
 		return nil, err
 	}
 	p := m.get(slug)
-	v := &Viewer{Wake: make(chan struct{}, 1), Video: video, lost: true}
+	v := watching(video)
 	p.mu.Lock()
 	if !p.running || p.booting {
 		p.mu.Unlock()

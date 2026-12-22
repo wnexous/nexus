@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Browser, type BrowserAction, type Browsers, type BrowserState, type BrowserTab, type BrowserWatcher } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
+import { playsFilm, projector } from '@/lib/film'
 import { painter } from '@/lib/picture'
 import { cn, toggle } from '@/lib/utils'
 import { ask } from '@/components/confirm'
@@ -505,10 +506,23 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
     let ws: WebSocket
     let retry: number
     let stopped = false
+    let plays: boolean | null = null
+    let film: ReturnType<typeof projector> | null = null
     const paint = painter(() => canvas.current)
-    const connect = () => {
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/browsers/${slug}?tab=${at.current}`)
-      ws.binaryType = 'blob'
+    const connect = async () => {
+      plays ??= await playsFilm()
+      if (stopped) return
+      film?.stop()
+      film = projector(
+        () => canvas.current,
+        () => {},
+        () => {
+          plays = false // from here on, in pictures
+          ws.close()
+        },
+      )
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/browsers/${slug}?tab=${at.current}${plays ? '&video=1' : ''}`)
+      ws.binaryType = 'arraybuffer'
       socket.current = ws
       ws.onopen = () => setConnected(true)
       ws.onmessage = (message) => {
@@ -521,7 +535,10 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
           }
           return
         }
-        paint.show(message.data as Blob)
+        // A picture is a JPEG; the first byte of a frame of the video is 0 or 1.
+        const data = message.data as ArrayBuffer
+        if (new Uint8Array(data, 0, 1)[0] < 2) film?.show(data)
+        else paint.show(new Blob([data], { type: 'image/jpeg' }))
       }
       ws.onclose = () => {
         setConnected(false)
@@ -533,8 +550,9 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
     return () => {
       stopped = true
       paint.stop()
+      film?.stop()
       clearTimeout(retry)
-      ws.close()
+      ws?.close()
     }
   }, [slug, client])
 

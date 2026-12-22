@@ -2,7 +2,7 @@
 // a byte in front that is 1 for a whole frame and 0 for one that says only
 // what changed.
 
-// What Nexus's phones film in, asked of the browser before any frame comes.
+// What Nexus's live screens are in, or plainer than it, asked of the browser before any frame comes.
 const usual = 'avc1.42c029'
 
 // playsFilm tells if this browser plays such a video.

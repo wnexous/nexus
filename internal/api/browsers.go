@@ -553,7 +553,7 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	viewer := b.Watch(ctx, tab)
+	viewer := b.Watch(ctx, tab, r.URL.Query().Get("video") == "1")
 	defer b.Unwatch(viewer)
 
 	problems := make(chan string, 4)
@@ -595,12 +595,14 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 			message, _ := json.Marshal(map[string]string{"error": problem})
 			err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageText, message) })
 		case <-viewer.Wake:
-			frame, state, ended := viewer.Next()
+			frames, state, ended := viewer.Next()
 			if state != nil {
 				err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageText, state) })
 			}
-			if frame != nil && err == nil {
-				err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageBinary, frame) })
+			for _, frame := range frames {
+				if err == nil {
+					err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageBinary, frame) })
+				}
 			}
 			if ended {
 				conn.Close(websocket.StatusGoingAway, "the browser closed")

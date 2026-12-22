@@ -26,6 +26,7 @@ import (
 
 	"nexus/internal/browser/cdp"
 	"nexus/internal/db"
+	"nexus/internal/video"
 )
 
 // The limits, which the Navegadores page states.
@@ -280,7 +281,7 @@ func (m *Manager) connect(ctx context.Context, row db.Browser) (*Browser, error)
 		return nil, ErrDown
 	}
 	b := &Browser{m: m, slug: row.Slug, name: row.Name, idle: time.Duration(row.IdleMinutes) * time.Minute, keep: row.KeepOpen,
-		used: time.Now(), viewers: map[*Viewer]bool{}, at: map[string]*Tab{}, notifications: row.Notifications, notifiedAt: row.NotifiedAt}
+		used: time.Now(), viewers: map[*Viewer]bool{}, films: map[*Tab]*video.Maker{}, at: map[string]*Tab{}, notifications: row.Notifications, notifiedAt: row.NotifiedAt}
 	if err := b.loadWatchers(ctx); err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -384,6 +385,10 @@ func (m *Manager) gone(b *Browser) {
 	for v := range b.viewers {
 		v.end()
 	}
+	for _, maker := range b.films {
+		maker.Close()
+	}
+	clear(b.films)
 	b.mu.Unlock()
 	if !meant {
 		log.Printf("browser %s: it stopped by itself", b.slug)
