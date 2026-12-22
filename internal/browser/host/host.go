@@ -391,6 +391,9 @@ func (h *Host) launch(slug string, notifications bool) (*chrome, error) {
 		// take it away, and --use-angle=swiftshader would draw whole pages that way,
 		// at half the speed.
 		"--enable-unsafe-swiftshader",
+		// A page that draws too much ends the process that draws, and after a few
+		// times Chrome would end itself, with everyone's tabs.
+		"--disable-gpu-process-crash-limit",
 		"--disable-blink-features=AutomationControlled",
 		// A tab that nobody looks at goes on as if someone did: a script that
 		// watches a page there isn't slowed down.

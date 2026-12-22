@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -143,5 +144,40 @@ for (const kind of ['webgl', 'webgl2']) {
 	text, err := m.Act(ctx, User, "fotos", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(page)})
 	if err != nil || !strings.Contains(text, "webgl drew 0,255,0,255; webgl2 drew 0,255,0,255;") {
 		t.Fatalf("no WebGL: %v\n%s", err, text)
+	}
+}
+
+// TestDrawingDies ends the process that draws the pages, again and again, as a
+// page that draws too much does: the browser goes on, with its tabs. It needs
+// the name of the container of the browsers' host, besides its address.
+func TestDrawingDies(t *testing.T) {
+	where, box := os.Getenv("NEXUS_TEST_BROWSER_URL"), os.Getenv("NEXUS_TEST_BROWSER_CONTAINER")
+	if where == "" || box == "" {
+		t.Skip("NEXUS_TEST_BROWSER_URL or NEXUS_TEST_BROWSER_CONTAINER is not set")
+	}
+	pool := dbtest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := db.New(pool).CreateBrowser(ctx, db.CreateBrowserParams{Slug: "teimoso", Name: "Teimoso", IdleMinutes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	m.AllowLocal()
+	m.Forget(ctx, "teimoso", User)
+	defer m.Forget(context.Background(), "teimoso", User)
+	page := `<!doctype html><p>continuo aqui</p><canvas id=c></canvas><script>c.getContext('webgl')</script>`
+	if _, err := m.Act(ctx, User, "teimoso", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(page)}); err != nil {
+		t.Fatal(err)
+	}
+	const end = `for p in /proc/[0-9]*; do [ $p = /proc/$$ ] || { tr '\0' ' ' < $p/cmdline | grep -- --type=gpu-process | grep -q teimoso && kill -9 ${p#/proc/} && echo ended; }; done 2>/dev/null; true`
+	for i := range 8 {
+		out, err := exec.CommandContext(ctx, "docker", "exec", box, "sh", "-c", end).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "ended") {
+			t.Fatalf("time %d: nothing was ended: %v %s", i+1, err, out)
+		}
+		time.Sleep(1500 * time.Millisecond)
+	}
+	if text, err := m.Act(ctx, User, "teimoso", Action{Kind: "read"}); err != nil || !strings.Contains(text, "continuo aqui") {
+		t.Fatalf("the browser didn't go on: %v\n%s", err, text)
 	}
 }

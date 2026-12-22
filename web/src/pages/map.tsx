@@ -142,7 +142,10 @@ function Floor({ agents }: { agents: Agent[] }) {
       .then((now) => client.setQueryData(['map-places'], now))
       .catch(() => client.invalidateQueries({ queryKey: ['map-places'] }))
   })
-  const [no3D, setNo3D] = useState(false)
+  // With no graphics card the processor draws the map, which is slow and holds
+  // all of the browser: it is drawn only if asked for, and that is remembered.
+  const [no3D, setNo3D] = useState<'slow' | 'none' | null>(null)
+  const [anyway, setAnyway] = useState(() => localStorage.getItem('map-anyway') === '1')
   useEffect(() => {
     let s: MapScene
     try {
@@ -151,15 +154,16 @@ function Floor({ agents }: { agents: Agent[] }) {
         items: setItems,
         link: { can: (from, to) => choices(from, to, dataRef.current).length > 0, drop: (from, to) => connectRef.current(from, to), dragging: setDragging },
         place: (places) => placeRef.current(places),
-      })
+      }, anyway)
     } catch (err) {
       console.error(err)
-      setNo3D(true)
+      setNo3D(!anyway && document.createElement('canvas').getContext('webgl2') ? 'slow' : 'none')
       return
     }
+    setNo3D(null)
     setScene(s)
     return () => s.dispose()
-  }, [])
+  }, [anyway])
 
   // What is on the floor. It is drawn again only when it changes.
   const input = useMemo((): MapInput | null => {
@@ -330,7 +334,24 @@ function Floor({ agents }: { agents: Agent[] }) {
   return (
     <div ref={stage} className="absolute inset-0 overflow-hidden">
       {items.map((it) => createPortal(<Label item={it} data={data} />, it.el, it.id))}
-      {no3D && (
+      {no3D === 'slow' && (
+        <div className="absolute inset-0 grid place-items-center p-6">
+          <div className="glass-float grid max-w-sm gap-3 rounded-3xl p-5 text-sm">
+            <p className="font-medium">{t('This browser has no graphics card for the map.')}</p>
+            <p className="text-muted-foreground">{t('It can still draw it, but slowly, and the rest of the browser may get slow too. Turning on hardware acceleration in its settings solves it.')}</p>
+            <Button
+              className="justify-self-start"
+              onClick={() => {
+                localStorage.setItem('map-anyway', '1')
+                setAnyway(true)
+              }}
+            >
+              {t('Draw it anyway')}
+            </Button>
+          </div>
+        </div>
+      )}
+      {no3D === 'none' && (
         <div className="absolute inset-0 grid place-items-center p-6">
           <div className="glass-float grid max-w-sm gap-3 rounded-3xl p-5 text-sm">
             <p className="font-medium">{t("This browser couldn't draw the map in 3D.")}</p>

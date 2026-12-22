@@ -323,6 +323,7 @@ export class MapScene {
   constructor(
     stage: HTMLElement,
     on: { select: (id: string | null) => void; items: (items: MapItem[]) => void; link?: Linker; place?: (places: MapPlace[]) => void },
+    anyway = false, // draw even where only the processor does it
   ) {
     this.stage = stage
     this.onSelect = on.select
@@ -338,7 +339,7 @@ export class MapScene {
     stage.prepend(this.canvas, this.layer)
 
     try {
-      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true })
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, failIfMajorPerformanceCaveat: !anyway })
     } catch (err) {
       // The browser can't draw in 3D: the page says so instead of the map.
       this.canvas.remove()

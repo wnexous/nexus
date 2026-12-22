@@ -143,6 +143,10 @@ export default {
   'none: it waits, with what comes for it': 'nenhum: ele espera, com o que chegar pra ele',
   'no provider': 'sem provider',
   "This browser couldn't draw the map in 3D.": 'Este navegador não conseguiu desenhar o mapa em 3D.',
+  'This browser has no graphics card for the map.': 'Este navegador está sem placa de vídeo para o mapa.',
+  'It can still draw it, but slowly, and the rest of the browser may get slow too. Turning on hardware acceleration in its settings solves it.':
+    'Ele ainda consegue desenhar, mas devagar, e o resto do navegador pode ficar lento junto. Ligar a aceleração de hardware nas configurações dele resolve.',
+  'Draw it anyway': 'Desenhar mesmo assim',
   'Reload the page. If it goes on, turn on hardware acceleration in the browser settings, or open the map in another browser.':
     'Recarregue a página. Se continuar, ligue a aceleração por hardware nas configurações do navegador, ou abra o mapa em outro navegador.',
   Reload: 'Recarregar',
