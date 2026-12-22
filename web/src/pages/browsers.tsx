@@ -686,7 +686,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
   return (
     <>
       <div className="flex shrink-0 items-start gap-2 border-b py-1 pr-2 pl-3 text-sm">
-        <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1" role="status">
+        <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pointer-coarse:min-h-11" role="status">
           {request ? (
             <>
               <Sign kind="waiting" />
@@ -729,7 +729,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
             </>
           )}
         </div>
-        <span className="flex h-8 items-center">{actions}</span>
+        <span className="flex min-h-8 items-center">{actions}</span>
       </div>
       {elsewhere && (
         <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">

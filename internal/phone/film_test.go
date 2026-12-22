@@ -230,3 +230,22 @@ exit 0
 		}
 	}
 }
+
+// A phone in Android's own zone, GMT, is put in Nexus's; one that someone put
+// in another stays in it.
+func TestZone(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "getprop"), []byte("#!/bin/sh\necho $ZONE\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "cmd"), []byte("#!/bin/sh\necho $*\n"), 0o755)
+	for _, c := range []struct{ nexus, phone, want string }{
+		{"America/Sao_Paulo", "GMT", "alarm set-timezone America/Sao_Paulo\n"},
+		{"America/Sao_Paulo", "Asia/Tokyo", ""},
+		{"", "GMT", ""},
+	} {
+		cmd := exec.Command("sh", "-c", "true"+zoned(c.nexus))
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "ZONE="+c.phone)
+		if got, err := cmd.CombinedOutput(); err != nil || string(got) != c.want {
+			t.Errorf("Nexus in %q, phone in %q: %v %q, want %q", c.nexus, c.phone, err, got, c.want)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -209,6 +210,15 @@ else image=$(docker container inspect -f '{{.Config.Image}}' %[1]s); if docker r
 fi`, Container(row.Slug), Memory, row.Port, Image, row.Width, row.Height, row.Dpi, frameRate)
 }
 
+// zoned puts a phone in Nexus's time zone, for its clock to be right. A phone
+// is made in GMT: one in another zone had it chosen by someone, and keeps it.
+func zoned(zone string) string {
+	if zone == "" {
+		return ""
+	}
+	return `; [ "$(getprop persist.sys.timezone)" != GMT ] || cmd alarm set-timezone ` + quote(zone)
+}
+
 // Start starts a phone, making its container the first time, and waits for
 // Android to be ready.
 func (m *Manager) Start(ctx context.Context, slug, who string) error {
@@ -252,7 +262,7 @@ echo "Android didn't finish starting" >&2; exit 1`, int(bootTime/time.Second)-10
 		return err
 	}
 	// The screen never goes off by itself: nobody holds this phone.
-	run(ctx, c, device(row, "settings put system screen_off_timeout 2147483647; svc power stayon true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"), callTime)
+	run(ctx, c, device(row, "settings put system screen_off_timeout 2147483647; svc power stayon true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"+zoned(os.Getenv("TZ"))), callTime)
 	p.mu.Lock()
 	p.running, p.used = true, time.Now()
 	p.mu.Unlock()
