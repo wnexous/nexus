@@ -765,7 +765,7 @@ logins and files stay. Nexus talks to it with adb on that server, where its port
 loopback: the server needs Docker, adb and the kernel's binder module. The first phone of a server
 downloads Android. A phone uses up to 4 GB of its server's memory while on, and stops by itself
 after 30 minutes with nobody acting in it or watching it. There is no Play Store: apps come from
-APKs. Typing takes only ASCII. Whoever acted last is its driver for 2 minutes: an agent gets 409
+APKs. Typing with act takes only ASCII. Whoever acted last is its driver for 2 minutes: an agent gets 409
 while a person is.
 
 GET /api/phones
@@ -809,10 +809,16 @@ GET /api/phones/{slug}/screenshot
 : A PNG of the screen. 409 if it is stopped.
 
 GET /ws/phones/{slug}
-: A WebSocket, for people: the phone live. Binary messages are PNGs of the screen, sent when it
-  changes; text ones are its state, as in GET /api/phones, or {error}. It takes what the person
-  does, as JSON, in pixels of the screen: {t: "tap", x, y}, {t: "long", x, y}, {t: "swipe", x, y,
-  x2, y2, ms}, {t: "key", key} and {t: "text", text}. Doing something makes the person the driver.
+: A WebSocket, for people: the phone live. Text messages are its state, as in GET /api/phones, or
+  {error}. Binary ones are its screen, sent when it changes: PNGs or, with ?video=1, frames of
+  H.264 with start codes, each with a byte in front, 1 for a whole frame, which starts with what a
+  decoder needs, and 0 for one that says only what changed. A phone that can't be filmed sends PNGs
+  to all: a PNG never starts with 0 or 1. It takes what the person does, as JSON, in pixels of the
+  screen: {t: "tap", x, y}, {t: "long", x, y}, {t: "swipe", x, y, x2, y2, ms}, {t: "key", key} and
+  {t: "text", text}, which takes any text while the phone is filmed, and ASCII if not. While it is
+  filmed, a finger can also be followed: {t: "down", x, y, w, h}, then "move" and at last "up" or
+  "cancel", with w and h the size of the picture it is on. Doing something makes the person the
+  driver.
 
 ## Canvas
 

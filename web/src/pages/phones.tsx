@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Environment, type Phone, type Phones, type PhoneState } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { playsFilm, projector } from '@/lib/film'
 import { painter } from '@/lib/picture'
 
 // who names a driver in the words of the page.
@@ -81,12 +82,12 @@ export function PhoneList() {
           <>
             <p>
               {t(
-                'Each phone is a real Android (redroid, Android 14) in a container on one of the environments, with its apps, logins and files kept in a volume of its own: they stay after stopping, restarting and a deploy. The agent reads the screen as text, with what can be touched numbered, so it works with a model that cannot see images; it also sees the screen as a picture when it needs to. You watch it live and touch it with the mouse: a click is a tap, holding is a long press, dragging is a swipe.',
+                'Each phone is a real Android (redroid, Android 14) in a container on one of the environments, with its apps, logins and files kept in a volume of its own: they stay after stopping, restarting and a deploy. The agent reads the screen as text, with what can be touched numbered, so it works with a model that cannot see images; it also sees the screen as a picture when it needs to. You watch it live, as video, and touch it with the mouse as if it were a finger.',
               )}
             </p>
             <p>
               {t(
-                'Limits: there is no Play Store; apps come from APKs, of the files or from an address. Typing only takes letters without accents, digits and the signs of an English keyboard. Apps that refuse emulators or rooted phones (some banks) may not open. A phone uses up to {memory} of its server memory while on, and stops by itself after 30 minutes with nobody using or watching it. The environment needs Docker, adb and the binder module of the kernel; the first phone of a server downloads Android (about 2 GB).',
+                'Limits: there is no Play Store; apps come from APKs, of the files or from an address. Agents only type letters without accents, digits and the signs of an English keyboard; you type anything. Apps that refuse emulators or rooted phones (some banks) may not open. A phone uses up to {memory} of its server memory while on, and stops by itself after 30 minutes with nobody using or watching it. The environment needs Docker, adb and the binder module of the kernel; the first phone of a server downloads Android (about 2 GB).',
                 { memory: data?.memory ?? '4g' },
               )}
             </p>
@@ -262,13 +263,17 @@ export function PhoneWindow() {
 }
 
 // Live shows a phone as it is now and passes on what the person does on its
-// picture: a click is a tap, holding is a long press, dragging is a swipe.
-// Touching it while an agent uses it asks first.
+// picture. On its video, a finger is followed as it goes; on pictures, for a
+// browser that plays no video, a click is a tap, holding is a long press and
+// dragging is a swipe. Touching it while an agent uses it asks first.
 function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent[]; stopping: boolean; onStop: () => void }) {
   const client = useQueryClient()
   const canvas = useRef<HTMLCanvasElement>(null)
   const socket = useRef<WebSocket>(null)
-  const pressed = useRef<{ x: number; y: number; at: number } | null>(null)
+  const pressed = useRef<{ x: number; y: number; at: number; live: boolean } | null>(null)
+  const filmed = useRef(false) // what shows now is its video
+  const moved = useRef<{ x: number; y: number } | null>(null) // where the finger is, not sent yet
+  const [size, setSize] = useState({ w: phone.width, h: phone.height }) // as it shows now: turned, it is the other way
   const [state, setState] = useState<PhoneState>(phone.state)
   const [connected, setConnected] = useState(false)
   const [drawn, setDrawn] = useState(false)
@@ -279,13 +284,26 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     let ws: WebSocket
     let retry: number
     let stopped = false
+    let plays: boolean | null = null
+    let film: ReturnType<typeof projector> | null = null
+    const shown = (w: number, h: number) => {
+      setDrawn(true)
+      setSize((was) => (was.w === w && was.h === h ? was : { w, h }))
+    }
     const paint = painter(
       () => canvas.current,
-      () => setDrawn(true),
+      () => canvas.current && shown(canvas.current.width, canvas.current.height),
     )
-    const connect = () => {
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/phones/${slug}`)
-      ws.binaryType = 'blob'
+    const connect = async () => {
+      plays ??= await playsFilm()
+      if (stopped) return
+      film?.stop()
+      film = projector(() => canvas.current, shown, () => {
+        plays = false // from here on, in pictures
+        ws.close()
+      })
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/phones/${slug}${plays ? '?video=1' : ''}`)
+      ws.binaryType = 'arraybuffer'
       socket.current = ws
       ws.onopen = () => setConnected(true)
       ws.onmessage = (message) => {
@@ -295,7 +313,11 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
           else setState(told)
           return
         }
-        paint.show(message.data as Blob)
+        // A picture is a PNG; the first byte of a frame of the video is 0 or 1.
+        const data = message.data as ArrayBuffer
+        filmed.current = new Uint8Array(data, 0, 1)[0] < 2
+        if (filmed.current) film?.show(data)
+        else paint.show(new Blob([data], { type: 'image/png' }))
       }
       ws.onclose = () => {
         setConnected(false)
@@ -307,8 +329,9 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     return () => {
       stopped = true
       paint.stop()
+      film?.stop()
       clearTimeout(retry)
-      ws.close()
+      ws?.close()
     }
   }, [slug, client])
 
@@ -327,19 +350,43 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
   const point = (e: { clientX: number; clientY: number }) => {
     const c = canvas.current!
     const box = c.getBoundingClientRect()
-    return { x: Math.round(((e.clientX - box.left) * phone.width) / box.width), y: Math.round(((e.clientY - box.top) * phone.height) / box.height) }
+    return { x: Math.round(((e.clientX - box.left) * size.w) / box.width), y: Math.round(((e.clientY - box.top) * size.h) / box.height) }
   }
   const down = (e: PointerEvent<HTMLCanvasElement>) => {
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     e.currentTarget.focus({ preventScroll: true })
-    pressed.current = { ...point(e), at: Date.now() }
+    if (pressed.current) return // one finger at a time
+    // While an agent uses it, a finger isn't followed: what it did goes after the answer.
+    pressed.current = { ...point(e), at: Date.now(), live: filmed.current && !agent }
+    if (pressed.current.live) send({ t: 'down', ...point(e), ...size })
+  }
+  // Where the finger is goes once for each frame the browser draws, at most.
+  const move = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (!pressed.current?.live) return
+    const waits = moved.current
+    moved.current = point(e)
+    if (!waits) requestAnimationFrame(follow)
+  }
+  const follow = () => {
+    const to = moved.current
+    moved.current = null
+    if (to && pressed.current?.live) send({ t: 'move', ...to, ...size })
+  }
+  const lost = () => {
+    if (pressed.current?.live) send({ t: 'cancel', x: pressed.current.x, y: pressed.current.y, ...size })
+    pressed.current = null
   }
   const up = (e: PointerEvent<HTMLCanvasElement>) => {
+    follow()
     const from = pressed.current
     pressed.current = null
     if (!from) return
     const to = point(e)
+    if (from.live) {
+      send({ t: 'up', ...to, ...size })
+      return
+    }
     const ms = Date.now() - from.at
     const far = Math.hypot(to.x - from.x, to.y - from.y) > 12
     const input = far ? { t: 'swipe', x: from.x, y: from.y, x2: to.x, y2: to.y, ms } : { t: ms > 500 ? 'long' : 'tap', x: from.x, y: from.y }
@@ -394,18 +441,17 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
       <div className="grid min-h-0 flex-1 place-items-center p-2 [container-type:size]">
         <div
           className="relative overflow-hidden rounded-[1.5rem] border border-[var(--glass-border)] bg-ink-1"
-          style={{ width: `min(100cqw, calc(100cqh * ${phone.width / phone.height}))`, aspectRatio: `${phone.width} / ${phone.height}` }}
+          style={{ width: `min(100cqw, calc(100cqh * ${size.w / size.h}))`, aspectRatio: `${size.w} / ${size.h}` }}
         >
           <canvas
             ref={canvas}
-            width={phone.width}
-            height={phone.height}
             tabIndex={0}
             aria-label={t('Phone screen')}
             className="block size-full cursor-pointer touch-none outline-none"
             onPointerDown={down}
+            onPointerMove={move}
             onPointerUp={up}
-            onPointerCancel={() => (pressed.current = null)}
+            onPointerCancel={lost}
             onKeyDown={keyDown}
             onContextMenu={(e) => e.preventDefault()}
           />
@@ -428,7 +474,7 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
           type()
         }}
       >
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Type on the phone (no accents)')} aria-label={t('Type on the phone')} />
+        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Type on the phone')} aria-label={t('Type on the phone')} />
         <IconButton type="submit" label={t('Send the text')} icon={Send} disabled={!text} />
       </form>
     </div>

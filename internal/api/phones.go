@@ -256,8 +256,8 @@ func (s *Server) phoneScreenshot(w http.ResponseWriter, r *http.Request) (any, e
 }
 
 // livePhone shows a phone as it is: pictures and its state go down, and what
-// the person does on the picture comes up. Binary messages are PNGs; text
-// ones are JSON.
+// the person does on the picture comes up. Binary messages are frames of its
+// video, for who asks with ?video=1, or PNGs; text ones are JSON.
 func (s *Server) livePhone(w http.ResponseWriter, r *http.Request) {
 	refuse := func(err error) {
 		handle(func(http.ResponseWriter, *http.Request) (any, error) { return nil, err })(w, r)
@@ -267,7 +267,7 @@ func (s *Server) livePhone(w http.ResponseWriter, r *http.Request) {
 		refuse(err)
 		return
 	}
-	viewer, err := s.phones.Watch(r.Context(), slug)
+	viewer, err := s.phones.Watch(r.Context(), slug, r.URL.Query().Get("video") == "1")
 	if err != nil {
 		refuse(err)
 		return
@@ -315,12 +315,14 @@ func (s *Server) livePhone(w http.ResponseWriter, r *http.Request) {
 			message, _ := json.Marshal(map[string]string{"error": problem})
 			err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageText, message) })
 		case <-viewer.Wake:
-			frame, state, ended := viewer.Next()
+			frames, state, ended := viewer.Next()
 			if state != nil {
 				err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageText, state) })
 			}
-			if frame != nil && err == nil {
-				err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageBinary, frame) })
+			for _, frame := range frames {
+				if err == nil {
+					err = limit(ctx, func(ctx context.Context) error { return conn.Write(ctx, websocket.MessageBinary, frame) })
+				}
 			}
 			if ended {
 				conn.Close(websocket.StatusGoingAway, "the phone stopped")

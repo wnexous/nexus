@@ -75,7 +75,8 @@ type Phone struct {
 	drove    time.Time
 	elements []Element // of the last screen read, by number
 	viewers  map[*Viewer]bool
-	stopLive context.CancelFunc
+	film     *film              // while someone watches its video
+	stopLive context.CancelFunc // ends its pictures, while someone watches those
 	shell    *shell
 }
 
@@ -190,6 +191,17 @@ command -v adb >/dev/null || { echo "the server has no adb: install it, like sud
 grep -qw binder /proc/filesystems || { echo "the server's kernel has no binder: load it with sudo modprobe binder_linux devices=binder,hwbinder,vndbinder (on Ubuntu, from the package linux-modules-extra of its kernel)" >&2; exit 3; }
 `
 
+// starting is the command that starts a phone's container, making it if it
+// isn't there. One made before phones drew at frameRate is made again, of the
+// same Android: all it has is in its volume.
+func starting(row db.Phone) string {
+	return fmt.Sprintf(`make() { docker run -d --privileged --name %[1]s --memory %[2]s -p 127.0.0.1:%[3]d:5555 -v %[1]s:/data "$1" androidboot.redroid_width=%[5]d androidboot.redroid_height=%[6]d androidboot.redroid_dpi=%[7]d androidboot.redroid_fps=%[8]d androidboot.redroid_gpu_mode=guest >/dev/null; }
+if ! docker inspect %[1]s >/dev/null 2>&1; then make %[4]s
+elif docker inspect -f '{{json .Config.Cmd}}' %[1]s | grep -q 'redroid_fps=%[8]d"'; then docker start %[1]s >/dev/null
+else image=$(docker inspect -f '{{.Config.Image}}' %[1]s); if docker rm %[1]s >/dev/null 2>&1; then make "$image"; else docker start %[1]s >/dev/null; fi
+fi`, Container(row.Slug), Memory, row.Port, Image, row.Width, row.Height, row.Dpi, frameRate)
+}
+
 // Start starts a phone, making its container the first time, and waits for
 // Android to be ready.
 func (m *Manager) Start(ctx context.Context, slug, who string) error {
@@ -219,11 +231,7 @@ func (m *Manager) Start(ctx context.Context, slug, who string) error {
 		m.Changed(slug)
 	}()
 
-	name := Container(slug)
-	start := needs + fmt.Sprintf(`if docker inspect %[1]s >/dev/null 2>&1; then docker start %[1]s >/dev/null
-else docker run -d --privileged --name %[1]s --memory %[2]s -p 127.0.0.1:%[3]d:5555 -v %[1]s:/data %[4]s androidboot.redroid_width=%[5]d androidboot.redroid_height=%[6]d androidboot.redroid_dpi=%[7]d androidboot.redroid_gpu_mode=guest >/dev/null
-fi`, name, Memory, row.Port, Image, row.Width, row.Height, row.Dpi)
-	if _, err := run(ctx, c, start, pullTime); err != nil {
+	if _, err := run(ctx, c, needs+starting(row), pullTime); err != nil {
 		return err
 	}
 	at := "127.0.0.1:" + strconv.Itoa(int(row.Port))

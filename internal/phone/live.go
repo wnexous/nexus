@@ -16,34 +16,58 @@ import (
 	"nexus/internal/db"
 )
 
-// A person watches a phone as pictures: while someone watches, its server
-// takes one after the other and Nexus passes on the ones that changed.
-// Nobody watching, no pictures.
+// A person watches a phone as video (film.go), or as pictures if their
+// browser or the phone can't: its server then takes one after the other, and
+// Nexus passes on the ones that changed. Nobody watching, there is neither.
 
-// Viewer is someone watching a phone. It gets the newest picture and the
-// newest state: one that is slow skips pictures, and never holds the others.
+// Viewer is someone watching a phone. It gets its frames, or the newest
+// picture, and the newest state: one that is slow skips some, and never holds
+// the others.
 type Viewer struct {
-	Wake chan struct{} // there is something new
+	Wake  chan struct{} // there is something new
+	Video bool          // it plays video; the phone's mu guards it
 
 	mu     sync.Mutex
-	frame  []byte
+	frames [][]byte
+	lost   bool // what comes means nothing to it until a whole frame does
 	state  []byte
 	closed bool
 }
 
-// Next returns the picture, a PNG, and the state that came since the last
-// call; nil for none. Ended tells that the phone stopped.
-func (v *Viewer) Next() (frame, state []byte, ended bool) {
+// Next returns the frames and the state that came since the last call; nil
+// for none. A frame is a PNG, or of the video, with a byte in front: 1 for a
+// whole one, 0 for one that says only what changed. Ended tells that the
+// phone stopped.
+func (v *Viewer) Next() (frames [][]byte, state []byte, ended bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	frame, state, v.frame, v.state = v.frame, v.state, nil, nil
-	return frame, state, v.closed
+	frames, state, v.frames, v.state = v.frames, v.state, nil, nil
+	return frames, state, v.closed
+}
+
+// film gives it a frame of the video, and tells if it needs a whole one: it
+// is new, or so far behind that it skips what it has to see.
+func (v *Viewer) film(frame []byte, key bool) (behind bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if key {
+		v.frames, v.lost = nil, false // the ones before it show nothing more
+	} else if v.lost || len(v.frames) >= maxQueued {
+		v.frames, v.lost = nil, true
+		return true
+	}
+	v.frames = append(v.frames, frame)
+	select {
+	case v.Wake <- struct{}{}:
+	default:
+	}
+	return false
 }
 
 func (v *Viewer) put(frame, state []byte) {
 	v.mu.Lock()
 	if frame != nil {
-		v.frame = frame
+		v.frames = [][]byte{frame}
 	}
 	if state != nil {
 		v.state = state
@@ -65,29 +89,53 @@ func (v *Viewer) end() {
 	}
 }
 
-// Watch starts sending a phone's pictures to a new viewer. The phone must be
-// running.
-func (m *Manager) Watch(ctx context.Context, slug string) (*Viewer, error) {
+// Watch starts sending a phone's screen to a new viewer, as video if it plays
+// it. The phone must be running.
+func (m *Manager) Watch(ctx context.Context, slug string, video bool) (*Viewer, error) {
 	row, c, err := m.where(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
 	p := m.get(slug)
-	v := &Viewer{Wake: make(chan struct{}, 1)}
+	v := &Viewer{Wake: make(chan struct{}, 1), Video: video, lost: true}
 	p.mu.Lock()
 	if !p.running || p.booting {
 		p.mu.Unlock()
 		return nil, Mistake("the phone is stopped")
 	}
 	p.viewers[v] = true
-	if p.stopLive == nil {
-		live, stop := context.WithCancel(context.Background())
-		p.stopLive = stop
-		go p.live(live, adb(row), c)
+	if video && p.film != nil {
+		p.film.refresh()
 	}
+	p.tend(row, c)
 	p.mu.Unlock()
 	m.stated(p)
 	return v, nil
+}
+
+// tend starts and stops the video and the pictures, by what who watches
+// takes. The caller holds p.mu.
+func (p *Phone) tend(row db.Phone, c db.Connection) {
+	video, pictures := false, false
+	for v := range p.viewers {
+		video, pictures = video || v.Video, pictures || !v.Video
+	}
+	if video && p.film == nil {
+		ctx, stop := context.WithCancel(context.Background())
+		p.film = &film{cancel: stop}
+		go p.shoot(ctx, p.film, row, c)
+	} else if !video && p.film != nil {
+		p.film.cancel()
+		p.film = nil
+	}
+	if pictures && p.stopLive == nil {
+		ctx, stop := context.WithCancel(context.Background())
+		p.stopLive = stop
+		go p.live(ctx, adb(row), c)
+	} else if !pictures && p.stopLive != nil {
+		p.stopLive()
+		p.stopLive = nil
+	}
 }
 
 // Unwatch ends a viewer's watching.
@@ -95,35 +143,25 @@ func (m *Manager) Unwatch(slug string, v *Viewer) {
 	p := m.get(slug)
 	p.mu.Lock()
 	delete(p.viewers, v)
-	stop := p.stopLive
-	if len(p.viewers) > 0 {
-		stop = nil
-	} else {
-		p.stopLive = nil
+	if len(p.viewers) == 0 {
 		p.used = time.Now()
 	}
+	p.tend(db.Phone{}, db.Connection{}) // fewer watch: it only stops
 	p.mu.Unlock()
-	if stop != nil {
-		stop()
-	}
 	m.stated(p)
 }
 
-// endLive ends the pictures and the viewers, as when the phone stops.
+// endLive ends the screen and the viewers, as when the phone stops.
 func (p *Phone) endLive() {
 	p.mu.Lock()
-	stop := p.stopLive
-	p.stopLive = nil
 	for v := range p.viewers {
 		v.end()
 		delete(p.viewers, v)
 	}
+	p.tend(db.Phone{}, db.Connection{})
 	sh := p.shell
 	p.shell = nil
 	p.mu.Unlock()
-	if stop != nil {
-		stop()
-	}
 	if sh != nil {
 		sh.close()
 	}
@@ -174,7 +212,9 @@ func (p *Phone) live(ctx context.Context, adb string, c db.Connection) {
 			p.mu.Lock()
 			viewers := make([]*Viewer, 0, len(p.viewers))
 			for v := range p.viewers {
-				viewers = append(viewers, v)
+				if !v.Video {
+					viewers = append(viewers, v)
+				}
 			}
 			p.mu.Unlock()
 			for _, v := range viewers {
@@ -190,7 +230,9 @@ func (p *Phone) live(ctx context.Context, adb string, c db.Connection) {
 
 // Input is what a person does on the picture of a phone, in its pixels.
 type Input struct {
-	T    string `json:"t"` // tap, long, swipe, key, text
+	T    string `json:"t"` // tap, long, swipe, key, text; of a finger on the video: down, move, up, cancel
+	W    int    `json:"w"` // of the finger: the size of the picture it is on
+	H    int    `json:"h"`
 	X    int    `json:"x"`
 	Y    int    `json:"y"`
 	X2   int    `json:"x2"`
@@ -200,9 +242,19 @@ type Input struct {
 	Text string `json:"text"`
 }
 
-// Input does what a person did on the picture, through a shell of the phone
-// kept open for it, and the phone is theirs for a while.
+// Input does what a person did on the picture, through its video or a shell
+// of the phone kept open for it, and the phone is theirs for a while.
 func (m *Manager) Input(ctx context.Context, slug string, in Input) error {
+	p := m.get(slug)
+	p.mu.Lock()
+	f := p.film
+	p.mu.Unlock()
+	if done, err := f.direct(in); err != nil {
+		return err
+	} else if done {
+		m.taken(p)
+		return nil
+	}
 	row, c, err := m.where(ctx, slug)
 	if err != nil {
 		return err
@@ -238,20 +290,26 @@ func (m *Manager) Input(ctx context.Context, slug string, in Input) error {
 	if command == "" {
 		return nil
 	}
-	p := m.get(slug)
+	m.taken(p)
 	p.mu.Lock()
-	taken := p.driver != User || time.Since(p.drove) >= driveTime
-	p.driver, p.drove, p.used = User, time.Now(), time.Now()
 	sh := p.shell
 	if sh == nil || sh.dead() {
 		sh = openShell(adb(row)+"shell", c)
 		p.shell = sh
 	}
 	p.mu.Unlock()
+	return sh.send(command)
+}
+
+// taken makes a phone the person's, who just touched it.
+func (m *Manager) taken(p *Phone) {
+	p.mu.Lock()
+	taken := p.driver != User || time.Since(p.drove) >= driveTime
+	p.driver, p.drove, p.used = User, time.Now(), time.Now()
+	p.mu.Unlock()
 	if taken {
 		m.stated(p)
 	}
-	return sh.send(command)
 }
 
 // shell is a shell of a phone, kept open for what a person does: a command
