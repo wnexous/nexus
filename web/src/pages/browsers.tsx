@@ -713,7 +713,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
         </div>
         <span className="flex h-8 items-center">{actions}</span>
       </div>
-      {elsewhere && !request && (
+      {elsewhere && (
         <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">
           <Sign kind="waiting" />
           <span className="min-w-0 truncate">
@@ -743,13 +743,8 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
                 onClick={() => watch(tab.n)}
                 title={[tab.agent && who(tab.driver && tab.driver !== 'user' ? tab.driver : tab.agent, agents), tab.title, tab.url].filter(Boolean).join('\n')}
               >
-                {tab.loading ? (
-                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                ) : tab.agent ? (
-                  <Face tab={tab} />
-                ) : (
-                  <Globe className="size-3.5 shrink-0" />
-                )}
+                <Face tab={tab} />
+                {tab.loading ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : !tab.agent && <Globe className="size-3.5 shrink-0" />}
                 {tab.driver === 'user' && <Sign kind="live" />}
                 {tab.request && <Sign kind="waiting" />}
                 <span className="min-w-0 flex-1 truncate">{tab.title || (blank(tab.url) ? t('New tab') : tab.url)}</span>
