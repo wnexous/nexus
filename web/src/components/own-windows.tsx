@@ -174,11 +174,11 @@ function OwnWindow({ win, mobile, name, useCount = noCount }: { win: Own; mobile
       hidden={win.small}
       onPointerDownCapture={() => raiseOwn(win.id)}
       style={{ zIndex: win.z, ...(!mobile && { left: box.x, top: box.y, width: box.w, height: box.h }) }}
-      className={cn('pointer-events-auto absolute transition-none duration-200', mobile && 'inset-0', !win.small && 'animate-in fade-in-0 zoom-in-95')}
+      className={cn('pointer-events-auto absolute transition-none duration-200', mobile && 'inset-0', moved && 'will-change-transform', !win.small && 'animate-in fade-in-0 zoom-in-95')}
     >
       <div
         className={cn(
-          'glass-float flex size-full flex-col overflow-hidden text-foreground',
+          'glass-window flex size-full flex-col overflow-hidden text-foreground',
           mobile ? 'rounded-none border-0 bg-ink-1 pb-[env(safe-area-inset-bottom)]' : 'rounded-2xl',
         )}
       >

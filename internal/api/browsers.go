@@ -90,11 +90,8 @@ func (s *Server) listBrowsers(_ http.ResponseWriter, r *http.Request) (any, erro
 	var stored map[string]browser.Stored
 	requests := map[string]db.BrowserRequest{}
 	if s.browsers != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		if health, err := s.browsers.Health(ctx); err == nil {
-			out.Host = &health
-			stored, _ = s.browsers.Stored(ctx)
+		if health, has, err := s.browsers.Glance(r.Context()); err == nil {
+			out.Host, stored = &health, has
 		}
 		if requests, err = s.browsers.Requests(r.Context()); err != nil {
 			return nil, err

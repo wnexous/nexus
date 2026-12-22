@@ -73,6 +73,9 @@ type Manager struct {
 	starting sync.Mutex // one browser starts at a time
 	mu       sync.Mutex
 	open     map[string]*Browser
+
+	glancing sync.Mutex // guards glance
+	glance   glance
 }
 
 // New returns the manager of the browsers of the host at url, or nil if
@@ -156,6 +159,37 @@ func (m *Manager) Stored(ctx context.Context) (map[string]Stored, error) {
 		out[s.Slug] = s
 	}
 	return out, nil
+}
+
+// glance is what Glance last saw.
+type glance struct {
+	at     time.Time
+	health Health
+	stored map[string]Stored
+	err    error
+}
+
+// glanceTime is how old what Glance tells may be.
+const glanceTime = 5 * time.Second
+
+// Glance is how the host is and what it has of each browser, as it was a few
+// seconds ago at most. The host measures the disk of every browser for it,
+// which takes long, and each window that is open asks for it.
+func (m *Manager) Glance(ctx context.Context) (Health, map[string]Stored, error) {
+	m.glancing.Lock()
+	defer m.glancing.Unlock()
+	if time.Since(m.glance.at) >= glanceTime {
+		// Not for this caller only: it goes on if they leave.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		var g glance
+		if g.health, g.err = m.Health(ctx); g.err == nil {
+			g.stored, _ = m.Stored(ctx)
+		}
+		g.at = time.Now()
+		m.glance = g
+	}
+	return m.glance.health, m.glance.stored, m.glance.err
 }
 
 // Get returns a browser that is open, or nil.

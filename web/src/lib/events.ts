@@ -2,6 +2,7 @@ import { type InfiniteData, type QueryClient, useInfiniteQuery, useQuery, useQue
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { type Agent, api, type DeliveryStatus, type Event, type Turn } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { framed } from '@/lib/places'
 import { matchesType } from '@/lib/utils'
 
 // statusNames are read when shown, so they are in the reader's language.
@@ -142,6 +143,26 @@ export function useFresh() {
   return { isFresh: (id: string) => fresh.has(id), see }
 }
 
+// What a message makes old is asked for again once, however many messages came
+// meanwhile: at once if it wasn't asked lately, or else when that time is
+// over. A window that is out of sight asks when it is drawn again.
+const every: Record<string, number> = { agents: 2000, browsers: 2000 } // long lists, that every window has
+const asked = new Map<string, number>()
+const asking = new Set<string>()
+
+function renew(client: QueryClient, ...queryKey: string[]) {
+  const key = queryKey.join(' ')
+  if (asking.has(key)) return
+  asking.add(key)
+  const ask = () => {
+    asking.delete(key)
+    asked.set(key, Date.now())
+    client.invalidateQueries({ queryKey })
+  }
+  const wait = (asked.get(key) ?? 0) + (every[queryKey[0]] ?? 400) - Date.now()
+  window.setTimeout(() => (framed ? requestAnimationFrame(ask) : ask()), Math.max(0, wait))
+}
+
 // A turn changed: the agent it is of has it now, and whoever reads its
 // journal reads on.
 function turned(client: QueryClient, turn: Turn) {
@@ -154,33 +175,18 @@ function turned(client: QueryClient, turn: Turn) {
     }),
   )
   // Its plan and its commands on servers may have changed with it.
-  client.invalidateQueries({ queryKey: ['agents'] })
-  client.invalidateQueries({ queryKey: ['turn', turn.id] })
-  client.invalidateQueries({ queryKey: ['turns', turn.agent_slug] })
+  renew(client, 'agents')
+  renew(client, 'turn', turn.id)
+  renew(client, 'turns', turn.agent_slug)
 }
 
 function receive(client: QueryClient, e: Event | { turn: Turn } | { task: string } | { question: string } | { approval: string } | { browser: string } | { phone: string }) {
   if ('turn' in e) return turned(client, e.turn)
-  if ('phone' in e) {
-    client.invalidateQueries({ queryKey: ['phones'] })
-    return
-  }
-  if ('browser' in e) {
-    client.invalidateQueries({ queryKey: ['browsers'] })
-    return
-  }
-  if ('approval' in e) {
-    client.invalidateQueries({ queryKey: ['approvals'] })
-    return
-  }
-  if ('question' in e) {
-    client.invalidateQueries({ queryKey: ['questions'] })
-    return
-  }
-  if ('task' in e) {
-    client.invalidateQueries({ queryKey: ['tasks'] })
-    return
-  }
+  if ('phone' in e) return renew(client, 'phones')
+  if ('browser' in e) return renew(client, 'browsers')
+  if ('approval' in e) return renew(client, 'approvals')
+  if ('question' in e) return renew(client, 'questions')
+  if ('task' in e) return renew(client, 'tasks')
   light(e.id)
   client.setQueryData<string[]>(['event-types'], (types) =>
     !types || types.includes(e.event_type) ? types : [...types, e.event_type].sort(),

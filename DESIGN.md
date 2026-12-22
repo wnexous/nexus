@@ -127,7 +127,9 @@ Martian Mono, narrowed to 85%, for ids, paths, code and logs.
   text, or lit glass where several may be on.
 
 Blur is only on what floats: cards in the page are plain translucent fills, so that a long list costs
-nothing to draw.
+nothing to draw. A window has none either (`glass-window`): its page covers it, and there are many at
+once. What moves with the canvas is moved by the graphics card (`data-gliding`), not painted again,
+and what a window out of sight shows isn't drawn until it is near the screen (`content-visibility`).
 
 ## Layout
 

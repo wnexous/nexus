@@ -2240,6 +2240,8 @@ export class MapScene {
     this.last = t
     this.now = t
     if (!this.warm) return
+    // While the canvas around it moves, the map rests: that motion comes first.
+    if (!this.shift && !this.drag && window.frameElement?.closest('[data-gliding]')) return
     const live = this.live
     // Whether anything moves this frame, and whether what casts a shadow
     // does: the cables, a piece being moved, or an agent at work.
@@ -2347,7 +2349,15 @@ export class MapScene {
     }
     if (this.shots.length || this.markers.length || this.fly) moving = true
     shading = falling || !!this.shift || !!this.drag
-    if (working || shading) moving = true
+    if (shading) moving = true
+    // Alone, the small lights of an agent at work are drawn 30 times a second.
+    if (working && !moving && !this.dirty) {
+      if (t - this.drawn < 1 / 31) {
+        this.streak = false // it isn't slow: it waits
+        return
+      }
+      moving = true
+    }
     // Still, it is drawn only when something changed; once a second anyway.
     if (!moving && !this.dirty && t - this.drawn < 1) {
       this.streak = false

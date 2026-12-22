@@ -248,6 +248,15 @@
   backdrop-filter: var(--glass-blur);
 }
 
+/* A window: the same glass over the same ground, but without the blur. What is
+   in it covers it, and to blur what is behind each of many windows, at every
+   frame that something moves, is most of what a graphics card would do. */
+@utility glass-window {
+  background: linear-gradient(var(--glass-float), var(--glass-float)), var(--ink-1);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--shadow-float);
+}
+
 /* What floats, whoever draws it: a dialog, a panel at the side, the menu on
    a phone. Their components only say what they are. */
 [data-slot="dialog-content"],
@@ -619,6 +628,18 @@
 }
 .canvas-area-name {
   background: color-mix(in oklch, var(--ground) 20%, var(--ink-1));
+}
+/* Out of sight, what a window shows goes on, but isn't drawn: its animations,
+   its map and its live picture wait until it is near the screen again. */
+.canvas-window > .canvas-page {
+  content-visibility: auto;
+}
+/* While the view moves (data-gliding), the canvas is one picture that the
+   graphics card moves, and while a thing is dragged, so is it: nothing in it
+   is painted again at each frame. */
+.desk[data-gliding] .react-flow__viewport,
+.desk .react-flow__node.dragging {
+  will-change: transform;
 }
 /* While the canvas or something on it moves, the pages in the windows don't
    take the mouse: a frame would keep the movement to itself. */

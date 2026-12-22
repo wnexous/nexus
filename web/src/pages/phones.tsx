@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Environment, type Phone, type Phones, type PhoneState } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { painter } from '@/lib/picture'
 
 // who names a driver in the words of the page.
 function who(actor: string, agents: Agent[]) {
@@ -278,33 +279,23 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     let ws: WebSocket
     let retry: number
     let stopped = false
-    let shown = 0
-    let arrived = 0
+    const paint = painter(
+      () => canvas.current,
+      () => setDrawn(true),
+    )
     const connect = () => {
       ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/phones/${slug}`)
       ws.binaryType = 'blob'
       socket.current = ws
       ws.onopen = () => setConnected(true)
-      ws.onmessage = async (message) => {
+      ws.onmessage = (message) => {
         if (typeof message.data === 'string') {
           const told = JSON.parse(message.data) as PhoneState | { error: string }
           if ('error' in told) toast.error(told.error)
           else setState(told)
           return
         }
-        const n = ++arrived
-        const picture = await createImageBitmap(message.data as Blob)
-        const c = canvas.current
-        if (c && n > shown) {
-          shown = n // a picture that was slow to open doesn't cover a newer one
-          if (c.width !== picture.width || c.height !== picture.height) {
-            c.width = picture.width
-            c.height = picture.height
-          }
-          c.getContext('2d')?.drawImage(picture, 0, 0)
-          setDrawn(true)
-        }
-        picture.close()
+        paint.show(message.data as Blob)
       }
       ws.onclose = () => {
         setConnected(false)
@@ -315,6 +306,7 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     connect()
     return () => {
       stopped = true
+      paint.stop()
       clearTimeout(retry)
       ws.close()
     }

@@ -11,7 +11,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  useViewport,
+  useViewportStore,
   type Viewport,
   ViewportPortal,
 } from '@xyflow/react'
@@ -47,7 +47,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { AgentForm } from '@/components/agent-form'
@@ -76,9 +76,11 @@ import { EnvironmentForm } from '@/pages/environments'
 import { kinds as environmentKinds } from '@/pages/environments/kinds'
 import { PhoneForm } from '@/pages/phones'
 import { hash, Looks, markColors } from '@/lib/marks'
+import { type Mice, newMice } from '@/lib/mice'
 import { minimiseOwn, openOwn } from '@/lib/own'
 import { fullAt, fullHash, onOpenWindow, openWindow, sizeOf, thingOf } from '@/lib/places'
 import { useWaiting } from '@/lib/questions'
+import { useSame } from '@/lib/same'
 import { useThings } from '@/lib/things'
 import { isOpen, turnState, useNow } from '@/lib/turns'
 
@@ -133,15 +135,16 @@ const around = (spots: Box[]): Box => {
   return { x, y, w: Math.max(...spots.map((s) => s.x + s.w)) - x, h: Math.max(...spots.map((s) => s.y + s.h)) - y }
 }
 
-// Board is what the windows and notes do through the canvas.
+// Board is what the windows and notes do through the canvas, with functions
+// that stay the same, and what they show of it. What moves with the mouse
+// isn't here: each window would be drawn again with it.
 type Board = {
-  names: (path: string) => string
+  titles: Map<string, string> // of the windows, by their addresses
   save: (id: number, patch: Patch) => void // what a person did, to be undone
   adjust: (id: number, patch: Patch) => void // what isn't: where a window went, a text as it is written
   remove: (id: number) => void
   sizing: (id: number, rect: Rect | null, done?: boolean) => void
   pointer: (screen: { x: number; y: number } | null) => void
-  moving: boolean
   full: number | null // the window that takes the whole screen, only here
   fill: (id: number | null) => void
   go: (path: string) => void // to anything of Nexus, from a window
@@ -158,6 +161,7 @@ type Board = {
 }
 const BoardOf = createContext<Board | null>(null)
 const useBoard = () => useContext(BoardOf)!
+const useZoom = () => useViewportStore((s) => s.transform[2])
 
 type Known = { windows: Section[]; sections: Section[] }
 
@@ -191,6 +195,8 @@ function Stage({ windows, sections }: Known) {
   const [peers, setPeers] = useState<Map<string, CanvasPeer>>(new Map())
   const [acted, setActed] = useState<{ key: number; who: string; x: number; y: number }[]>([])
   const [following, setFollowing] = useState('')
+  const [mice] = useState(newMice)
+  const views = useRef(new Map<string, CanvasPeer['view']>()) // where each of the others looks
   const [moving, setMoving] = useState(false)
   const [access, setAccess] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -256,6 +262,30 @@ function Stage({ windows, sections }: Known) {
 
   // Far away, what a window shows is not for the mouse: the window is.
   const away = (zoom: number) => stage.current?.toggleAttribute('data-far', zoom < FAR)
+  // While the view moves, the canvas is one picture that the graphics card
+  // moves (data-gliding, in index.css). It is drawn at the zoom it had when
+  // that began: much nearer or farther it is drawn again, so that it is
+  // neither blurred nor of more points than the screen has. It ends a little
+  // after the view stops, as a wheel stops between two turns.
+  const gliding = useRef({ zoom: 0, timer: 0 })
+  const glide = (zoom: number | null) => {
+    const g = gliding.current
+    window.clearTimeout(g.timer)
+    if (zoom === null) {
+      g.timer = window.setTimeout(() => {
+        g.zoom = 0
+        stage.current?.removeAttribute('data-gliding')
+      }, 200)
+      return
+    }
+    if (g.zoom && zoom < g.zoom * 1.5 && g.zoom < zoom * 1.5) return
+    const again = g.zoom !== 0
+    g.zoom = zoom
+    const on = () => void (g.zoom && stage.current?.setAttribute('data-gliding', ''))
+    if (!again) return on()
+    stage.current?.removeAttribute('data-gliding')
+    requestAnimationFrame(() => requestAnimationFrame(on)) // one frame without it
+  }
   // Where this browser looked last, or all there is the first time.
   const fitted = useRef(false)
   useEffect(() => {
@@ -298,7 +328,10 @@ function Stage({ windows, sections }: Known) {
     switch (m.type) {
       case 'hello': {
         const you = m.you as string
-        setPeers(new Map((m.peers as CanvasPeer[]).filter((p) => p.id !== you).map((p) => [p.id, p])))
+        const there = (m.peers as CanvasPeer[]).filter((p) => p.id !== you)
+        setPeers(new Map(there.map((p) => [p.id, p])))
+        mice.start(there)
+        views.current = new Map(there.map((p) => [p.id, p.view]))
         client.invalidateQueries({ queryKey: ['canvas'] }) // what changed while it was away
         break
       }
@@ -316,15 +349,12 @@ function Stage({ windows, sections }: Known) {
         if (follow.current === m.id) setFollowing('')
         break
       case 'cursor':
-      case 'view': {
-        const id = m.id as string
-        setPeers((all) => {
-          const p = all.get(id)
-          return p ? new Map(all).set(id, { ...p, [m.type as string]: m[m.type as string] as never }) : all
-        })
-        if (m.type === 'view' && follow.current === id) look(m.view as CanvasPeer['view'])
+        mice.move(m.id as string, m.cursor as CanvasPeer['cursor'])
         break
-      }
+      case 'view':
+        views.current.set(m.id as string, m.view as CanvasPeer['view'])
+        if (follow.current === m.id) look(m.view as CanvasPeer['view'])
+        break
       case 'drag': {
         const moved = new Map((m.items as (Box & { id: number })[]).map((i) => [String(i.id), i]))
         for (const id of busy.current) moved.delete(id)
@@ -506,6 +536,7 @@ function Stage({ windows, sections }: Known) {
     if (full === id) return
     const h = height === null ? null : Math.max(180, Math.min(TALLEST, height + TITLE))
     setTall((all) => {
+      if ((all.get(id) ?? null) === h) return all
       const next = new Map(all)
       if (h === null) next.delete(id)
       else next.set(id, h)
@@ -723,28 +754,27 @@ function Stage({ windows, sections }: Known) {
     ]
   }
 
-  const board: Board = {
-    names,
+  const does = useSame({
     save,
     adjust,
     remove,
     sizing,
     pointer,
-    moving,
-    full,
     fill,
-    go: (path) => navigate(path),
+    go: (path: string) => void navigate(path),
     press,
-    tall,
     measured,
     see: show,
     edit,
     discard,
     listen: held.listen,
     zoom,
-    naming,
     name: setNaming,
-  }
+  })
+  // The same names are the same map, however many times what has them came.
+  const named = JSON.stringify([...new Set([...items.values()].filter((i) => i.kind === 'window').map((i) => i.path))].map((path) => [path, names(path)]))
+  const titles = useMemo(() => new Map(JSON.parse(named) as [string, string][]), [named])
+  const board: Board = useMemo(() => ({ ...does, titles, full, tall, naming }), [does, titles, full, tall, naming])
   // What was made here opens at once.
   const added = (list: 'browsers' | 'phones' | 'environments') => (slug: string) => {
     client.invalidateQueries({ queryKey: [list] })
@@ -859,16 +889,19 @@ function Stage({ windows, sections }: Known) {
           onSelectionDragStart={(_, all) => dragStart(all)}
           onSelectionDrag={(_, all) => all[0] && dragging(all[0])}
           onSelectionDragStop={dragStop}
-          onMoveStart={(e) => {
+          onMoveStart={(e, v) => {
+            glide(v.zoom)
             window.clearTimeout(resting.current)
             setMoving(true)
             if (e && follow.current) setFollowing('') // who moves on their own stops following
           }}
           onMove={(_, v) => {
             away(v.zoom)
+            glide(v.zoom)
             often('view', () => send({ type: 'view', ...middle(v) }), 120)
           }}
           onMoveEnd={(e, v) => {
+            glide(null)
             // Between two turns of the wheel the zoom goes on: a window that
             // came under the mouse must not take the next one.
             window.clearTimeout(resting.current)
@@ -900,11 +933,7 @@ function Stage({ windows, sections }: Known) {
                   ))}
                 </svg>
               )}
-              {others
-                .filter((p) => p.cursor)
-                .map((p) => (
-                  <Cursor key={p.id} x={p.cursor!.x} y={p.cursor!.y} name={p.name} color={colorOf(p.who)} />
-                ))}
+              <Others mice={mice} people={others.map((p) => ({ id: p.id, name: p.name, color: colorOf(p.who) }))} />
               {acted.map((a) => (
                 <Cursor key={a.key} x={a.x} y={a.y} name={nameOf(a.who)} color={colorOf(a.who)} agent />
               ))}
@@ -961,7 +990,7 @@ function Stage({ windows, sections }: Known) {
                       onClick={() => {
                         if (following === p.id) return setFollowing('')
                         setFollowing(p.id)
-                        look(p.view)
+                        look(views.current.get(p.id))
                       }}
                     >
                       <Mark name={p.who} size={24} />
@@ -1100,9 +1129,18 @@ function Lines({ lines }: { lines: { key: string; from: Box; to: Box; color: str
   )
 }
 
+// Others are the mice of the other people on the canvas.
+function Others({ mice, people }: { mice: Mice; people: { id: string; name: string; color: string }[] }) {
+  const at = useSyncExternalStore(mice.watch, mice.all)
+  return people.map((p) => {
+    const cursor = at.get(p.id)
+    return cursor && <Cursor key={p.id} {...cursor} name={p.name} color={p.color} />
+  })
+}
+
 // Cursor is someone's mouse, the same size at any zoom.
 function Cursor({ x, y, name, color, agent }: { x: number; y: number; name: string; color: string; agent?: boolean }) {
-  const { zoom } = useViewport()
+  const zoom = useZoom()
   return (
     <div className="absolute top-0 left-0 transition-transform duration-75 ease-linear" style={{ transform: `translate(${x}px, ${y}px) scale(${1 / zoom})`, transformOrigin: '0 0' }}>
       <MousePointer2 className="size-5 drop-shadow" style={{ color, fill: color }} />
@@ -1136,6 +1174,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
     }
   }, [item])
   const full = board.full === item.id
+  const name = board.titles.get(item.path) ?? item.path
   const height = board.tall.get(item.id)
   const adjust = useRef(board.adjust)
   const go = useRef(board.go)
@@ -1218,13 +1257,13 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
     <Edges item={item} width={280} height={180} />
     <div
       ref={shell}
-      className={`canvas-window glass-float flex size-full flex-col overflow-hidden rounded-2xl text-foreground ${selected ? 'ring-1 ring-paper/40' : ''}`}
+      className={`canvas-window glass-window flex size-full flex-col overflow-hidden rounded-2xl text-foreground ${selected ? 'ring-1 ring-paper/40' : ''}`}
     >
       <div
         className={`flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-3 ${full ? 'nodrag' : item.pinned ? '' : 'canvas-handle cursor-grab active:cursor-grabbing'}`}
         onDoubleClick={() => board.fill(full ? null : item.id)}
       >
-        <span className="min-w-0 truncate text-sm font-medium">{board.names(item.path)}</span>
+        <span className="min-w-0 truncate text-sm font-medium">{name}</span>
         <span className="nodrag ml-auto flex shrink-0 items-center">
           {!full && (item.fit || height !== undefined) && (
             <IconButton
@@ -1255,8 +1294,8 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
           <IconButton label={t('Close the window')} icon={X} className="size-7" onClick={() => board.remove(item.id)} />
         </span>
       </div>
-      <div className="relative min-h-0 flex-1">
-        <iframe ref={frame} src={src} loading="lazy" title={board.names(item.path)} onLoad={watch} className="nodrag nowheel size-full border-0 bg-transparent" />
+      <div className="canvas-page relative min-h-0 flex-1">
+        <iframe ref={frame} src={src} loading="lazy" title={name} onLoad={watch} className="nodrag nowheel size-full border-0 bg-transparent" />
         {!full && <Cover item={item} />}
         {!there && <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 -mt-2.5 -ml-2.5 size-5 animate-spin text-muted-foreground" />}
       </div>
@@ -1333,7 +1372,7 @@ function Colors({ item }: { item: CanvasItem }) {
 // goes along when it is moved, by its name. The rest of it is the canvas.
 function AreaNode({ data, selected }: NodeProps<ItemNode>) {
   const board = useBoard()
-  const { zoom } = useViewport()
+  const zoom = useZoom()
   const item = data.item
   const writing = board.naming === item.id
   // The name is read from afar too.
