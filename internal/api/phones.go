@@ -201,6 +201,31 @@ func (s *Server) startPhone(_ http.ResponseWriter, r *http.Request) (any, error)
 	return s.phones.State(slug), nil
 }
 
+// takePhone makes the person the driver of a phone; givePhone ends it, and
+// tells the agent that waits.
+func (s *Server) takePhone(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return s.handPhone(r, s.phones.Take)
+}
+
+func (s *Server) givePhone(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return s.handPhone(r, s.phones.Give)
+}
+
+func (s *Server) handPhone(r *http.Request, do func(slug string)) (any, error) {
+	if caller.Agent(r.Context()) != "" {
+		return nil, fail(http.StatusForbidden, "only a person does this")
+	}
+	slug := r.PathValue("slug")
+	if err := s.phoneAllowed(r, slug); err != nil {
+		return nil, err
+	}
+	if state := s.phones.State(slug); !state.Running || state.Booting {
+		return nil, fail(http.StatusConflict, "the phone is stopped")
+	}
+	do(slug)
+	return s.phones.State(slug), nil
+}
+
 func (s *Server) stopPhone(_ http.ResponseWriter, r *http.Request) (any, error) {
 	slug := r.PathValue("slug")
 	if err := s.phoneAllowed(r, slug); err != nil {

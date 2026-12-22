@@ -706,7 +706,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
           ) : mine ? (
             <>
               <Sign kind="live" />
-              <span>{t('You are in control. It goes back by itself if you leave or do nothing for 2 minutes.')}</span>
+              <span>{t('With you. It goes back by itself if you leave or stop for 2 minutes.')}</span>
               <span className="ml-auto flex flex-wrap items-center gap-2">
                 {current?.waiting && noteField(t('Note (optional)'))}
                 <Button size="sm" disabled={give.isPending} onClick={() => give.mutate()}>
@@ -717,7 +717,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
           ) : driver ? (
             <>
               <Sign kind="reading" />
-              <span>{t('{name} is driving. To use it, click the page and take control.', { name: who(driver, agents) })}</span>
+              <span>{t('{name} is using it.', { name: who(driver, agents) })}</span>
               <Button size="sm" variant="outline" className="ml-auto" disabled={take.isPending} onClick={() => setAsking({ then: () => {} })}>
                 {t('Take over')}
               </Button>
@@ -725,7 +725,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
           ) : (
             <>
               <Sign kind="new" />
-              <span className="text-muted-foreground">{t('No one is driving. Click the page to use it.')}</span>
+              <span className="text-muted-foreground">{t('Free. Click the screen to use it.')}</span>
             </>
           )}
         </div>

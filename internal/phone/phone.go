@@ -9,6 +9,7 @@ package phone
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"regexp"
@@ -34,7 +35,8 @@ const (
 	User = "user"
 
 	idleTime  = 30 * time.Minute // without use, a phone stops by itself
-	driveTime = 2 * time.Minute  // a person who touched it keeps it this long
+	driveTime = 2 * time.Minute  // whoever acted in it keeps it this long
+	leaveTime = 15 * time.Second // a person who doesn't watch it any more, this long
 	bootTime  = 3 * time.Minute
 	pullTime  = 15 * time.Minute // the first phone of a server downloads Android
 	callTime  = 30 * time.Second
@@ -75,6 +77,7 @@ type Phone struct {
 	used     time.Time
 	driver   string // who acted last: an agent as agent:<slug>, or User
 	drove    time.Time
+	waiting  string    // the agent, by its slug, to tell when the person gives it back
 	elements []Element // of the last screen read, by number
 	viewers  map[*Viewer]bool
 	film     *film              // while someone watches its video
@@ -98,8 +101,9 @@ func (m *Manager) get(slug string) *Phone {
 type State struct {
 	Running bool   `json:"running"`
 	Booting bool   `json:"booting"`
-	Driver  string `json:"driver"`  // who acted last, while it counts: agent:<slug> or user
-	Viewers int    `json:"viewers"` // people watching it
+	Driver  string `json:"driver"`            // who acted last, while it counts: agent:<slug> or user
+	Waiting string `json:"waiting,omitempty"` // the slug of the agent that waits for the person
+	Viewers int    `json:"viewers"`           // people watching it
 }
 
 // State tells how a phone is now.
@@ -107,7 +111,7 @@ func (m *Manager) State(slug string) State {
 	p := m.get(slug)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := State{Running: p.running, Booting: p.booting, Viewers: len(p.viewers)}
+	s := State{Running: p.running, Booting: p.booting, Waiting: p.waiting, Viewers: len(p.viewers)}
 	if time.Since(p.drove) < driveTime {
 		s.Driver = p.driver
 	}
@@ -269,8 +273,9 @@ func (m *Manager) Stop(ctx context.Context, slug, who string) error {
 		return err
 	}
 	p.mu.Lock()
-	p.running, p.elements, p.driver = false, nil, ""
+	p.running, p.elements = false, nil
 	p.mu.Unlock()
+	m.release(p)
 	m.Changed(slug)
 	log.Printf("phone %s: stopped by %s", slug, who)
 	return nil
@@ -306,10 +311,15 @@ func (m *Manager) ready(ctx context.Context, slug, who string) (*Phone, db.Phone
 	}
 	p := m.get(slug)
 	p.mu.Lock()
-	running, driver, drove := p.running && !p.booting, p.driver, p.drove
+	running := p.running && !p.booting
+	refused := who != User && p.driver == User && time.Since(p.drove) < driveTime
+	if refused {
+		p.waiting = strings.TrimPrefix(who, "agent:")
+	}
 	p.mu.Unlock()
-	if who != User && driver == User && time.Since(drove) < driveTime {
-		return nil, row, c, Mistake("the owner is using this phone right now. Don't wait: end your turn, or do something else, and try again later")
+	if refused {
+		m.stated(p)
+		return nil, row, c, Mistake(fmt.Sprintf("the owner is using this phone now. Don't try again: you get an event phone.%s.returned when they give it back. End your turn, or go on with something else.", slug))
 	}
 	if !running {
 		if err := m.Start(ctx, slug, who); err != nil {
@@ -321,7 +331,7 @@ func (m *Manager) ready(ctx context.Context, slug, who string) (*Phone, db.Phone
 	p.driver, p.drove, p.used = who, time.Now(), time.Now()
 	p.mu.Unlock()
 	if changed {
-		m.Changed(slug)
+		m.stated(p)
 	}
 	return p, row, c, nil
 }
@@ -348,15 +358,19 @@ func (m *Manager) Screenshot(ctx context.Context, slug, who string) ([]byte, err
 }
 
 // Run keeps the phones until ctx ends: it learns which were left running and
-// stops the ones nobody uses.
+// stops the ones nobody uses, and gives back the ones whose person is gone.
 func (m *Manager) Run(ctx context.Context) error {
 	m.find(ctx)
-	tick := time.NewTicker(time.Minute)
+	tick, look := time.NewTicker(time.Minute), time.NewTicker(5*time.Second)
 	defer tick.Stop()
+	defer look.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-look.C:
+			m.settle(time.Now())
+			continue
 		case <-tick.C:
 		}
 		m.mu.Lock()
@@ -409,6 +423,56 @@ func (m *Manager) find(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// Take makes the person the driver of a phone, and Give ends it.
+func (m *Manager) Take(slug string) { m.taken(m.get(slug)) }
+
+func (m *Manager) Give(slug string) {
+	p := m.get(slug)
+	p.mu.Lock()
+	theirs := p.driver == User
+	p.mu.Unlock()
+	if theirs {
+		m.release(p)
+	}
+}
+
+// settle lets go of the phones whose driver did nothing for a while, or is a
+// person who watches it no more: who watches sees it, and an agent that
+// waits is told.
+func (m *Manager) settle(now time.Time) {
+	m.mu.Lock()
+	var left []*Phone
+	for _, p := range m.phones {
+		p.mu.Lock()
+		if p.driver != "" && (now.Sub(p.drove) >= driveTime || p.driver == User && len(p.viewers) == 0 && now.Sub(p.used) >= leaveTime) {
+			left = append(left, p)
+		}
+		p.mu.Unlock()
+	}
+	m.mu.Unlock()
+	for _, p := range left {
+		m.release(p)
+	}
+}
+
+// release leaves a phone with nobody, and tells the agent that waits for it.
+func (m *Manager) release(p *Phone) {
+	p.mu.Lock()
+	agent := p.waiting
+	p.driver, p.waiting = "", ""
+	p.mu.Unlock()
+	if agent != "" {
+		told, _ := json.Marshal(map[string]string{"phone": p.slug,
+			"what": "The owner is done with the phone. That doesn't prove that what you needed happened: read the screen with phone_read before going on."})
+		if _, err := m.q.CreateEvent(context.Background(), db.CreateEventParams{
+			EventType: "phone." + p.slug + ".returned", Context: string(told), Agents: []string{agent}, Source: "phone:" + p.slug,
+		}); err != nil {
+			log.Printf("phone %s: telling %s that it was given back: %v", p.slug, agent, err)
+		}
+	}
+	m.stated(p)
 }
 
 // Changed tells the web app that a phone changed.

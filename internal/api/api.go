@@ -290,6 +290,8 @@ func (s *Server) routes() []route {
 		{"POST /api/phones/{slug}/start", s.startPhone, all},
 		{"POST /api/phones/{slug}/stop", s.stopPhone, all},
 		{"POST /api/phones/{slug}/act", s.actPhone, all},
+		{"POST /api/phones/{slug}/take", s.takePhone, all},
+		{"POST /api/phones/{slug}/give", s.givePhone, all},
 		{"GET /api/phones/{slug}/screenshot", s.phoneScreenshot, all},
 		{"GET /api/browsers", s.listBrowsers, all},
 		{"POST /api/browsers", s.createBrowser, all},

@@ -346,6 +346,7 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     if (agent && !(await ask(t('{name} is using this phone. Take over?', { name: who(agent, agents) })))) return
     then()
   }
+  const hand = useMutation({ mutationFn: (what: 'give' | 'take') => api<PhoneState>('POST', `/phones/${slug}/${what}`), onSuccess: setState })
   // Where on the screen a point of the picture is, whatever size it is shown at.
   const point = (e: { clientX: number; clientY: number }) => {
     const c = canvas.current!
@@ -423,15 +424,21 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
           </>
         ) : driver === 'user' ? (
           <>
-            <Sign kind="live" /> {t('You are using it. An agent waits 2 minutes after your last touch.')}
+            <Sign kind="live" /> <span>{t('With you. It goes back by itself if you leave or stop for 2 minutes.')}</span>
+            <Button size="sm" className="ml-auto shrink-0" disabled={hand.isPending} onClick={() => hand.mutate('give')}>
+              {state.waiting ? t('Give back to {name}', { name: who(state.waiting, agents) }) : t('Give back')}
+            </Button>
           </>
         ) : agent ? (
           <>
-            <Sign kind="reading" /> {t('{name} is using it. Touching it takes over.', { name: who(agent, agents) })}
+            <Sign kind="reading" /> <span>{t('{name} is using it.', { name: who(agent, agents) })}</span>
+            <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={hand.isPending} onClick={() => guard(() => hand.mutate('take'))}>
+              {t('Take over')}
+            </Button>
           </>
         ) : (
           <>
-            <Sign kind="new" /> <span className="text-muted-foreground">{t('No one is using it. Click the screen to touch it.')}</span>
+            <Sign kind="new" /> <span className="text-muted-foreground">{t('Free. Click the screen to use it.')}</span>
           </>
         )}
         </div>

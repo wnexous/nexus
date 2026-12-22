@@ -767,14 +767,15 @@ logins and files stay. Nexus talks to it with adb on that server, where its port
 loopback: the server needs Docker, adb and the kernel's binder module. The first phone of a server
 downloads Android. A phone uses up to 4 GB of its server's memory while on, and stops by itself
 after 30 minutes with nobody acting in it or watching it. There is no Play Store: apps come from
-APKs. Typing with act takes only ASCII. Whoever acted last is its driver for 2 minutes: an agent gets 409
-while a person is.
+APKs. Typing with act takes only ASCII. Whoever acted last is its driver, until they do nothing for 2
+minutes; a person, until they give it back too, or stop watching it. An agent gets 409 while a person
+is, and, when they are done, an event phone.<slug>.returned.
 
 GET /api/phones
 : {phones, image (the Android a new phone runs), memory}. Each phone has slug, name, description
   (for agents: what it is for), environment, port (of its adb, on that server), width, height, dpi,
   enabled, agents (who may use it), all_agents and state: {running, booting, driver ("", user or
-  agent:<slug>), viewers}.
+  agent:<slug>), waiting (the agent that waits for the person to give it back), viewers}.
 
 POST /api/phones
 : {slug, name, description, environment (an SSH environment's slug), width (720 if not given),
@@ -806,6 +807,13 @@ POST /api/phones/{slug}/act
   packages that open from the launcher); install {file (an APK of the files, up to 20 MB) or url
   (an APK's address, downloaded by the phone's server)}. ref is a number of the last screen read.
   An agent may act only in a phone it was given.
+
+POST /api/phones/{slug}/take
+: Makes the person the driver, as touching it does. Only for people. Answers its state.
+
+POST /api/phones/{slug}/give
+: The person is done: an agent may use it, and the one that waits is told. Only for people. Answers
+  its state.
 
 GET /api/phones/{slug}/screenshot
 : A PNG of the screen. 409 if it is stopped.

@@ -437,6 +437,7 @@ export type PhoneState = {
   running: boolean
   booting: boolean
   driver: string // "", user or agent:<slug>: who acted last, while it counts
+  waiting?: string // the agent that waits for the person to give it back
   viewers: number
 }
 

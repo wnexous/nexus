@@ -84,6 +84,17 @@ func TestPhones(t *testing.T) {
 	if s := list.Phones[1].State; !s.Running || s.Driver != "user" {
 		t.Errorf("after acting: %+v", s)
 	}
+	// The person gives it back, and takes it again.
+	c.do("POST", "/api/phones/zap/give", nil, 200, nil)
+	c.do("GET", "/api/phones", nil, 200, &list)
+	if s := list.Phones[1].State; !s.Running || s.Driver != "" {
+		t.Errorf("given back: %+v", s)
+	}
+	var state phone.State
+	c.do("POST", "/api/phones/zap/take", nil, 200, &state)
+	if state.Driver != "user" {
+		t.Errorf("taken: %+v", state)
+	}
 	// A person's look at the screen, as the page's previews, takes nothing.
 	c.do("PUT", "/api/phones/zap", object{"name": "Zap", "all_agents": true, "enabled": true}, 204, nil)
 	c.do("POST", "/api/phones/zap/stop", nil, 204, nil)
@@ -94,6 +105,7 @@ func TestPhones(t *testing.T) {
 		t.Errorf("after a look: %+v", s)
 	}
 	c.do("POST", "/api/phones/zap/stop", nil, 204, nil)
+	c.do("POST", "/api/phones/zap/give", nil, 409, nil)
 	c.do("GET", "/api/phones", nil, 200, &list)
 	if list.Phones[1].State.Running {
 		t.Errorf("after stopping: %+v", list.Phones[1].State)
