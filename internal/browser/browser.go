@@ -85,7 +85,7 @@ func New(pool *pgxpool.Pool, url, token string) *Manager {
 		return nil
 	}
 	return &Manager{url: strings.TrimRight(url, "/"), token: token, pool: pool, q: db.New(pool),
-		client: &http.Client{Timeout: 30 * time.Second}, open: map[string]*Browser{}}
+		client: &http.Client{}, open: map[string]*Browser{}}
 }
 
 // AllowLocal is for tests: pages that are in the address itself (data:) and
@@ -94,15 +94,19 @@ func (m *Manager) AllowLocal() { m.local = true }
 
 // host calls the browsers' host.
 func (m *Manager) host(ctx context.Context, method, path string, into any) error {
-	return m.send(ctx, method, path, nil, into)
+	return m.send(ctx, method, path, nil, 0, into)
 }
 
-// send calls the browsers' host with a body.
-func (m *Manager) send(ctx context.Context, method, path string, body io.Reader, into any) error {
-	req, err := http.NewRequestWithContext(ctx, method, m.url+path, body)
+// send calls the browsers' host with a body of size bytes. It has 30 seconds
+// to answer, and one more for each megabyte it is sent.
+func (m *Manager) send(ctx context.Context, method, path string, body io.Reader, size int64, into any) error {
+	within, cancel := context.WithTimeout(ctx, 30*time.Second+time.Duration(size>>20)*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(within, method, m.url+path, body)
 	if err != nil {
 		return err
 	}
+	req.ContentLength = size
 	req.Header.Set("Authorization", "Bearer "+m.token)
 	resp, err := m.client.Do(req)
 	if err != nil {
@@ -117,6 +121,9 @@ func (m *Manager) send(ctx context.Context, method, path string, body io.Reader,
 	if resp.StatusCode != http.StatusOK {
 		var e struct{ Error string }
 		json.Unmarshal(answer, &e)
+		if resp.StatusCode == http.StatusInsufficientStorage {
+			return Mistake(e.Error)
+		}
 		return fmt.Errorf("the browsers' host answered %d: %s", resp.StatusCode, e.Error)
 	}
 	if into != nil {

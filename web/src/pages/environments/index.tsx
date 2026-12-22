@@ -230,7 +230,7 @@ function About() {
     ],
     [
       'Files',
-      'The agent copies files of any type, up to 20 MB, between the Nexus files and the environment, with ssh_upload and ssh_download. The copy replaces whatever is at the destination. The paths of these copies start from the home, not from the working folder.',
+      'The agent copies files of any type between the Nexus files and the environment, with ssh_upload (any size) and ssh_download (up to 300 MB). The copy replaces whatever is at the destination. The paths of these copies start from the home, not from the working folder.',
     ],
     [
       'Install engine',

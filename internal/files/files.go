@@ -28,7 +28,7 @@ const (
 	MaxMedia = 20 << 20
 	// MaxLarge is the largest file kept as it comes, without holding it
 	// whole: a long video brought from a server.
-	MaxLarge = 200 << 20
+	MaxLarge = 300 << 20
 	// MaxList is the most files a list shows.
 	MaxList = 500
 	// appendTries is how many times to append while others change the file.

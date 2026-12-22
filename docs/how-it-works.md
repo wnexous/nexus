@@ -76,7 +76,7 @@ An environment is a Linux machine that Nexus reaches over SSH. Nexus logs in wit
 - **Commands are jobs.** A command runs on the server by itself, in `~/.nexus/jobs/<id>`, so it outlives its call, its turn and a restart of Nexus.
   - The call waits up to 2 minutes for it. Past that, or in the background, its result comes as an event `ssh.<server>.result`.
   - A job is killed after 24 hours, or when its turn is stopped.
-- **Moving files.** `ssh_upload` and `ssh_download` copy files of up to 20 MB between Nexus's files and the server.
+- **Moving files.** `ssh_upload` copies a file of any size from Nexus's files to the server, and `ssh_download` brings one of up to 300 MB.
 
 ## Browsers
 

@@ -700,7 +700,7 @@ POST /api/browsers/{slug}/act
   60 strokes and 4000 points, with button left, right or none (only going over the points);
   size {width, height, mobile}, which gives the current tab's page another size,
   as 390 by 844 with mobile for a phone, and loads it again; upload {ref, file}, which puts a file
-  of the files (up to 20 MB) in a file field, ref being the field or the button that chooses the
+  of the files (up to 300 MB) in a file field, ref being the field or the button that chooses the
   file, or none for the one file field of the page, even a hidden one (behind a drop zone); close {tab; without it, the whole browser}. ref is a number of the last page
   you got. It acts in the caller's own tab, and read with tab goes to another. An agent may act only
   in a browser it was given, and gets 409 while a person or another agent uses that tab; it closes
@@ -873,7 +873,7 @@ the rest, Arquivos: work, deliverables, files/skills/, files/perfis/ (the profil
 files/whatsapp/<slug>/ (the media that arrives on WhatsApp). Nothing is written outside the two
 folders. Everyone reads and writes everywhere else, except an agent in a memory plugged into it to
 read only. A text file has up to 100,000 bytes, and media up to 20 MB, except what an agent brings
-from a server with ssh_download, up to 200 MB. Until 2026-12-15 the folders
+from a server with ssh_download, up to 300 MB. Until 2026-12-15 the folders
 were agents/, cards/, shared/, skills/ and whatsapp/: Nexus moved them when it started, and an old
 path that isn't found says where it went.
 

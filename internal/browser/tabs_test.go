@@ -253,6 +253,19 @@ func TestTabs(t *testing.T) {
 	if shot, err := b.Screenshot(ctx, User, banco.n); err != nil || len(shot) < 1000 {
 		t.Fatalf("the picture of a tab at rest: %d bytes %v", len(shot), err)
 	}
+	// Who closes its only tab is left with none, and takes no other, even one
+	// that is free; who has another of its own goes on in it.
+	act(User, Action{Kind: "open", URL: page("Da pessoa"), NewTab: true})
+	free := b.at[User].n
+	b.Give(ctx, free, "")
+	const bia = "agent:bia"
+	act(bia, Action{Kind: "open", URL: page("Da bia"), NewTab: true})
+	has(act(bia, Action{Kind: "close", Tab: b.at[bia].n}), "is closed, and you have none now", "Da pessoa")
+	if t2 := b.tab(free); t2.driver != "" || t2.agent != "" || b.at[bia] != nil {
+		t.Fatalf("closing a tab took another: %+v", b.State().Tabs)
+	}
+	act(ana, Action{Kind: "open", URL: page("Mais uma"), NewTab: true})
+	has(act(ana, Action{Kind: "close", Tab: b.at[ana].n}), "* Banco")
 	// Any number at once has an end.
 	for n := len(b.State().Tabs); n < MaxTabs; n++ {
 		act(ana, Action{Kind: "open", URL: page("Mais"), NewTab: true})

@@ -97,6 +97,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("%s --version said nothing", cfg.Chrome)
 	}
 	h.version = fields[len(fields)-1]
+	os.RemoveAll(filepath.Join(cfg.Data, "tmp", "uploads")) // of pages that closed with the host
 	for _, dir := range []string{"profiles", "cache", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(cfg.Data, dir), 0o700); err != nil {
 			return err
@@ -230,11 +231,18 @@ func (h *Host) health(w http.ResponseWriter, _ *http.Request) {
 	stat, _ := os.ReadFile("/sys/fs/cgroup/memory.stat")
 	out.Memory = max(0, number("/sys/fs/cgroup/memory.current")-idleFiles(string(stat)))
 	out.MemoryLimit = number("/sys/fs/cgroup/memory.max")
-	var st syscall.Statfs_t
-	if syscall.Statfs(h.cfg.Data, &st) == nil {
-		out.DiskFree = int64(st.Bavail) * st.Bsize
-	}
+	out.DiskFree, _ = h.diskFree()
 	answer(w, http.StatusOK, out)
+}
+
+// diskFree is how many bytes the disk with the browsers' data still takes,
+// if the system tells.
+func (h *Host) diskFree() (int64, bool) {
+	var st syscall.Statfs_t
+	if syscall.Statfs(h.cfg.Data, &st) != nil {
+		return 0, false
+	}
+	return int64(st.Bavail) * st.Bsize, true
 }
 
 func number(path string) int64 {
@@ -600,8 +608,12 @@ func (c *chrome) stop() {
 	}
 }
 
-// MaxUpload is the most a file put in a page may have.
-const MaxUpload = 20 << 20
+// MaxUpload is the most a file put in a page may have: a long video.
+const MaxUpload = 300 << 20
+
+// spareDisk is what a file put in a page leaves free in the disk, which the
+// browsers' logins are in too.
+const spareDisk = 2 << 30
 
 // uploadsKept is how long a file put in a page stays in the host: a page
 // reads it when the form is sent, which is soon after.
@@ -615,15 +627,15 @@ func (h *Host) upload(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusBadRequest, map[string]string{"error": "invalid file name"})
 		return
 	}
-	root := filepath.Join(h.cfg.Data, "tmp", "uploads", slug)
-	if old, err := os.ReadDir(root); err == nil {
-		for _, e := range old {
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > uploadsKept {
-				os.RemoveAll(filepath.Join(root, e.Name()))
-			}
-		}
+	if r.ContentLength > MaxUpload {
+		answer(w, http.StatusRequestEntityTooLarge, map[string]string{"error": fmt.Sprintf("a file has up to %d MB", MaxUpload>>20)})
+		return
 	}
-	dir, err := os.MkdirTemp(mkdir(root), "")
+	if free, ok := h.diskFree(); ok && free-max(0, r.ContentLength) < spareDisk {
+		answer(w, http.StatusInsufficientStorage, map[string]string{"error": fmt.Sprintf("the browsers' disk has %d MB free, too little for this file", free>>20)})
+		return
+	}
+	dir, err := os.MkdirTemp(mkdir(filepath.Join(h.cfg.Data, "tmp", "uploads", slug)), "")
 	if err != nil {
 		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -645,6 +657,7 @@ func (h *Host) upload(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	time.AfterFunc(uploadsKept, func() { os.RemoveAll(dir) })
 	answer(w, http.StatusOK, map[string]string{"path": path})
 }
 

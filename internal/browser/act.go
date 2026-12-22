@@ -1,12 +1,12 @@
 package browser
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -43,9 +43,11 @@ type Action struct {
 	Strokes [][]float64 `json:"strokes"`
 	Button  string      `json:"button"` // left, which is the default, right or none
 	// Of an upload: the path of a file of the files, and what it has, which
-	// whoever asks reads, since the files are theirs to read.
-	File    string `json:"file"`
-	Content []byte `json:"-"`
+	// whoever asks opens, since the files are theirs to read. It goes as it
+	// comes: a long video isn't held whole.
+	File    string    `json:"file"`
+	Content io.Reader `json:"-"`
+	Size    int64     `json:"-"`
 }
 
 // Act does something in a browser as who, a person or an agent, and returns
@@ -193,11 +195,19 @@ func (b *Browser) closeTab(ctx context.Context, who string, n int) (string, erro
 			return "", err
 		}
 	}
+	// It goes on in another tab of its own, and takes no other: who closes
+	// its tab is often done.
 	t, err := b.mine(ctx, who, false)
-	if err == nil {
-		err = b.drive(ctx, t, who)
+	own := err == nil
+	if slug, isAgent := strings.CutPrefix(who, "agent:"); own && isAgent {
+		b.mu.Lock()
+		own = t.agent == slug
+		b.mu.Unlock()
 	}
-	if err != nil {
+	if own {
+		own = b.drive(ctx, t, who) == nil
+	}
+	if !own {
 		return fmt.Sprintf("ok, tab %d is closed, and you have none now: browser_open gives you one. tabs: %s", n, b.list(nil, who)), nil
 	}
 	text, err := b.text(ctx, t, who, 0, pageChars)
@@ -835,11 +845,11 @@ func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) erro
 		return err
 	}
 	name := path.Base(strings.TrimSpace(a.File))
-	if a.File == "" || len(a.Content) == 0 {
+	if a.File == "" || a.Content == nil || a.Size == 0 {
 		return Mistake("give file, the path of a file of the files that has something in it")
 	}
-	if len(a.Content) > host.MaxUpload {
-		return Mistake(fmt.Sprintf("%s has %d MB; a page gets files of up to %d MB", a.File, len(a.Content)>>20, host.MaxUpload>>20))
+	if a.Size > host.MaxUpload {
+		return Mistake(fmt.Sprintf("%s has %d MB; a page gets files of up to %d MB", a.File, a.Size>>20, host.MaxUpload>>20))
 	}
 	var found struct {
 		Result struct {
@@ -890,7 +900,7 @@ func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) erro
 	var kept struct {
 		Path string `json:"path"`
 	}
-	if err := b.m.send(ctx, http.MethodPut, "/v1/browsers/"+b.slug+"/upload?name="+url.QueryEscape(name), bytes.NewReader(a.Content), &kept); err != nil {
+	if err := b.m.send(ctx, http.MethodPut, "/v1/browsers/"+b.slug+"/upload?name="+url.QueryEscape(name), a.Content, a.Size, &kept); err != nil {
 		return err
 	}
 	b.m.record(b.slug, who, "upload", t.url, what+" "+name)

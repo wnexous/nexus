@@ -117,7 +117,7 @@ func init() {
 		tool{
 			name: "browser_upload", effect: outside, needs: "browser", args: browserUploadArgs{},
 			check: "browser_read shows the page as it is now: read it to see whether the page shows the file.",
-			def:   `{"type":"function","function":{"name":"browser_upload","description":"Put a file of the files in a file field of the page, as if it had been chosen on a computer: a résumé in a job application, a photo, a document. ref is the number of the field, or of the button or link that chooses the file, since pages often hide the field behind one; without ref, it goes in the one file field of the page, even a hidden one, as behind a drop zone that has no number. Up to 20 MB. It answers with the page as it is then.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"ref":{"type":"integer","description":"the number of the file field or of its button (optional: without it, the one file field of the page)"},"file":{"type":"string","description":"the path of a file in the files, like files/cv/curriculo.pdf"}},"required":["browser","file"]}}}`,
+			def:   `{"type":"function","function":{"name":"browser_upload","description":"Put a file of the files in a file field of the page, as if it had been chosen on a computer: a résumé in a job application, a photo, a document, a long video. ref is the number of the field, or of the button or link that chooses the file, since pages often hide the field behind one; without ref, it goes in the one file field of the page, even a hidden one, as behind a drop zone that has no number. Up to 300 MB. It answers with the page as it is then.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"ref":{"type":"integer","description":"the number of the file field or of its button (optional: without it, the one file field of the page)"},"file":{"type":"string","description":"the path of a file in the files, like files/cv/curriculo.pdf"}},"required":["browser","file"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserUploadArgs) (string, error) {
 				return t.browserUpload(ctx, a)
 			}),
@@ -270,14 +270,15 @@ func (t *turn) browserUpload(ctx context.Context, a browserUploadArgs) (string, 
 	if refused, err := t.mine(ctx, a.Browser); refused != "" || err != nil {
 		return refused, err
 	}
-	f, err := t.files.Media(ctx, a.File)
+	f, err := t.files.Open(ctx, a.File)
 	var mistake files.Mistake
 	if errors.As(err, &mistake) {
 		return "error: " + err.Error(), nil
 	} else if err != nil {
 		return "", err
 	}
-	return t.browserAct(ctx, a.Browser, browser.Action{Kind: "upload", Ref: a.Ref, File: a.File, Content: f.Content})
+	defer f.Close()
+	return t.browserAct(ctx, a.Browser, browser.Action{Kind: "upload", Ref: a.Ref, File: a.File, Content: f, Size: f.Size})
 }
 
 func (t *turn) browserSee(ctx context.Context, slug, save string) (string, error) {

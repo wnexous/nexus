@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"regexp"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"nexus/internal/browser/host"
 	"nexus/internal/db"
 	"nexus/internal/db/dbtest"
 )
@@ -57,7 +61,7 @@ func TestUpload(t *testing.T) {
 		return n
 	}
 	cv := []byte("%PDF-1.4 curriculo da ana")
-	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Anexar currículo"), File: "files/cv/ana.pdf", Content: cv})
+	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Anexar currículo"), File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +69,7 @@ func TestUpload(t *testing.T) {
 		t.Fatalf("the page didn't get the file:\n%s", text)
 	}
 	var mistake Mistake
-	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Outros documentos"), File: "files/cv/ana.pdf", Content: cv}); !errors.As(err, &mistake) {
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Outros documentos"), File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))}); !errors.As(err, &mistake) {
 		t.Fatalf("with two file fields around, %v", err)
 	}
 	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: ref("Anexar currículo"), File: "files/cv/vazio.pdf"}); !errors.As(err, &mistake) {
@@ -73,16 +77,33 @@ func TestUpload(t *testing.T) {
 	}
 	// Without a number, it goes in the one file field of the page, hidden
 	// behind a drop zone that has no number; with three, it asks which.
-	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: cv}); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "3 file fields") {
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))}); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "3 file fields") {
 		t.Fatalf("with three file fields on the page, %v", err)
 	}
 	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(dropPage)}); err != nil {
 		t.Fatal(err)
 	}
-	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: cv})
+	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))})
 	if err != nil || !strings.Contains(text, "got ana.pdf") {
 		t.Fatalf("the drop zone didn't get the file: %v\n%s", err, text)
 	}
+	// A long video goes whole, and one over the limit doesn't go at all.
+	const long = 230 << 20
+	text, err = m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/video.mp4", Content: io.LimitReader(zeros{}, long), Size: long})
+	if err != nil || !strings.Contains(text, fmt.Sprintf("got video.mp4 %d", long)) {
+		t.Fatalf("the page didn't get the long video: %v\n%s", err, text)
+	}
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/video.mp4", Content: zeros{}, Size: host.MaxUpload + 1}); !errors.As(err, &mistake) {
+		t.Fatalf("with a file over the limit, %v", err)
+	}
+}
+
+// zeros has zeros without end.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }
 
 // A drop zone: a box of text, its file field hidden inside a shadow root.
@@ -92,6 +113,6 @@ const dropPage = `<!doctype html><html lang=en><meta charset=utf-8><title>Apply<
 <script>
 const root = zone.attachShadow({mode: 'open'})
 root.innerHTML = '<slot></slot><input type=file accept=.pdf hidden>'
-root.querySelector('input').addEventListener('change', (e) => out.textContent = 'got ' + e.target.files[0].name)
+root.querySelector('input').addEventListener('change', (e) => out.textContent = 'got ' + e.target.files[0].name + ' ' + e.target.files[0].size)
 </script>
 </body></html>`
