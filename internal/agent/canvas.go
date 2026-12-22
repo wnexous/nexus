@@ -94,7 +94,7 @@ func init() {
 		tool{
 			name: "canvas_note", effect: outside, needs: "canvas.change", args: canvasNoteArgs{},
 			check: "canvas_read shows what is on the canvas: look for the note there.",
-			def:   `{"type":"function","function":{"name":"canvas_note","description":"Put a note of text on the canvas, or with id change one that is there. Without x and y a new one goes to the right of all there is; it is 260 by 180 if not given.","parameters":{"type":"object","properties":{"id":{"type":"integer","description":"the number of a note to change (optional)"},"text":{"type":"string"},"color":{"type":"string","enum":["","yellow","green","blue","pink","purple"]},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}}`,
+			def:   `{"type":"function","function":{"name":"canvas_note","description":"Put a note of text on the canvas, or with id change one that is there. Without x and y a new one goes to the right of all there is; it is 260 by 180 if not given.","parameters":{"type":"object","properties":{"id":{"type":"integer","description":"the number of a note to change (optional)"},"text":{"type":"string"},"color":{"type":"string","enum":["","white","yellow","orange","red","pink","purple","indigo","blue","teal","green","lime"]},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}}`,
 			run: with(func(ctx context.Context, t *turn, a canvasNoteArgs) (string, error) {
 				fields := map[string]any{"text": a.Text, "color": a.Color, "x": a.X, "y": a.Y, "w": a.W, "h": a.H}
 				if a.ID > 0 {
@@ -110,7 +110,7 @@ func init() {
 		tool{
 			name: "canvas_area", effect: outside, needs: "canvas.change", args: canvasAreaArgs{},
 			check: "canvas_read shows what is on the canvas: look for the area there.",
-			def:   `{"type":"function","function":{"name":"canvas_area","description":"Put a named area on the canvas, a colored ground behind windows and notes that groups those in it, or with id change one that is there. To group what is there, give x, y, w and h that go around it, with some room. It is 1200 by 800 if not given.","parameters":{"type":"object","properties":{"id":{"type":"integer","description":"the number of an area to change (optional)"},"name":{"type":"string"},"color":{"type":"string","enum":["","yellow","green","blue","pink","purple"]},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}}`,
+			def:   `{"type":"function","function":{"name":"canvas_area","description":"Put a named area on the canvas, a colored ground behind windows and notes that groups those in it, or with id change one that is there. To group what is there, give x, y, w and h that go around it, with some room. It is 1200 by 800 if not given.","parameters":{"type":"object","properties":{"id":{"type":"integer","description":"the number of an area to change (optional)"},"name":{"type":"string"},"color":{"type":"string","enum":["","white","yellow","orange","red","pink","purple","indigo","blue","teal","green","lime"]},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}}`,
 			run: with(func(ctx context.Context, t *turn, a canvasAreaArgs) (string, error) {
 				fields := map[string]any{"text": a.Name, "color": a.Color, "x": a.X, "y": a.Y, "w": a.W, "h": a.H}
 				if a.ID > 0 {

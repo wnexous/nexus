@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlarmClock, Brain, ChevronRight, ListChecks, Map as MapIcon, MessageSquare, Pencil, X } from 'lucide-react'
+import { AlarmClock, Brain, ChevronRight, ListChecks, Map as MapIcon, MessageSquare, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -9,7 +9,6 @@ import { Empty, Info } from '@/components/form'
 import { IconButton } from '@/components/icon-button'
 import { AgentSwitch } from '@/components/agent-switch'
 import { Memory } from '@/components/memory'
-import { AgentForm } from '@/components/agent-form'
 import { useProfiles } from '@/lib/profiles'
 import { TurnControls, TurnLine } from '@/components/turn'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -34,7 +33,6 @@ export default function AgentPage() {
   const [search] = useSearchParams()
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const agent = agents.data?.find((a) => a.slug === slug)
-  const [editing, setEditing] = useState(false)
   const at = tabs.find((x) => x.tab === search.get('tab'))?.tab ?? 'chat'
   const tall = useTall()
 
@@ -64,10 +62,8 @@ export default function AgentPage() {
       <div className="ml-auto flex items-center">
         <TurnControls agent={agent} />
         <IconButton label={t('Map')} icon={MapIcon} to={`/map?sel=${encodeURIComponent('agent:' + agent.slug)}`} />
-        <IconButton label={t('Edit')} icon={Pencil} onClick={() => setEditing(true)} />
         <AgentSwitch agent={agent} />
       </div>
-      {editing && <AgentForm agent={agent} onClose={() => setEditing(false)} />}
     </header>
   )
   if (at === 'chat')

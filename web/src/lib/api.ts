@@ -405,7 +405,7 @@ export type CanvasItem = {
   kind: 'window' | 'note' | 'area'
   path: string // of a window
   text: string // of a note; of an area, its name
-  color: '' | 'yellow' | 'green' | 'blue' | 'pink' | 'purple'
+  color: '' | 'white' | 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'indigo' | 'blue' | 'teal' | 'green' | 'lime'
   x: number
   y: number
   w: number

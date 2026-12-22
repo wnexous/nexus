@@ -531,25 +531,60 @@
   background: oklch(0.3 0.006 260);
   color: var(--paper);
 }
+.note-white {
+  --ground: oklch(0.95 0.004 90);
+  background: var(--ground);
+  color: #1b1b1c;
+}
 .note-yellow {
-  background: oklch(0.86 0.09 92);
+  --ground: oklch(0.86 0.09 92);
+  background: var(--ground);
   color: #1d1a10;
 }
-.note-green {
-  background: oklch(0.82 0.08 155);
-  color: #0f1d15;
+.note-orange {
+  --ground: oklch(0.8 0.1 62);
+  background: var(--ground);
+  color: #22160c;
 }
-.note-blue {
-  background: oklch(0.8 0.07 240);
-  color: #0f1622;
+.note-red {
+  --ground: oklch(0.72 0.13 25);
+  background: var(--ground);
+  color: #220d0b;
 }
 .note-pink {
-  background: oklch(0.82 0.08 0);
+  --ground: oklch(0.82 0.08 0);
+  background: var(--ground);
   color: #22101a;
 }
 .note-purple {
-  background: oklch(0.78 0.08 300);
+  --ground: oklch(0.78 0.08 300);
+  background: var(--ground);
   color: #1a1024;
+}
+.note-indigo {
+  --ground: oklch(0.68 0.11 275);
+  background: var(--ground);
+  color: #0e1026;
+}
+.note-blue {
+  --ground: oklch(0.8 0.07 240);
+  background: var(--ground);
+  color: #0f1622;
+}
+.note-teal {
+  --ground: oklch(0.79 0.08 195);
+  background: var(--ground);
+  color: #0b1c1d;
+}
+.note-green {
+  --ground: oklch(0.82 0.08 155);
+  background: var(--ground);
+  color: #0f1d15;
+}
+.note-lime {
+  --ground: oklch(0.86 0.11 122);
+  background: var(--ground);
+  color: #161d0c;
 }
 /* An area is only its ground, its edges and its name: the rest of it is the
    canvas, to be dragged and clicked. */
@@ -562,27 +597,12 @@
 .canvas-area.note-plain {
   --ground: var(--paper);
 }
-.canvas-area.note-yellow {
-  --ground: oklch(0.86 0.09 92);
-}
-.canvas-area.note-green {
-  --ground: oklch(0.82 0.08 155);
-}
-.canvas-area.note-blue {
-  --ground: oklch(0.8 0.07 240);
-}
-.canvas-area.note-pink {
-  --ground: oklch(0.82 0.08 0);
-}
-.canvas-area.note-purple {
-  --ground: oklch(0.78 0.08 300);
-}
-.canvas-area {
+.canvas-area[class*='note-'] {
   background: color-mix(in oklch, var(--ground) 9%, transparent);
   border: 1.5px solid color-mix(in oklch, var(--ground) 30%, transparent);
   color: var(--ground);
 }
-.canvas-area-chosen {
+.canvas-area.canvas-area-chosen {
   border-color: color-mix(in oklch, var(--ground) 75%, transparent);
 }
 .canvas-area-name {
@@ -590,6 +610,35 @@
 }
 /* While the canvas or something on it moves, the pages in the windows don't
    take the mouse: a frame would keep the movement to itself. */
-.canvas-moving iframe {
+.canvas-moving iframe,
+.canvas-moving .canvas-note textarea {
   pointer-events: none;
+}
+/* Far away (data-far), or while Ctrl is held (data-held), a window or a note
+   is a card: the mouse takes it by any point, and the wheel zooms over it. */
+.canvas-cover {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.desk:is([data-far], [data-held='grab']) .canvas-cover {
+  pointer-events: auto;
+}
+.desk:is([data-far], [data-held='grab']) .canvas-note textarea {
+  pointer-events: none;
+}
+/* While the space is held, the mouse takes the canvas, over what is on it. */
+.canvas-hand {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: none;
+  cursor: grab;
+  touch-action: none;
+}
+.canvas-hand:active {
+  cursor: grabbing;
+}
+.desk[data-held='hand'] .canvas-hand {
+  display: block;
 }

@@ -28,7 +28,7 @@ import (
 // only live, between the browsers that have it open.
 
 // noteColors are the colors a note or an area may have; "" is the plain one.
-var noteColors = []string{"", "yellow", "green", "blue", "pink", "purple"}
+var noteColors = []string{"", "white", "yellow", "orange", "red", "pink", "purple", "indigo", "blue", "teal", "green", "lime"}
 
 // actor is who changes the canvas: agent:<slug>, a person's handle, or api
 // for a token of the API, which is nobody in particular.
@@ -118,7 +118,7 @@ func (in canvasInput) check(kind string) error {
 		return fail(http.StatusBadRequest, "a note has up to 20000 bytes")
 	}
 	if in.Color != nil && !slices.Contains(noteColors, *in.Color) {
-		return fail(http.StatusBadRequest, "color is one of yellow, green, blue, pink, purple, or empty")
+		return fail(http.StatusBadRequest, "color is one of "+strings.Join(noteColors[1:], ", ")+", or empty")
 	}
 	for _, v := range []*float64{in.X, in.Y} {
 		if v != nil && (math.IsNaN(*v) || math.Abs(*v) > 1e7) {

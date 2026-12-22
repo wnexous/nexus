@@ -18,6 +18,7 @@ import {
 import '@xyflow/react/dist/base.css'
 import {
   Bot,
+  Copy,
   FoldVertical,
   Frame,
   Globe,
@@ -29,6 +30,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Redo2,
   Scan,
   Search as SearchIcon,
   Server,
@@ -36,6 +38,7 @@ import {
   Smartphone,
   StickyNote,
   Trash2,
+  Undo2,
   UserCheck,
   X,
   ZoomIn,
@@ -54,6 +57,7 @@ import { finding, type Group, Search } from '@/components/search'
 import type { Section } from '@/components/settings-window'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ContextMenu, type MenuAction } from '@/components/ui/menu'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -61,11 +65,13 @@ import { type Agent, api, type Browsers, type Canvas, type CanvasItem, type Canv
 import { GAP, type Guide, isIn, type Rect as Box, snap, type Spot } from '@/lib/arrange'
 import { type Patch, useItems } from '@/lib/desk'
 import type { Told } from '@/lib/frame'
+import { useHeld } from '@/lib/held'
 import { t } from '@/lib/i18n'
 import { type Shortcut, shortcutOf } from '@/lib/keys'
 import { useVersion } from '@/lib/version'
 import { BrowserForm } from '@/pages/browsers'
 import { EnvironmentForm } from '@/pages/environments'
+import { kinds as environmentKinds } from '@/pages/environments/kinds'
 import { PhoneForm } from '@/pages/phones'
 import { hash, Looks, markColors } from '@/lib/marks'
 import { fullAt, fullHash, onOpenWindow, openWindow, thingOf } from '@/lib/places'
@@ -99,7 +105,19 @@ const TALLEST = 6000
 const TITLE = 36
 
 const VIEW = 'nexus.canvas.view' // where this browser was looking
-const noteColors: CanvasItem['color'][] = ['', 'yellow', 'green', 'blue', 'pink', 'purple']
+const noteColors: CanvasItem['color'][] = ['', 'white', 'yellow', 'orange', 'red', 'pink', 'purple', 'indigo', 'blue', 'teal', 'green', 'lime']
+// From here on away, what a window shows can't be read: it is a card.
+const FAR = 0.4
+const REST = 450 // ms without the wheel until a zoom is over
+
+// thingAt is what a window shows that has a form to edit it, if it is one.
+const editable = ['agents', 'browsers', 'phones', 'environments'] as const
+type Editable = { list: (typeof editable)[number]; slug: string }
+function thingAt(item: CanvasItem): Editable | null {
+  const [, first, slug] = item.path.split(/[?#]/)[0].split('/')
+  const list = editable.find((x) => x === first)
+  return item.kind === 'window' && list && slug ? { list, slug } : null
+}
 
 // What is over what, on the canvas: the areas under all, the smaller ones
 // over those they are in, then the lines, the windows and notes, and what is
@@ -138,6 +156,10 @@ type Board = {
   tall: Map<number, number> // how high the windows that tell it would be
   measured: (id: number, height: number | null) => void
   see: (item: CanvasItem) => void
+  edit: (item: CanvasItem) => void // the form of what a window shows
+  discard: (item: CanvasItem) => void // remove, asking first if it has what was written
+  listen: (win: Window) => () => void // to the keys held in a window
+  zoom: (e: WheelEvent, at: { x: number; y: number }) => void // the canvas, by a wheel turned in a window
   naming: number | null // the area whose name is being written
   name: (id: number | null) => void
 }
@@ -162,6 +184,7 @@ function Stage({ windows, sections }: Known) {
   const flow = useReactFlow<ItemNode>()
   const looks = useContext(Looks)
   const stage = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLSpanElement>(null) // where the right button's menu opens from
   const canvas = useQuery({ queryKey: ['canvas'], queryFn: () => api<Canvas>('GET', '/canvas') })
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const browsers = useQuery({ queryKey: ['browsers'], queryFn: () => api<Browsers>('GET', '/browsers') })
@@ -180,7 +203,10 @@ function Stage({ windows, sections }: Known) {
   const [searching, setSearching] = useState(false)
   const [adding, setAdding] = useState<'agent' | 'browser' | 'phone' | 'environment'>()
   const [naming, setNaming] = useState<number | null>(null)
+  const [editing, setEditing] = useState<(Editable & { back: number | null }) | null>(null)
+  const [clicked, setClicked] = useState<{ id: number | null; x: number; y: number }>({ id: null, x: 0, y: 0 }) // by the right button
   const [guides, setGuides] = useState<Guide[]>([])
+  const resting = useRef(0) // until a zoom by the wheel is over
   const busy = useRef(new Set<string>()) // what this browser drags or resizes now
   const socket = useRef<WebSocket | null>(null)
   const follow = useRef('')
@@ -244,6 +270,8 @@ function Stage({ windows, sections }: Known) {
     })
   }, [items, tall])
 
+  // Far away, what a window shows is not for the mouse: the window is.
+  const away = (zoom: number) => stage.current?.toggleAttribute('data-far', zoom < FAR)
   // Where this browser looked last, or all there is the first time.
   const fitted = useRef(false)
   useEffect(() => {
@@ -252,7 +280,9 @@ function Stage({ windows, sections }: Known) {
     const kept = localStorage.getItem(VIEW)
     if (kept) {
       try {
-        flow.setViewport(JSON.parse(kept) as Viewport)
+        const view = JSON.parse(kept) as Viewport
+        flow.setViewport(view)
+        stage.current?.toggleAttribute('data-far', view.zoom < FAR)
         return
       } catch {
         /* a view that can't be read: all there is, then */
@@ -515,13 +545,15 @@ function Stage({ windows, sections }: Known) {
     return { x: -v.x / v.zoom, y: -v.y / v.zoom, w: (box?.width ?? 0) / v.zoom, h: (box?.height ?? 0) / v.zoom }
   }
   // A new area goes around what is chosen, or in the middle of what is seen.
-  const area = () => {
+  const area = (where?: { x: number; y: number }) => {
     const chosen = nodes.filter((n) => n.selected && n.type !== 'area').map(spotOf)
     const view = seen()
     const at =
       chosen.length > 1
         ? around(chosen.map((s) => ({ x: s.x - GAP, y: s.y - GAP, w: s.w + 2 * GAP, h: s.h + 2 * GAP })))
-        : { x: view.x + view.w * 0.2, y: view.y + view.h * 0.2, w: Math.max(300, view.w * 0.6), h: Math.max(200, view.h * 0.6) }
+        : where
+          ? { ...where, w: Math.max(300, view.w * 0.4), h: Math.max(200, view.h * 0.4) }
+          : { x: view.x + view.w * 0.2, y: view.y + view.h * 0.2, w: Math.max(300, view.w * 0.6), h: Math.max(200, view.h * 0.6) }
     create({ kind: 'area', text: '', color: 'blue', ...at }).then((item) => item && setNaming(item.id))
   }
 
@@ -595,6 +627,115 @@ function Stage({ windows, sections }: Known) {
     return () => window.removeEventListener('keydown', down)
   }, [])
 
+  // The keys that are held, and the wheel, over the canvas and its windows.
+  const held = useHeld(stage, () => !!at || !!document.querySelector('[role="dialog"], [role="menu"]'))
+  const zoom = (e: WheelEvent, where: { x: number; y: number }) => {
+    const { deltaX, deltaY, deltaMode, ctrlKey, metaKey } = e
+    stage.current
+      ?.querySelector('.react-flow__pane')
+      ?.dispatchEvent(new WheelEvent('wheel', { clientX: where.x, clientY: where.y, deltaX, deltaY, deltaMode, ctrlKey, metaKey, bubbles: true, cancelable: true }))
+  }
+  const zooms = useRef(zoom)
+  useEffect(() => {
+    zooms.current = zoom
+  })
+  useEffect(() => {
+    // Two fingers on a note zoom the canvas, and not the page around it.
+    const el = stage.current
+    const wheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !(e.target as Element).closest('.nowheel')) return
+      e.preventDefault()
+      e.stopPropagation()
+      zooms.current(e, { x: e.clientX, y: e.clientY })
+    }
+    el?.addEventListener('wheel', wheel, { capture: true, passive: false })
+    return () => el?.removeEventListener('wheel', wheel, { capture: true })
+  }, [])
+  // With the space held, the mouse takes the canvas, over anything on it.
+  const hand = useRef<{ x: number; y: number; view: Viewport } | null>(null)
+
+  const edit = (item: CanvasItem) => {
+    const thing = thingAt(item)
+    if (!thing) return
+    // A window on the whole screen is over everything: it comes back after.
+    if (full !== null) navigate('/')
+    setEditing({ ...thing, back: full })
+  }
+  const edited = (list: Editable['list'], message?: string) => {
+    client.invalidateQueries({ queryKey: [list] })
+    if (message) toast.success(message)
+    if (editing?.back) fill(editing.back)
+    setEditing(null)
+  }
+  const discard = (item: CanvasItem) =>
+    (item.kind === 'note' && item.text.trim() ? ask(t('Delete this note?')) : Promise.resolve(true)).then((yes) => yes && remove(item.id))
+
+  // What the right button offers, by what is under it.
+  const under = clicked.id === null ? undefined : items.get(clicked.id)
+  const several = nodes.filter((n) => n.selected && n.type !== 'area').length > 1
+  const pin = (item: CanvasItem): MenuAction => ({
+    label: item.pinned ? t('Unpin') : t('Pin'),
+    icon: item.pinned ? PinOff : Pin,
+    onSelect: () => save(item.id, { pinned: !item.pinned }),
+  })
+  const together: MenuAction[] = several ? [{ label: t('Area around what is chosen'), icon: Frame, onSelect: () => area() }] : []
+  const offered = (item?: CanvasItem): MenuAction[] => {
+    switch (item?.kind) {
+      case 'window': {
+        const height = tall.get(item.id)
+        return [
+          ...(thingAt(item) ? [{ label: t('Edit'), icon: Pencil, onSelect: () => edit(item) }] : []),
+          { label: t('See up close'), icon: Scan, keys: t('double click'), onSelect: () => show(item) },
+          { label: t('Full screen'), icon: Maximize2, onSelect: () => fill(item.id) },
+          ...(item.fit || height !== undefined
+            ? [
+                {
+                  label: item.fit ? t('Choose the height') : t('As high as what it shows'),
+                  icon: FoldVertical,
+                  onSelect: () => save(item.id, item.fit ? { fit: false } : { fit: true, h: height ?? item.h }),
+                },
+              ]
+            : []),
+          pin(item),
+          ...together,
+          'separator',
+          { label: t('Close the window'), icon: X, onSelect: () => remove(item.id) },
+        ]
+      }
+      case 'note':
+        return [
+          { label: t('See up close'), icon: Scan, onSelect: () => show(item) },
+          {
+            label: t('Duplicate'),
+            icon: Copy,
+            onSelect: () => create({ kind: 'note', text: item.text, color: item.color, x: item.x + GAP, y: item.y + GAP, w: item.w, h: item.h }),
+          },
+          pin(item),
+          ...together,
+          'separator',
+          { label: t('Delete the note'), icon: Trash2, danger: true, onSelect: () => discard(item) },
+        ]
+      case 'area':
+        return [
+          { label: t('Rename'), icon: Pencil, keys: t('double click'), onSelect: () => setNaming(item.id) },
+          { label: t('Go to the area'), icon: Scan, onSelect: () => show(item) },
+          pin(item),
+          'separator',
+          { label: t('Delete the area'), icon: Trash2, danger: true, onSelect: () => remove(item.id) },
+        ]
+    }
+    return [
+      { label: t('Open a window'), icon: Plus, keys: 'Ctrl+K', onSelect: () => setSearching(true) },
+      { label: t('Note here'), icon: StickyNote, keys: t('double click'), onSelect: () => note(clicked) },
+      several ? together[0] : { label: t('Area here'), icon: Frame, onSelect: () => area(clicked) },
+      'separator',
+      { label: t('Undo'), icon: Undo2, keys: 'Ctrl+Z', onSelect: () => desk.undo() },
+      { label: t('Redo'), icon: Redo2, keys: 'Ctrl+Shift+Z', onSelect: () => desk.redo() },
+      'separator',
+      { label: t('See everything'), icon: Scan, onSelect: () => flow.fitView({ padding: 0.15, maxZoom: 1, duration: 250 }) },
+    ]
+  }
+
   const board: Board = {
     names,
     save,
@@ -610,6 +751,10 @@ function Stage({ windows, sections }: Known) {
     tall,
     measured,
     see: show,
+    edit,
+    discard,
+    listen: held.listen,
+    zoom,
     naming,
     name: setNaming,
   }
@@ -693,7 +838,20 @@ function Stage({ windows, sections }: Known) {
     <div
       ref={stage}
       className={`desk absolute inset-0 overflow-hidden ${moving ? 'canvas-moving' : ''}`}
-      onPointerMove={(e) => pointer({ x: e.clientX, y: e.clientY })}
+      onPointerMove={(e) => {
+        held.check(e)
+        pointer({ x: e.clientX, y: e.clientY })
+      }}
+      onContextMenu={(e) => {
+        const el = e.target as HTMLElement
+        // The bars, what is open over the canvas and a text that is written
+        // have the browser's own menu.
+        if (!el.closest('.react-flow') || el.closest('.react-flow__panel, .canvas-window[popover], textarea, input')) return
+        e.preventDefault()
+        const id = el.closest<HTMLElement>('.react-flow__node')?.dataset.id
+        setClicked({ id: id ? Number(id) : null, ...flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }) })
+        menu.current?.dispatchEvent(new MouseEvent('contextmenu', { clientX: e.clientX, clientY: e.clientY, bubbles: true, cancelable: true }))
+      }}
       onPointerLeave={() => pointer(null)}
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement).classList.contains('react-flow__pane')) note(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
@@ -714,12 +872,20 @@ function Stage({ windows, sections }: Known) {
           onSelectionDrag={(_, all) => all[0] && dragging(all[0])}
           onSelectionDragStop={dragStop}
           onMoveStart={(e) => {
+            window.clearTimeout(resting.current)
             setMoving(true)
             if (e && follow.current) setFollowing('') // who moves on their own stops following
           }}
-          onMove={(_, v) => often('view', () => send({ type: 'view', ...middle(v) }), 120)}
-          onMoveEnd={(_, v) => {
-            setMoving(false)
+          onMove={(_, v) => {
+            away(v.zoom)
+            often('view', () => send({ type: 'view', ...middle(v) }), 120)
+          }}
+          onMoveEnd={(e, v) => {
+            // Between two turns of the wheel the zoom goes on: a window that
+            // came under the mouse must not take the next one.
+            window.clearTimeout(resting.current)
+            if (e?.type === 'wheel') resting.current = window.setTimeout(() => setMoving(false), REST)
+            else setMoving(false)
             localStorage.setItem(VIEW, JSON.stringify(v))
           }}
           minZoom={0.05}
@@ -729,6 +895,9 @@ function Stage({ windows, sections }: Known) {
           elevateNodesOnSelect={false}
           nodesConnectable={false}
           panOnScroll={false}
+          multiSelectionKeyCode="Shift"
+          panActivationKeyCode={null}
+          zoomActivationKeyCode={null}
           proOptions={{ hideAttribution: true }}
           forceColorMode="dark"
         >
@@ -754,11 +923,26 @@ function Stage({ windows, sections }: Known) {
             </div>
           </ViewportPortal>
 
+          <div
+            className="canvas-hand"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              hand.current = { x: e.clientX, y: e.clientY, view: flow.getViewport() }
+              setFollowing('')
+            }}
+            onPointerMove={(e) => {
+              const from = hand.current
+              if (from) flow.setViewport({ ...from.view, x: from.view.x + e.clientX - from.x, y: from.view.y + e.clientY - from.y })
+            }}
+            onLostPointerCapture={() => (hand.current = null)}
+          />
+
           <Panel position="bottom-center" className="canvas-tools">
             <div className="glass-float flex items-center gap-1 rounded-full p-1.5">
               <WindowMenu groups={openable} />
               <IconButton label={t('Note')} icon={StickyNote} onClick={() => note()} />
-              <IconButton label={t('Area')} icon={Frame} hint={t('Area: a named ground that takes its windows along')} className="max-md:hidden" onClick={area} />
+              <IconButton label={t('Area')} icon={Frame} hint={t('Area: a named ground that takes its windows along')} className="max-md:hidden" onClick={() => area()} />
               <IconButton label={t('Search')} icon={SearchIcon} hint={t('Search: Ctrl+K')} onClick={() => setSearching(true)} />
               <span className="mx-1 h-5 w-px bg-border" />
               <IconButton label={t('Zoom out')} icon={ZoomOut} className="max-md:hidden" onClick={() => flow.zoomOut({ duration: 150 })} />
@@ -840,6 +1024,39 @@ function Stage({ windows, sections }: Known) {
         />
       )}
       {access && <Access agents={agents.data ?? []} given={given} onClose={() => setAccess(false)} />}
+      {editing?.list === 'agents' && agents.data?.some((a) => a.slug === editing.slug) && (
+        <AgentForm agent={agents.data.find((a) => a.slug === editing.slug)} onClose={() => edited('agents')} />
+      )}
+      {editing?.list === 'browsers' && agents.data && browsers.data?.browsers.some((b) => b.slug === editing.slug) && (
+        <BrowserForm
+          browser={browsers.data.browsers.find((b) => b.slug === editing.slug)}
+          agents={agents.data}
+          onSaved={() => edited('browsers', t('Browser saved'))}
+          onClose={() => edited('browsers')}
+        />
+      )}
+      {editing?.list === 'phones' && agents.data && environments.data && phones.data?.phones.some((p) => p.slug === editing.slug) && (
+        <PhoneForm
+          phone={phones.data.phones.find((p) => p.slug === editing.slug)}
+          agents={agents.data}
+          environments={environments.data.filter((e) => e.kind === 'ssh')}
+          onSaved={() => edited('phones', t('Phone saved'))}
+          onClose={() => edited('phones')}
+        />
+      )}
+      {editing?.list === 'environments' && agents.data && environments.data?.some((e) => e.slug === editing.slug && environmentKinds[e.kind]) && (
+        <EnvironmentForm
+          environment={environments.data.find((e) => e.slug === editing.slug)}
+          agents={agents.data}
+          onSaved={() => edited('environments', t('Environment saved'))}
+          onClose={() => edited('environments')}
+        />
+      )}
+      {/* The menu opens at the mouse from here, and not from the canvas itself:
+          on a phone it would take a long touch from what is over it. */}
+      <ContextMenu actions={offered(under)} focusBack={false}>
+        <span ref={menu} className="fixed size-0" aria-hidden />
+      </ContextMenu>
     </div>
   )
 }
@@ -936,11 +1153,13 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
   const press = useRef(board.press)
   const measured = useRef(board.measured)
   const pointer = useRef(board.pointer)
+  const zoom = useRef(board.zoom)
   useEffect(() => {
     adjust.current = board.adjust
     go.current = board.go
     press.current = board.press
     measured.current = board.measured
+    zoom.current = full ? () => {} : board.zoom
     // On the whole screen, the mouse isn't on the canvas.
     pointer.current = full ? () => board.pointer(null) : board.pointer
   })
@@ -983,14 +1202,27 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
   }, [])
   // The mouse over the page is the mouse on the canvas too.
   const watch = () => {
-    const doc = frame.current?.contentDocument
-    doc?.addEventListener('pointermove', (e) => {
-      const f = frame.current
-      if (!f) return
+    const win = frame.current?.contentWindow
+    if (!win) return
+    const on = (e: MouseEvent) => {
+      const f = frame.current!
       const box = f.getBoundingClientRect()
       const scale = box.width / (f.offsetWidth || 1)
-      pointer.current({ x: box.left + e.clientX * scale, y: box.top + e.clientY * scale })
-    })
+      return { x: box.left + e.clientX * scale, y: box.top + e.clientY * scale }
+    }
+    win.addEventListener('pointermove', (e) => frame.current && pointer.current(on(e)))
+    // So are the keys held in it, and two fingers that zoom.
+    board.listen(win)
+    win.addEventListener(
+      'wheel',
+      (e) => {
+        if (!(e.ctrlKey || e.metaKey) || !frame.current) return
+        e.preventDefault()
+        e.stopPropagation()
+        zoom.current(e, on(e))
+      },
+      { capture: true, passive: false },
+    )
   }
   return (
     <>
@@ -1014,6 +1246,7 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
               onClick={() => board.save(item.id, item.fit ? { fit: false } : { fit: true, h: height ?? item.h })}
             />
           )}
+          {thingAt(item) && <IconButton label={t('Edit')} icon={Pencil} className="size-7 text-muted-foreground" onClick={() => board.edit(item)} />}
           {!full && <PinButton item={item} />}
           <IconButton
             label={full ? t('Leave full screen') : t('Full screen')}
@@ -1026,10 +1259,26 @@ function WindowNode({ data, selected }: NodeProps<ItemNode>) {
       </div>
       <div className="relative min-h-0 flex-1">
         <iframe ref={frame} src={src} loading="lazy" title={board.names(item.path)} onLoad={watch} className="nodrag nowheel size-full border-0 bg-transparent" />
+        {!full && <Cover item={item} />}
         {!there && <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 -mt-2.5 -ml-2.5 size-5 animate-spin text-muted-foreground" />}
       </div>
     </div>
     </>
+  )
+}
+
+// Cover makes a card of a window, far away or while Ctrl is held: it is then
+// taken by any point, and two clicks bring it near; on a phone, one.
+function Cover({ item }: { item: CanvasItem }) {
+  const board = useBoard()
+  const mobile = useIsMobile()
+  const see = () => board.see(item)
+  return (
+    <div
+      className={`canvas-cover ${item.pinned ? '' : 'canvas-handle cursor-grab active:cursor-grabbing'}`}
+      onClick={mobile ? see : undefined}
+      onDoubleClick={mobile ? undefined : see}
+    />
   )
 }
 
@@ -1065,16 +1314,21 @@ function PinButton({ item }: { item: CanvasItem }) {
 // Colors is what a note or an area may be.
 function Colors({ item }: { item: CanvasItem }) {
   const board = useBoard()
-  return noteColors.map((c) => (
-    <button
-      key={c || 'plain'}
-      type="button"
-      title={t(c || 'plain')}
-      aria-pressed={item.color === c}
-      className={`note-${c || 'plain'} size-5 rounded-full border border-paper/20 aria-pressed:outline-2 aria-pressed:outline-offset-1 aria-pressed:outline-paper/70`}
-      onClick={() => board.save(item.id, { color: c })}
-    />
-  ))
+  return (
+    <div className="grid grid-cols-6 gap-1.5 px-1 py-0.5">
+      {noteColors.map((c) => (
+        <button
+          key={c || 'plain'}
+          type="button"
+          title={t(c || 'plain')}
+          aria-label={t(c || 'plain')}
+          aria-pressed={item.color === c}
+          className={`note-${c || 'plain'} size-5 rounded-full border border-paper/20 aria-pressed:outline-2 aria-pressed:outline-offset-1 aria-pressed:outline-paper/70`}
+          onClick={() => board.save(item.id, { color: c })}
+        />
+      ))}
+    </div>
+  )
 }
 
 // Area is a named ground behind windows and notes: what has its middle in it
@@ -1146,7 +1400,10 @@ function NoteNode({ data, selected }: NodeProps<ItemNode>) {
     timer.current = window.setTimeout(() => board.adjust(item.id, { text: value }), 400)
   }
   return (
-    <div className={`canvas-note note-${item.color || 'plain'} flex size-full flex-col rounded-2xl px-1 pb-1 shadow-lg ${selected ? 'ring-1 ring-paper/50' : ''}`}>
+    <div className={`canvas-note note-${item.color || 'plain'} flex size-full flex-col rounded-2xl px-1 pb-1 shadow-lg ${selected ? 'ring-1 ring-paper/50' : ''}`}
+      // The text takes no mouse when the note is a card: two clicks bring it near.
+      onDoubleClick={(e) => (e.target as HTMLElement).closest('.desk')?.matches('[data-far], [data-held]') && board.see(item)}
+    >
       <Edges item={item} width={120} height={80} />
       <NodeToolbar isVisible={selected || focused} position={Position.Top} className="glass-pill flex items-center gap-1 p-1">
         <Colors item={item} />
@@ -1155,7 +1412,7 @@ function NoteNode({ data, selected }: NodeProps<ItemNode>) {
           label={t('Delete the note')}
           icon={Trash2}
           className="size-7"
-          onClick={() => (item.text.trim() ? ask(t('Delete this note?')) : Promise.resolve(true)).then((yes) => yes && board.remove(item.id))}
+          onClick={() => board.discard(item)}
         />
       </NodeToolbar>
       <div className={`h-4 shrink-0 ${item.pinned ? '' : 'cursor-grab active:cursor-grabbing'}`} aria-hidden />

@@ -52,7 +52,7 @@ func TestCanvas(t *testing.T) {
 	c.do("POST", "/api/canvas/items", object{"kind": "window", "path": "//evil.example/x"}, 400, nil)
 	c.do("POST", "/api/canvas/items", object{"kind": "window", "path": "https://evil.example"}, 400, nil)
 	c.do("POST", "/api/canvas/items", object{"kind": "window", "path": "/home", "text": "x"}, 400, nil)
-	c.do("POST", "/api/canvas/items", object{"kind": "note", "text": "oi", "color": "red"}, 400, nil)
+	c.do("POST", "/api/canvas/items", object{"kind": "note", "text": "oi", "color": "mauve"}, 400, nil)
 	c.do("POST", "/api/canvas/items", object{"kind": "note", "text": "oi", "w": 10}, 400, nil)
 	c.do("POST", "/api/canvas/items", object{"kind": "frame", "path": "/home"}, 400, nil)
 

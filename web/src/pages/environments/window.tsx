@@ -14,7 +14,8 @@ import { Meter, of, useUsage } from './usage'
 // works there.
 export function EnvironmentWindow() {
   const { slug = '' } = useParams()
-  const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments') })
+  // Its name and address change in the canvas around this window.
+  const environments = useQuery({ queryKey: ['environments'], queryFn: () => api<Environment[]>('GET', '/environments'), refetchInterval: 20_000 })
   const environment = environments.data?.find((e) => e.slug === slug)
   if (environments.isSuccess && !environment) return <Empty>{t('There is no environment {slug}.', { slug })}</Empty>
   return environment ? <Machine environment={environment} /> : null
@@ -28,7 +29,7 @@ function Machine({ environment }: { environment: Environment }) {
   return (
     <div className="grid gap-4 [&>:first-child]:mb-0">
       <WindowHead title={environment.name} left={<span className="mono break-all text-muted-foreground">{kind?.summary(environment)}</span>}>
-        <EnvironmentControls environment={environment} />
+        <EnvironmentControls environment={environment} edits={false} />
       </WindowHead>
 
       {!environment.enabled ? (

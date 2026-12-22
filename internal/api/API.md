@@ -782,7 +782,7 @@ GET /api/canvas
 
 POST /api/canvas/items
 : {kind (window, note or area), path (a window's page, starting with /), text and color (a note's or
-  an area's: yellow, green, blue, pink, purple or empty), x, y, w, h, pinned, fit}. A window is 640 by
+  an area's: white, yellow, orange, red, pink, purple, indigo, blue, teal, green, lime or empty), x, y, w, h, pinned, fit}. A window is 640 by
   480 if not given, a note 260 by 180, an area 1200 by 800; without x and y it goes to the right of all there is. It goes in front. Answers the item.
 
 PUT /api/canvas/items/{id}

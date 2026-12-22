@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 
 // A menu of actions, the same opened by the right button (ContextMenu) or by
 // a button (DropdownMenu), as floating glass.
-export type MenuAction = { label: string; icon: LucideIcon; onSelect: () => void; danger?: boolean; disabled?: boolean } | 'separator'
+export type MenuAction = { label: string; icon: LucideIcon; keys?: string; onSelect: () => void; danger?: boolean; disabled?: boolean } | 'separator'
 
 const content = 'glass-float z-50 min-w-48 overflow-hidden rounded-2xl p-1 text-sm text-paper duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95'
 const item =
@@ -21,21 +21,23 @@ function Items({ actions, kind }: { actions: MenuAction[]; kind: 'context' | 'dr
     ) : (
       <Item key={a.label} className={cn(item, a.danger && danger)} disabled={a.disabled} onSelect={a.onSelect}>
         <a.icon /> {a.label}
+        {a.keys && <span className="ml-auto pl-6 text-xs text-muted-foreground">{a.keys}</span>}
       </Item>
     ),
   )
 }
 
 // ContextMenu opens its actions by the right button, or a long touch, on
-// what it wraps.
-export function ContextMenu({ actions, children, ...props }: { actions: MenuAction[]; children: ReactNode } & ComponentProps<typeof Context.Trigger>) {
+// what it wraps. The focus goes back to where it was, unless focusBack is
+// false, for actions that put it elsewhere.
+export function ContextMenu({ actions, focusBack = true, children, ...props }: { actions: MenuAction[]; focusBack?: boolean; children: ReactNode } & ComponentProps<typeof Context.Trigger>) {
   return (
     <Context.Root modal={false}>
       <Context.Trigger asChild {...props}>
         {children}
       </Context.Trigger>
       <Context.Portal>
-        <Context.Content className={content} collisionPadding={8}>
+        <Context.Content className={content} collisionPadding={8} onCloseAutoFocus={focusBack ? undefined : (e) => e.preventDefault()}>
           <Items actions={actions} kind="context" />
         </Context.Content>
       </Context.Portal>

@@ -37,7 +37,7 @@ function useRefresh() {
 
 // EnvironmentControls are what is done to an environment, wherever it shows:
 // test it, install an engine, change it, delete it, and its switch.
-export function EnvironmentControls({ environment: c }: { environment: Environment }) {
+export function EnvironmentControls({ environment: c, edits = true }: { environment: Environment; edits?: boolean }) {
   const refresh = useRefresh()
   const [editing, setEditing] = useState(false)
   const [installing, setInstalling] = useState(false)
@@ -68,7 +68,7 @@ export function EnvironmentControls({ environment: c }: { environment: Environme
     <div className="flex items-center gap-1">
       <IconButton label={t('Test the connection')} icon={PlugZap} disabled={test.isPending} onClick={() => test.mutate()} />
       {installable.length > 0 && <IconButton label={t('Install engine')} icon={Cpu} onClick={() => setInstalling(true)} />}
-      <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data || !kinds[c.kind]} onClick={() => setEditing(true)} />
+      {edits && <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data || !kinds[c.kind]} onClick={() => setEditing(true)} />}
       <IconButton
         label={t('Delete')}
         icon={Trash2}
