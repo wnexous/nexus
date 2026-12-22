@@ -204,7 +204,7 @@ function Stage({ windows, sections }: Known) {
   const [adding, setAdding] = useState<'agent' | 'browser' | 'phone' | 'environment'>()
   const [naming, setNaming] = useState<number | null>(null)
   const [editing, setEditing] = useState<(Editable & { back: number | null }) | null>(null)
-  const [clicked, setClicked] = useState<{ id: number | null; x: number; y: number }>({ id: null, x: 0, y: 0 }) // by the right button
+  const [clicked, setClicked] = useState<{ id: number | null; x: number; y: number; far: boolean }>({ id: null, x: 0, y: 0, far: false }) // by the right button
   const [guides, setGuides] = useState<Guide[]>([])
   const resting = useRef(0) // until a zoom by the wheel is over
   const busy = useRef(new Set<string>()) // what this browser drags or resizes now
@@ -552,7 +552,7 @@ function Stage({ windows, sections }: Known) {
       chosen.length > 1
         ? around(chosen.map((s) => ({ x: s.x - GAP, y: s.y - GAP, w: s.w + 2 * GAP, h: s.h + 2 * GAP })))
         : where
-          ? { ...where, w: Math.max(300, view.w * 0.4), h: Math.max(200, view.h * 0.4) }
+          ? { x: where.x, y: where.y, w: Math.max(300, view.w * 0.4), h: Math.max(200, view.h * 0.4) }
           : { x: view.x + view.w * 0.2, y: view.y + view.h * 0.2, w: Math.max(300, view.w * 0.6), h: Math.max(200, view.h * 0.6) }
     create({ kind: 'area', text: '', color: 'blue', ...at }).then((item) => item && setNaming(item.id))
   }
@@ -672,6 +672,7 @@ function Stage({ windows, sections }: Known) {
 
   // What the right button offers, by what is under it.
   const under = clicked.id === null ? undefined : items.get(clicked.id)
+  const far = clicked.far // two clicks bring a window near from there, and else give it the whole screen
   const several = nodes.filter((n) => n.selected && n.type !== 'area').length > 1
   const pin = (item: CanvasItem): MenuAction => ({
     label: item.pinned ? t('Unpin') : t('Pin'),
@@ -685,8 +686,8 @@ function Stage({ windows, sections }: Known) {
         const height = tall.get(item.id)
         return [
           ...(thingAt(item) ? [{ label: t('Edit'), icon: Pencil, onSelect: () => edit(item) }] : []),
-          { label: t('See up close'), icon: Scan, keys: t('double click'), onSelect: () => show(item) },
-          { label: t('Full screen'), icon: Maximize2, onSelect: () => fill(item.id) },
+          { label: t('See up close'), icon: Scan, keys: far ? t('double click') : undefined, onSelect: () => show(item) },
+          { label: t('Full screen'), icon: Maximize2, keys: far ? undefined : t('double click'), onSelect: () => fill(item.id) },
           ...(item.fit || height !== undefined
             ? [
                 {
@@ -849,7 +850,7 @@ function Stage({ windows, sections }: Known) {
         if (!el.closest('.react-flow') || el.closest('.react-flow__panel, .canvas-window[popover], textarea, input')) return
         e.preventDefault()
         const id = el.closest<HTMLElement>('.react-flow__node')?.dataset.id
-        setClicked({ id: id ? Number(id) : null, ...flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }) })
+        setClicked({ id: id ? Number(id) : null, far: flow.getZoom() < FAR, ...flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }) })
         menu.current?.dispatchEvent(new MouseEvent('contextmenu', { clientX: e.clientX, clientY: e.clientY, bubbles: true, cancelable: true }))
       }}
       onPointerLeave={() => pointer(null)}
