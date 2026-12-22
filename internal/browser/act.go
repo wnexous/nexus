@@ -1049,7 +1049,12 @@ func (b *Browser) ScreenshotTab(ctx context.Context, n int) ([]byte, error) {
 	var shot struct {
 		Data string `json:"data"`
 	}
-	if err := b.call(ctx, t.session, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 70}, &shot); err != nil {
+	// Chrome puts back the size the page had when it began the picture: one
+	// changed meanwhile would be lost.
+	b.sizing.Lock()
+	err := b.call(ctx, t.session, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 70}, &shot)
+	b.sizing.Unlock()
+	if err != nil {
 		return nil, err
 	}
 	jpeg, err := base64.StdEncoding.DecodeString(shot.Data)
@@ -1203,10 +1208,12 @@ func (b *Browser) resize(ctx context.Context, who string, t *Tab, width, height 
 		}
 		agent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + version + " Mobile Safari/537.36"
 	}
+	b.sizing.Lock()
 	err := errors.Join(
 		b.call(ctx, t.session, "Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": mobile}, nil),
 		b.call(ctx, t.session, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": mobile}, nil),
 	)
+	b.sizing.Unlock()
 	if agent != "" {
 		err = errors.Join(err, b.call(ctx, t.session, "Emulation.setUserAgentOverride", map[string]any{"userAgent": agent, "acceptLanguage": "pt-BR,pt,en"}, nil))
 	}

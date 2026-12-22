@@ -23,6 +23,7 @@ type Browser struct {
 	ua   string // what its Chrome says it is, to say the same as a phone
 
 	acting  sync.Mutex // one thing is done to it at a time, whoever does it
+	sizing  sync.Mutex // held while a page changes size and while its picture is taken
 	keeping sync.Mutex // one look at a time at whether its watchers' pages are open
 
 	mu        sync.Mutex // guards what follows
