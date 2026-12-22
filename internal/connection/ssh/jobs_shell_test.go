@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -123,7 +124,7 @@ func TestClaudeCode(t *testing.T) {
 	}
 	// Only the tools the command needs: this machine may have a Claude Code.
 	bin := t.TempDir()
-	for _, tool := range []string{"sh", "cut", "sort", "head", "cat"} {
+	for _, tool := range []string{"sh", "cut", "sort", "head", "cat", "sleep"} {
 		path, err := exec.LookPath(tool)
 		if err != nil {
 			t.Fatal(err)
@@ -171,6 +172,57 @@ func TestClaudeCode(t *testing.T) {
 	}
 	if _, code := try(ClaudeCode("", "2.1.99", nil), "\n"); code != 7 {
 		t.Errorf("a newer one, by number and not by letters: %d", code)
+	}
+}
+
+// Claude Code stops when the connection it was started on is gone: it would
+// go on with its turn by itself, while Nexus goes on with it in another.
+func TestClaudeCodeHungUp(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if err := os.MkdirAll(home+"/.local/bin", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// It works on whatever becomes of its input, as Claude Code does.
+	fake := "#!/bin/sh\necho $$ > \"$HOME/pid.new\"; mv \"$HOME/pid.new\" \"$HOME/pid\"\nwhile :; do sleep 0.2; done\n"
+	if err := os.WriteFile(home+"/.local/bin/claude", []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The outer shell stands for the server's side of the connection.
+	cmd := exec.Command("sh", "-c", `sh -c "$1" <&3 3<&- & wait`, "sshd", ClaudeCode("", "", nil))
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	in, stdin, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	cmd.ExtraFiles = []*os.File{in}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	in.Close()
+	stdin.WriteString("\n")
+	pid := 0
+	for end := time.Now().Add(10 * time.Second); pid == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if data, err := os.ReadFile(home + "/pid"); err == nil {
+			fmt.Sscan(string(data), &pid)
+		}
+	}
+	if pid == 0 {
+		cmd.Process.Kill()
+		t.Fatal("it didn't start")
+	}
+	defer syscall.Kill(pid, syscall.SIGKILL)
+	time.Sleep(1500 * time.Millisecond)
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("it stopped with its connection open: %v", err)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	for end := time.Now().Add(8 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it goes on without its connection")
+		}
 	}
 }
 

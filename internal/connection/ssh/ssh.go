@@ -312,12 +312,24 @@ func AtLeast(have, want string) bool {
 	return true
 }
 
+// hungUp ends the program that takes this shell's place when the connection
+// it was started on is gone. A server only closes the input of what it ran,
+// and Claude Code then goes on to the end of its turn, with nobody to hear it
+// and with the same turn going on in another process: so a watcher beside it
+// looks whether the server's side of the connection, the shell's parent, is
+// still there. It ends with the program, and holds none of its files.
+const hungUp = `up=$PPID; me=$$
+( while kill -0 "$me" && kill -0 "$up"; do sleep 1 || exit; done
+kill -TERM "$me" && sleep 10 && kill -KILL "$me" ) </dev/null >/dev/null 2>&1 &
+`
+
 // ClaudeCode is the command that starts Claude Code on a server for the
 // Agent SDK, in the folder dir, with args. It first reads variables from its
 // input, a NAME=value on each line up to an empty one, so that an account's
 // token is never on a command line, where others on the machine could read
 // it. It ends with 96 if the folder isn't there, 97 if Claude Code isn't
-// installed, and 98 if it is older than atLeast.
+// installed, and 98 if it is older than atLeast. It stops when the connection
+// is gone.
 func ClaudeCode(dir, atLeast string, args []string) string {
 	var sb strings.Builder
 	sb.WriteString("# nexus-engine claude\n" + claudePath + "\n" + `while IFS= read -r l && [ -n "$l" ]; do export "$l"; done
@@ -334,7 +346,7 @@ func ClaudeCode(dir, atLeast string, args []string) string {
 		sb.WriteString("v=$(claude --version 2>/dev/null | cut -d' ' -f1)\n" +
 			"[ \"$(printf '%s\\n%s\\n' " + quote(atLeast) + " \"$v\" | sort -V | head -n1)\" = " + quote(atLeast) + " ] || { echo \"Claude Code here is $v, older than \"" + quote(atLeast) + " >&2; exit 98; }\n")
 	}
-	sb.WriteString("exec claude")
+	sb.WriteString(hungUp + "exec claude")
 	for _, a := range args {
 		sb.WriteString(" " + quote(a))
 	}
