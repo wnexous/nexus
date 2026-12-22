@@ -82,7 +82,7 @@ export function PhoneList() {
           <>
             <p>
               {t(
-                'Each phone is a real Android (redroid, Android 14) in a container on one of the environments, with its apps, logins and files kept in a volume of its own: they stay after stopping, restarting and a deploy. The agent reads the screen as text, with what can be touched numbered, so it works with a model that cannot see images; it also sees the screen as a picture when it needs to. You watch it live, as video, and touch it with the mouse as if it were a finger.',
+                'Each phone is a real Android (redroid, Android 15) in a container on one of the environments, with its apps, logins and files kept in a volume of its own: they stay after stopping, restarting and a deploy. The agent reads the screen as text, with what can be touched numbered, so it works with a model that cannot see images; it also sees the screen as a picture when it needs to. You watch it live, as video, and touch it with the mouse as if it were a finger.',
               )}
             </p>
             <p>

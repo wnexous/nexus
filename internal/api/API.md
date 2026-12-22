@@ -759,7 +759,7 @@ GET /ws/browsers/{slug}
 
 ## Phones
 
-Real Androids (redroid, Android 14) that agents drive and people watch and touch. Each is a
+Real Androids (redroid, Android 15) that agents drive and people watch and touch. Each is a
 container, nexus-phone-<slug>, on an SSH environment, with a volume of the same name where its apps,
 logins and files stay. Nexus talks to it with adb on that server, where its port is only on the
 loopback: the server needs Docker, adb and the kernel's binder module. The first phone of a server

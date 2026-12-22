@@ -24,8 +24,10 @@ import (
 )
 
 const (
-	// Image is the Android that a new phone runs.
-	Image = "redroid/redroid:14.0.0_64only-latest"
+	// Image is the Android that a new phone runs: the newest that starts with
+	// no graphics card. 16 doesn't: what draws its screen ends right away with
+	// "output buffer not gpu writeable".
+	Image = "redroid/redroid:15.0.0_64only-latest"
 	// Memory is the most memory a phone takes on its server.
 	Memory = "4g"
 	// User is the person at the web page, as a driver.
