@@ -37,6 +37,7 @@ export default {
   Question: 'Pergunta',
   Details: 'Detalhes',
   'Task it is about': 'Tarefa de que ela trata',
+  'No task': 'Nenhuma',
   'Questions about it': 'Perguntas sobre ela',
   'Questions: {n} waiting for you': 'Perguntas: {n} esperando você',
 }

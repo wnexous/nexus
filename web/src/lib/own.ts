@@ -12,6 +12,7 @@ export type Own = Box & {
   z: number // the highest is in front
   small: boolean // minimised, to the bottom of the screen
   docked: boolean // at the right, beside the canvas
+  dock?: number // how wide it is there, if it was changed
 }
 
 export const smallest = { w: 320, h: 220 }
@@ -24,7 +25,7 @@ function first(): Own[] {
   const { docked = false, width = 420, height = 640, bar = 400 } = parse<{ docked?: boolean; width?: number; height?: number; bar?: number }>(readKept('chat-layout'), {})
   const x = window.innerWidth - width - 20
   const y = window.innerHeight - height - 20
-  return [{ id: 1, path: '/chat', z: 1, small: readKept('chat-open') !== '1', docked, x, y, w: docked ? bar : width, h: height }]
+  return [{ id: 1, path: '/chat', z: 1, small: readKept('chat-open') !== '1', docked, x, y, w: width, h: height, dock: bar }]
 }
 
 function parse<T>(text: string | null, otherwise: T): T {
@@ -108,6 +109,7 @@ export function resized(from: Box, edges: string, dx: number, dy: number, vw: nu
   return box
 }
 
-// dockWidth is how wide the docked one is: never so much that the canvas has
-// no room.
-export const dockWidth = (w: number, vw: number) => Math.max(smallest.w, Math.min(w, vw - 416))
+// dockWidth is how wide a window is at the right: as it was left there, or
+// else narrow, however wide it is when loose, and never so much that the
+// canvas has no room.
+export const dockWidth = ({ w, dock }: Own, vw: number) => Math.max(smallest.w, Math.min(dock ?? Math.min(w, 480), vw - 416))

@@ -33,7 +33,7 @@ export function useOwnRoom() {
   const mobile = useIsMobile()
   const [vw] = useScreen()
   const docked = useOwn().find((w) => w.docked && !w.small)
-  return docked && !mobile ? dockWidth(docked.w, vw) + 8 : 0
+  return docked && !mobile ? dockWidth(docked, vw) + 8 : 0
 }
 
 const noCount = () => 0
@@ -46,6 +46,9 @@ export function OwnWindows({ pages, full }: { pages: OwnPage[]; full: boolean })
   const mobile = useIsMobile()
   const all = useOwn()
   const room = useOwnRoom()
+  const [vw] = useScreen()
+  // The minimised ones go beside the canvas's bar, or over it if they don't fit.
+  const beside = vw - room >= 1024
   const { nameOf, faceOf } = useThings(pages)
   const pageOf = (path: string) => pages.find((p) => p.path === thingOf(path))
   // What has the whole screen is in the browser's top layer: over it goes
@@ -67,8 +70,11 @@ export function OwnWindows({ pages, full }: { pages: OwnPage[]; full: boolean })
       {small.length > 0 && !full && (
         <nav
           aria-label={t('Minimized windows')}
-          style={{ right: `calc(${room}px + 1rem)` }}
-          className="absolute bottom-[calc(5.25rem+env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] md:flex-wrap-reverse md:justify-end lg:bottom-3 lg:max-w-[calc(50%-17.5rem)]"
+          style={{ right: `calc(${room}px + 1rem)`, maxWidth: beside ? `calc(${(vw - room) / 2}px - 17.5rem)` : `calc(${vw - room}px - 2rem)` }}
+          className={cn(
+            'absolute flex gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] md:flex-wrap-reverse md:justify-end',
+            beside ? 'bottom-3' : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]',
+          )}
         >
           {small.map((w) => (
             <Small key={w.id} win={w} name={nameOf(w.path)} face={faceOf(w.path)} useCount={pageOf(w.path)?.useCount} />
@@ -118,7 +124,7 @@ function OwnWindow({ win, mobile, name, useCount = noCount }: { win: Own; mobile
   // Where it is while it is dragged; it is kept when the drag ends.
   const [moved, setMoved] = useState<Box | null>(null)
   const drag = useRef<{ x: number; y: number; from: Box; edges: string } | null>(null)
-  const box = moved ?? (docked ? { x: vw - dockWidth(win.w, vw) - 8, y: 8, w: dockWidth(win.w, vw), h: vh - 16 } : fit(win, vw, vh))
+  const box = moved ?? (docked ? { x: vw - dockWidth(win, vw) - 8, y: 8, w: dockWidth(win, vw), h: vh - 16 } : fit(win, vw, vh))
   const at = (e: React.PointerEvent) => {
     const { x, y, from, edges } = drag.current!
     const [dx, dy] = [e.clientX - x, e.clientY - y]
@@ -139,7 +145,7 @@ function OwnWindow({ win, mobile, name, useCount = noCount }: { win: Own; mobile
       const to = at(e)
       drag.current = null
       setMoved(null)
-      if (docked) changeOwn(win.id, { w: to.w })
+      if (docked) changeOwn(win.id, { dock: to.w })
       else changeOwn(win.id, to)
     },
     onPointerCancel: () => {
@@ -168,7 +174,7 @@ function OwnWindow({ win, mobile, name, useCount = noCount }: { win: Own; mobile
       hidden={win.small}
       onPointerDownCapture={() => raiseOwn(win.id)}
       style={{ zIndex: win.z, ...(!mobile && { left: box.x, top: box.y, width: box.w, height: box.h }) }}
-      className={cn('pointer-events-auto absolute duration-200', mobile && 'inset-0', !win.small && 'animate-in fade-in-0 zoom-in-95')}
+      className={cn('pointer-events-auto absolute transition-none duration-200', mobile && 'inset-0', !win.small && 'animate-in fade-in-0 zoom-in-95')}
     >
       <div
         className={cn(

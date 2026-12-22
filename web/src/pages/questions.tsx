@@ -74,7 +74,7 @@ export default function Questions() {
                 <ApprovalRow key={a.id} approval={a} agents={waiting.agents} />
               ))}
               {waiting.browsers.map((b) => (
-                <Link key={b.slug} to={`/browsers/${b.slug}`} className="flex min-w-0 items-center gap-3 border-b py-2.5 hover:bg-ink-2">
+                <Link key={b.slug} to={`/browsers/${b.slug}`} className="flex min-w-0 items-center gap-3 border-b px-2 py-2.5 hover:bg-ink-2">
                   <Mark name={b.request.agent_slug} size={28} />
                   <span className="grid min-w-0 flex-1 gap-0.5">
                     <span className="truncate text-sm font-medium">{t('Help in the browser {browser}', { browser: b.name })}</span>
@@ -90,7 +90,7 @@ export default function Questions() {
               {waiting.stopped.map((a) => {
                 const state = turnState(a, now)
                 return (
-                  <Link key={a.slug} to={`/agents/${a.slug}`} className="flex min-w-0 items-center gap-3 border-b py-2.5 hover:bg-ink-2">
+                  <Link key={a.slug} to={`/agents/${a.slug}`} className="flex min-w-0 items-center gap-3 border-b px-2 py-2.5 hover:bg-ink-2">
                     <Mark name={a.slug} size={28} />
                     <span className="grid min-w-0 flex-1 gap-0.5">
                       <span className="flex min-w-0 items-center gap-2 text-sm">
@@ -171,7 +171,7 @@ function Row({ question: q, me, chosen, onChoose }: { question: QuestionLine; me
       type="button"
       aria-pressed={chosen}
       onClick={onChoose}
-      className={cn('flex w-full min-w-0 items-center gap-3 border-b py-2.5 text-left hover:bg-ink-2', chosen && 'bg-ink-2')}
+      className={cn('flex w-full min-w-0 items-center gap-3 border-b px-2 py-2.5 text-left hover:bg-ink-2', chosen && 'bg-ink-2')}
     >
       <Mark name={q.asker === me ? q.asked : q.asker} size={28} />
       <span className="grid min-w-0 flex-1 gap-0.5">
@@ -378,7 +378,7 @@ function Ask({ me, onClose }: { me: string; onClose: (made?: number) => void }) 
       </div>
       <Field label={t('Task it is about')}>
         <NativeSelect name="task" defaultValue="" className="w-full">
-          <NativeSelectOption value="">{t('None')}</NativeSelectOption>
+          <NativeSelectOption value="">{t('No task')}</NativeSelectOption>
           {(tasks.data ?? [])
             .filter((task) => task.status !== 'done')
             .map((task) => (
