@@ -22,6 +22,7 @@ import (
 	"nexus/internal/account"
 	"nexus/internal/agent"
 	"nexus/internal/browser"
+	"nexus/internal/chatwoot"
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/index"
@@ -117,6 +118,7 @@ func New(pool *pgxpool.Pool, hub *Hub, store files.Store, deno sentinel.Executor
 	// Meta's webhooks for a Meta app: public, and signed with the app's secret.
 	mux.Handle("GET /hooks/instagram/{slug}", instagram.Webhook{Pool: s.pool})
 	mux.Handle("POST /hooks/instagram/{slug}", instagram.Webhook{Pool: s.pool})
+	mux.Handle("POST /hooks/chatwoot/{slug}", chatwoot.Webhook{Pool: s.pool})
 	// Where a Google or Microsoft login comes back: public, with a state only Nexus knows.
 	mux.HandleFunc("GET "+callbackPath, s.accountCallback)
 	mux.Handle("GET /ws", s.loggedIn(all, false, s.live))
@@ -349,6 +351,12 @@ func (s *Server) routes() []route {
 		{"PUT /api/instagrams/{slug}", s.updateInstagram, all},
 		{"DELETE /api/instagrams/{slug}", s.deleteInstagram, all},
 		{"POST /api/instagrams/{slug}/subscribe", s.subscribeInstagram, all},
+		{"GET /api/integrations/{slug}/inboxes", s.chatwootInboxes, all},
+		{"GET /api/chatwoots", s.listChatwoots, all},
+		{"POST /api/chatwoots", s.createChatwoot, all},
+		{"PUT /api/chatwoots/{slug}", s.updateChatwoot, all},
+		{"DELETE /api/chatwoots/{slug}", s.deleteChatwoot, all},
+		{"POST /api/chatwoots/{slug}/call", s.callChatwoot, all},
 		{"GET /api/accounts", s.listAccounts, all},
 		{"POST /api/accounts/connect", s.connectAccount, all},
 		{"PUT /api/accounts/{slug}", s.updateAccount, all},

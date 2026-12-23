@@ -51,6 +51,17 @@ func (run *run) nudge(ctx context.Context, reply llm.Reply) (string, error) {
 			if name := strings.TrimSpace(m.Name); name != "" {
 				who = short(name, 40) + ", on WhatsApp,"
 			}
+		} else if strings.HasPrefix(e.Source, "chatwoot:") && strings.HasSuffix(e.EventType, ".message") {
+			var m struct {
+				From struct {
+					Name string `json:"name"`
+				} `json:"from"`
+			}
+			_ = json.Unmarshal([]byte(e.Context), &m) // without a name, it is still a customer
+			who = "A customer on Chatwoot"
+			if name := strings.TrimSpace(m.From.Name); name != "" {
+				who = short(name, 40) + ", a customer on Chatwoot,"
+			}
 		}
 	}
 	if who == "" {

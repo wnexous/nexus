@@ -101,7 +101,7 @@ func (s *Server) createEvent(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (s *Server) retryEvent(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Agent string `json:"agent"` // or "sentinel:<slug>", "whatsapp:<slug>" or "instagram:<slug>"
+		Agent string `json:"agent"` // or "sentinel:<slug>", "whatsapp:<slug>", "instagram:<slug>" or "chatwoot:<slug>"
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -111,6 +111,9 @@ func (s *Server) retryEvent(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	if slug, ok := strings.CutPrefix(in.Agent, "whatsapp:"); ok {
 		return nil, found(s.q.RetryWhatsappSend(r.Context(), db.RetryWhatsappSendParams{EventID: r.PathValue("id"), WhatsappSlug: slug}))
+	}
+	if slug, ok := strings.CutPrefix(in.Agent, "chatwoot:"); ok {
+		return nil, found(s.q.RetryChatwootSend(r.Context(), db.RetryChatwootSendParams{EventID: r.PathValue("id"), ChatwootSlug: slug}))
 	}
 	if slug, ok := strings.CutPrefix(in.Agent, "instagram:"); ok {
 		return nil, found(s.q.RetryInstagramSend(r.Context(), db.RetryInstagramSendParams{EventID: r.PathValue("id"), InstagramSlug: slug}))

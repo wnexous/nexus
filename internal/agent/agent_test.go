@@ -2571,6 +2571,12 @@ func TestNudge(t *testing.T) {
 		calls   int
 		asked   string
 	}{
+		"a customer on Chatwoot": {func(q *db.Queries) {
+			if _, err := q.CreateEvent(ctx, db.CreateEventParams{EventType: "chatwoot.site.message", Context: `{"conversation":12,"from":{"contact":4,"name":"Bia"},"text":"Oi"}`,
+				Agents: []string{"ana"}, Source: "chatwoot:site"}); err != nil {
+				t.Fatal(err)
+			}
+		}, []llm.Reply{llm.Text("Oi Bia!"), say("chat", "Oi Bia!"), llm.Text("done")}, 3, "Bia, a customer on Chatwoot, wrote to you"},
 		"a person on WhatsApp": {func(q *db.Queries) { whatsapp(q, false) }, []llm.Reply{llm.Text("Oi Bia!"), say("whatsapp.zap.send", "Oi Bia!"), llm.Text("done")}, 3, "Bia, on WhatsApp, wrote to you"},
 		"a group":              {func(q *db.Queries) { whatsapp(q, true) }, []llm.Reply{llm.Text("not for me")}, 1, ""},
 		"a cron":               {func(q *db.Queries) { tell(t, q, "ana", "tick") }, []llm.Reply{llm.Text("nothing to do")}, 1, ""},
@@ -2609,9 +2615,9 @@ func TestNudge(t *testing.T) {
 // in every call.
 func TestPreamble(t *testing.T) {
 	numbers := []db.Whatsapp{{Slug: "vendas", Name: "Vendas\nda loja"}}
-	with := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, "", "", "", "en")
+	with := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, nil, "", "", "", "en")
 	for range 100 {
-		if Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, "", "", "", "en") != with {
+		if Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, nil, "", "", "", "en") != with {
 			t.Fatal("the same grants gave another preamble")
 		}
 	}
@@ -2623,14 +2629,14 @@ func TestPreamble(t *testing.T) {
 	if strings.Contains(with, "place of work") {
 		t.Errorf("with no place of work: %s", with)
 	}
-	at := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, "", "zeus", "~/loja\nx", "en")
+	at := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, nil, "", "zeus", "~/loja\nx", "en")
 	if !strings.Contains(at, "  Your place of work is zeus: your commands there start in the folder ~/loja x.\n") {
 		t.Errorf("with a place of work: %s", at)
 	}
-	if home := Preamble([]string{"hermes"}, nil, nil, nil, nil, nil, "", "hermes", "", "en"); !strings.Contains(home, "  Your place of work is hermes.\n") {
+	if home := Preamble([]string{"hermes"}, nil, nil, nil, nil, nil, nil, "", "hermes", "", "en"); !strings.Contains(home, "  Your place of work is hermes.\n") {
 		t.Errorf("with a place of work and no folder: %s", home)
 	}
-	without := Preamble(nil, nil, nil, nil, nil, nil, "", "", "", "en")
+	without := Preamble(nil, nil, nil, nil, nil, nil, nil, "", "", "", "en")
 	if strings.Contains(without, "enviar") || strings.Contains(without, "ssh") && !strings.Contains(without, "ssh:<server>") ||
 		!strings.Contains(without, "There is no WhatsApp number here, so you can't send WhatsApp.\nYou were given no SSH server, so you can't run commands on servers.\n") {
 		t.Errorf("without grants: %s", without)
@@ -2638,7 +2644,7 @@ func TestPreamble(t *testing.T) {
 	if !strings.Contains(without, "Your language is English, as your profile says.") {
 		t.Errorf("in English: %s", without)
 	}
-	if pt := Preamble(nil, nil, nil, nil, nil, nil, "", "", "", "pt-BR"); !strings.Contains(pt, "Your language is Brazilian Portuguese (pt-BR), as your profile says.") {
+	if pt := Preamble(nil, nil, nil, nil, nil, nil, nil, "", "", "", "pt-BR"); !strings.Contains(pt, "Your language is Brazilian Portuguese (pt-BR), as your profile says.") {
 		t.Errorf("in Portuguese: %s", pt)
 	}
 
@@ -2818,9 +2824,20 @@ func TestRecap(t *testing.T) {
 
 // An Instagram account that is on is how an agent can answer there.
 func TestPreambleInstagram(t *testing.T) {
-	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, nil, nil, "", "", "", "en")
+	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, nil, nil, nil, "", "", "", "en")
 	if !strings.Contains(p, "- Send on Instagram as @lumen.store: emit with event_type instagram.loja.send.") ||
 		!strings.Contains(p, "instagram.loja.send_failed") || !strings.Contains(p, `"private": true`) {
 		t.Errorf("the preamble: %s", p)
+	}
+}
+
+// An inbox of Chatwoot that is on is how an agent serves its customers.
+func TestPreambleChatwoot(t *testing.T) {
+	p := Preamble(nil, nil, nil, []db.Chatwoot{{Slug: "site", Name: "Site", BotName: "Lia"}}, nil, nil, nil, "", "", "", "en")
+	for _, want := range []string{"- Serve customers in Site, an inbox of Chatwoot, where they see you as Lia:", "event_type chatwoot.site.send.",
+		"chatwoot.site.returned", "/api/chatwoots/site/call", `"status": "open"`, "chatwoot.site.send_failed"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("no %q in the preamble: %s", want, p)
+		}
 	}
 }

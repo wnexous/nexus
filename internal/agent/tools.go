@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"nexus/internal/browser"
+	"nexus/internal/chatwoot"
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/index"
@@ -172,17 +173,20 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 	// A number's or an account's other types are what it tells, not for an
 	// agent to create: a mistyped send would go nowhere, and a made-up
 	// message would look like one that arrived.
-	for _, family := range []string{"whatsapp", "instagram"} {
+	for _, family := range []string{"whatsapp", "instagram", "chatwoot"} {
 		rest, ok := strings.CutPrefix(typ, family+".")
 		slug, kind, more := strings.Cut(rest, ".")
 		if !ok || !more || kind == "send" {
 			continue
 		}
 		var err error
-		if family == "whatsapp" {
+		switch family {
+		case "whatsapp":
 			_, err = t.q.GetWhatsapp(ctx, slug)
-		} else {
+		case "instagram":
 			_, err = t.q.GetInstagram(ctx, slug)
+		case "chatwoot":
+			_, err = t.q.GetChatwoot(ctx, slug)
 		}
 		if err == nil {
 			return fmt.Sprintf("error: %s.%s.%s is what %s tells, not for an agent to create; to send, emit %s.%s.send. Nothing was created.", family, slug, kind, slug, family, slug), nil
@@ -216,6 +220,21 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 		}
 		var mistake instagram.Mistake
 		if _, err := instagram.Address(ctx, t.q, account, clean(text), t.parents); errors.As(err, &mistake) {
+			return "error: " + mistake.Error() + ". Nothing was created or sent.", nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	if inbox, ok := strings.CutPrefix(typ, "chatwoot."); ok && strings.HasSuffix(inbox, ".send") {
+		// And for Chatwoot.
+		inbox = strings.TrimSuffix(inbox, ".send")
+		if _, err := t.q.GetChatwoot(ctx, inbox); errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Sprintf("error: there is no inbox of Chatwoot %q here, so nothing was created or sent", inbox), nil
+		} else if err != nil {
+			return "", err
+		}
+		var mistake chatwoot.Mistake
+		if _, err := chatwoot.Address(ctx, t.q, inbox, clean(text), t.parents); errors.As(err, &mistake) {
 			return "error: " + mistake.Error() + ". Nothing was created or sent.", nil
 		} else if err != nil {
 			return "", err

@@ -106,6 +106,11 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - The app's accounts are professional accounts (business or creator). New Meta apps use Unified Login: an account is added by a system user's token, which doesn't expire. Older apps may use Instagram Login, where each account gives its own token, and Nexus refreshes it every week.
   - Meta's webhooks come to `/hooks/instagram/<integration>`. Nexus checks them with the app's secret, and turns each webhook field an account takes into events `instagram.<slug>.<field>`, named as Meta names the fields: `messages`, `comments`, `message_reactions`, `mentions`, `follow`, `story_insights` and the rest. A new account takes `messages` and `comments`. A field Meta refuses for an account, such as one its token has no permission for, is left out and shown on the account, and the others still come.
   - An event `instagram.<slug>.send` sends a direct message, a public reply under a comment, or a private reply to who wrote it. Meta's limits apply: a direct message only within 24 hours of the person's last one, and up to 1000 bytes.
+- **Chatwoot** works through an account's administrator token, also on the Integrations page.
+  - Each inbox chosen there gets a robot, an agent bot of Chatwoot that Nexus makes. Its webhook comes to `/hooks/chatwoot/<slug>`, signed.
+  - A conversation that is pending is the robot's: what the customer writes becomes an event `chatwoot.<slug>.message`. An open one is the team's, and agents don't hear of it, until it comes back as `chatwoot.<slug>.returned`.
+  - An event `chatwoot.<slug>.send` answers the customer, leaves a note to the team, hands the conversation over or closes it.
+  - If Nexus is out, Chatwoot gives the conversations to the team.
 
 ## Users
 

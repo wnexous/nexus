@@ -20,7 +20,7 @@ GET /api/events
   content has, in any order: accents and case don't count, and the start of a word is enough), since
   and until (a date, like 2026-12-21, or a moment, like 2026-12-21T18:00:00-03:00; until is left
   out), limit (1 to 100). Each has id,
-  event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, instagram:<slug>, nexus),
+  event_type, context, source (user, agent:<slug>, cron:<slug>, sentinel:<slug>, whatsapp:<slug>, instagram:<slug>, chatwoot:<slug>, nexus),
   person (the handle of the person who made it, logged in; "" otherwise), status, parent_ids, hops, created_at and deliveries: {"<agent>", "sentinel:<slug>" or
   "whatsapp:<slug>": {status, reason}}. While a turn of the agent has the event, its delivery is still
   new, even if the agent already answered, and has reading: true, or waiting: true if that turn waits
@@ -37,7 +37,7 @@ POST /api/events
 
 POST /api/events/{id}/retry
 : {agent}: gives the event to that agent again, or to "sentinel:<slug>", or sends it again by
-  "whatsapp:<slug>" or "instagram:<slug>".
+  "whatsapp:<slug>", "instagram:<slug>" or "chatwoot:<slug>".
 
 POST /api/events/{id}/media
 : Fetches again the media of a WhatsApp message that arrived and has no file: one whose event has
@@ -1143,6 +1143,8 @@ GET /api/integrations
     NEXUS_PUBLIC_URL + /api/accounts/callback, to register in the app as an authorized redirect
     URI. The app is a web client of a Google Cloud project with the APIs of its services on
     (Gmail, Drive, Calendar, People), or an app registration in Microsoft Entra.
+  - chatwoot: an account of a Chatwoot, whose inboxes agents serve (see Chatwoot). It has app_id, the
+    account's number.
 
 POST /api/integrations
 : {slug, kind, name, url, api_key, app_id, login}. For evolution, api_key is the server's global
@@ -1151,16 +1153,18 @@ POST /api/integrations
   with unified, the Meta app's (App settings > Basic), which signs its webhooks; with instagram,
   the Instagram app's (API setup with Instagram Login). The login doesn't change later. For google
   and microsoft, app_id and api_key are the client's ID and secret, which Nexus checks first, and
-  url is left out (of microsoft, it may end in a tenant instead of common).
+  url is left out (of microsoft, it may end in a tenant instead of common). For chatwoot, app_id is
+  the account's number, the one after /accounts/ in Chatwoot's address, and api_key the access token
+  of an administrator of it (in their profile there), which Nexus checks first.
 
 PUT /api/integrations/{slug}
 : {name, url, api_key, app_id}: an empty api_key keeps the old one, unless the url changed: then
   give the key again; an empty url or app_id of a Meta app keeps the old one. Nexus checks a new url
-  or key of a server first.
+  or key of a server first. A chatwoot with inboxes keeps its url and account.
 
 DELETE /api/integrations/{slug}
-: Takes it out of Nexus, with its numbers or accounts; on the server, or in Meta's app, everything
-  stays as it is.
+: Takes it out of Nexus, with its numbers, accounts or inboxes; on the server, or in Meta's app,
+  everything stays as it is, but for the robots Nexus made in a Chatwoot, which go.
 
 GET /api/integrations/{slug}/instances
 : The instances of its server: id, name, connected, phone, events (the categories it sends),
@@ -1280,6 +1284,69 @@ DELETE /api/instagrams/{slug}
 
 POST /api/instagrams/{slug}/subscribe
 : Has Meta send the account's events to the app again, and answers the account.
+
+## Chatwoot
+
+An inbox of a Chatwoot account, an integration of the kind chatwoot, is served by agents through a
+robot: an agent bot of Chatwoot, which Nexus makes there and puts in the inbox. It needs Chatwoot
+4.18 or newer, and an inbox has one robot. Chatwoot says whose a conversation is: pending is the
+robot's, and so a new one is; open is the team's. Nexus tells agents only of the robot's:
+- chatwoot.<slug>.message: a customer wrote, {conversation (its number), from {contact (their
+  number), name, email, phone, identifier}, text, attachments [{type, url, transcription}], id,
+  channel (like WebWidget or Whatsapp), labels};
+- chatwoot.<slug>.returned: a person of the team gave a conversation back to the robot (made it
+  pending), {conversation, from, channel, labels}.
+
+Their source is chatwoot:<slug>. When someone of the team answers in a conversation of the robot,
+Nexus makes it the team's (open). Chatwoot calls /hooks/chatwoot/<slug>, signed with the robot's
+secret; what isn't is refused, and what comes twice is one event. While Nexus is out, Chatwoot gives the
+robot's conversations where a customer writes to the team, so that nobody is left waiting.
+
+An event chatwoot.<slug>.send is done by the robot. The context is the text to the customer, in the
+conversation of the nearest event of the inbox that it follows from; or it is
+{"conversation": <number>, "text", "file": "<path in the files>", "note", "status"}, with at least one
+of the last four, done in this order: the text or the file goes to the customer; the note is private,
+only the team sees it; the status is open, which hands the conversation over to the team, or resolved,
+which closes it. The customer isn't told anything in a conversation that is the team's, nor when the
+channel doesn't let it, as WhatsApp 24 hours after their last message; a note goes. Its delivery to
+chatwoot:<slug> is done when all is. What fails is tried again after 1 and 2 minutes, from where it
+stopped, and then is pending; what can't go as it is, is pending at once. An agent's emit refuses what
+is wrongly written, creating nothing; and when an event an agent created ends pending, the agent gets
+an event chatwoot.<slug>.send_failed, directed to it, with the reason.
+
+GET /api/integrations/{slug}/inboxes
+: The inboxes of the account, from Chatwoot: id, name, channel and used_by (its slug in Nexus, or "").
+
+GET /api/chatwoots
+: The inboxes served here: slug, name, integration, inbox_id, inbox_name, channel, bot_id, bot_name
+  (what customers see), enabled, last_event_at and last_error. The robot's token and secret are never
+  shown.
+
+POST /api/chatwoots
+: {slug, name, integration, inbox_id, bot_name}: makes the robot and puts it in the inbox, whose new
+  conversations are the robot's from then on. integration may be left out when there is one; bot_name
+  is the name if left out. An inbox that has another robot is refused. The slug is in the event types.
+
+PUT /api/chatwoots/{slug}
+: {name, bot_name, enabled}: off, the robot leaves the inbox, and new conversations go to the team.
+
+DELETE /api/chatwoots/{slug}
+: Takes it out of Nexus, and deletes its robot in Chatwoot. The inbox and its conversations stay.
+
+POST /api/chatwoots/{slug}/call
+: {method, path, body}: calls Chatwoot's API under the account, and answers {status, body}. Only what
+  serving a customer needs, and nothing that deletes:
+  - GET /conversations, /conversations/meta, /conversations/search?q=, /conversations/<id>,
+    /conversations/<id>/messages (20 at a time: ?before=<message id> for the ones before), /labels and
+    /attachments of one; /contacts, /contacts/search?q=, /contacts/<id>, /contacts/<id>/conversations,
+    /labels and /notes of one; /labels, /canned_responses, /agents, /teams, /teams/<id>,
+    /teams/<id>/team_members, /custom_attribute_definitions;
+  - POST /conversations/filter, /contacts/filter, /conversations/<id>/assignments {assignee_id or
+    team_id}, /conversations/<id>/labels {labels: [all it will have]}, /conversations/<id>/toggle_priority
+    {priority: urgent, high, medium, low or null}, /conversations/<id>/custom_attributes
+    {custom_attributes}, /contacts/<id>/labels {labels}, /contacts/<id>/notes {content};
+  - PUT /contacts/<id> {name, email, phone_number, custom_attributes}.
+  To answer, hand over or close, use the event.
 
 ## Accounts
 

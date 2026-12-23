@@ -597,7 +597,7 @@ export type Integration = {
   kind: string
   name: string
   url: string
-  app_id?: string // of a Meta app, or an OAuth app's client id
+  app_id?: string // of a Meta app, an OAuth app's client id, or a Chatwoot account's number
   login?: 'unified' | 'instagram' // of a Meta app: how its accounts log in
   verify_token?: string // of a Meta app: to give Meta
   callback?: string // of a Meta app: where its webhooks go; of an OAuth app: where its logins come back
@@ -625,6 +625,24 @@ export type Instagram = {
 }
 
 export type Instagrams = { accounts: Instagram[]; kinds: string[]; default_kinds: string[] }
+
+// An inbox of a Chatwoot account, served through a robot.
+export type Chatwoot = {
+  slug: string
+  name: string
+  integration: string
+  inbox_id: number
+  inbox_name: string
+  channel: string // like WebWidget
+  bot_id: number
+  bot_name: string // what customers see
+  enabled: boolean
+  last_event_at: string | null
+  last_error: string
+}
+
+// One of the account's, to choose from.
+export type ChatwootInbox = { id: number; name: string; channel: string; used_by: string }
 
 // A Google or Microsoft account, logged in to an OAuth app giving services.
 export type Account = {

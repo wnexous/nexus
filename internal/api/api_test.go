@@ -3589,3 +3589,131 @@ func TestInstagram(t *testing.T) {
 	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"messages"}, "enabled": true, "token": "system-2"}, 200, nil)
 	c.do("PUT", "/api/instagrams/outlet", object{"name": "Outlet", "kinds": []string{"messages"}, "enabled": true, "token": "system-other"}, 400, nil)
 }
+
+// An account of Chatwoot is an integration, checked first: the token is an
+// administrator's. An inbox gets a robot there, whose token and secret are
+// never shown, and it leaves the inbox when it is off.
+func TestChatwoot(t *testing.T) {
+	var calls []string
+	var mu sync.Mutex
+	other := false // whether inbox 6 has another's robot
+	woot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method != "GET" {
+			calls = append(calls, r.Method+" "+r.URL.Path+" "+string(body))
+		}
+		token := r.Header.Get("Api-Access-Token")
+		if token != "admin-token" && token != "agent-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"error": "Invalid Access Token"}`))
+			return
+		}
+		switch strings.TrimPrefix(r.URL.Path, "/api/v1") {
+		case "/profile":
+			role := map[string]string{"admin-token": "administrator", "agent-token": "agent"}[token]
+			w.Write([]byte(`{"id": 1, "accounts": [{"id": 1, "role": "` + role + `"}]}`))
+		case "/accounts/1/inboxes":
+			w.Write([]byte(`{"payload": [{"id": 5, "name": "Site", "channel_type": "Channel::WebWidget"}, {"id": 6, "name": "Zap", "channel_type": "Channel::Whatsapp"}]}`))
+		case "/accounts/1/inboxes/5/agent_bot":
+			w.Write([]byte(`{"agent_bot": {}}`))
+		case "/accounts/1/inboxes/6/agent_bot":
+			if !other {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Write([]byte(`{"agent_bot": {"id": 1, "name": "Captain"}}`))
+		case "/accounts/1/agent_bots":
+			w.Write([]byte(`{"id": 3, "name": "Lia", "access_token": "bot-token", "secret": "bot-secret"}`))
+		case "/accounts/1/conversations/12/messages":
+			w.Write([]byte(`{"payload": [{"id": 77, "content": "` + r.URL.Query().Get("before") + `"}]}`))
+		default:
+			w.Write([]byte(`{}`))
+		}
+	}))
+	defer woot.Close()
+	taken := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := calls
+		calls = nil
+		return out
+	}
+	c, _ := setup(t, PublicURL("https://nexus.example.com/"))
+	c.login()
+	account := func(token, id string) object {
+		return object{"slug": "suporte", "kind": "chatwoot", "name": "Suporte", "url": woot.URL, "app_id": id, "api_key": token}
+	}
+	c.do("POST", "/api/integrations", account("guess", "1"), 502, nil)
+	c.do("POST", "/api/integrations", account("agent-token", "1"), 400, nil) // no administrator
+	c.do("POST", "/api/integrations", account("admin-token", "2"), 400, nil) // another account
+	c.do("POST", "/api/integrations", account("admin-token", ""), 400, nil)
+	if answer := c.do("POST", "/api/integrations", account("admin-token", "1"), 200, nil); strings.Contains(answer, "admin-token") || !strings.Contains(answer, `"app_id":"1"`) {
+		t.Errorf("the account: %s", answer)
+	}
+	inbox := object{"slug": "site", "name": "Site", "bot_name": "Lia", "inbox_id": 5}
+	c.do("POST", "/api/chatwoots", object{"slug": "zap", "name": "Zap", "inbox_id": 9}, 400, nil) // no such inbox
+	mu.Lock()
+	other = true
+	mu.Unlock()
+	c.do("POST", "/api/chatwoots", object{"slug": "zap", "name": "Zap", "inbox_id": 6}, 409, nil) // it has a robot
+	if got := taken(); len(got) != 0 {
+		t.Errorf("Chatwoot was asked %v", got)
+	}
+	answer := c.do("POST", "/api/chatwoots", inbox, 200, nil)
+	if strings.Contains(answer, "bot-token") || strings.Contains(answer, "bot-secret") || !strings.Contains(answer, `"enabled":true`) || !strings.Contains(answer, `"channel":"WebWidget"`) {
+		t.Errorf("the inbox: %s", answer)
+	}
+	want := []string{
+		`POST /api/v1/accounts/1/agent_bots {"bot_type":"webhook","description":"Nexus","name":"Lia","outgoing_url":"https://nexus.example.com/hooks/chatwoot/site"}`,
+		`POST /api/v1/accounts/1/inboxes/5/set_agent_bot {"agent_bot":3}`,
+	}
+	if got := taken(); !slices.Equal(got, want) {
+		t.Errorf("Chatwoot was asked %v", got)
+	}
+	c.do("POST", "/api/chatwoots", inbox, 409, nil)
+	if got := c.do("GET", "/api/integrations/suporte/inboxes", nil, 200, nil); !strings.Contains(got, `"used_by":"site"`) {
+		t.Errorf("the inboxes: %s", got)
+	}
+	// Its robots are of the account it is.
+	c.do("PUT", "/api/integrations/suporte", object{"name": "Suporte", "url": woot.URL, "app_id": "2", "api_key": "admin-token"}, 409, nil)
+	c.do("PUT", "/api/integrations/suporte", object{"name": "Ajuda", "url": woot.URL}, 200, nil)
+
+	call := func(method, path string, status int) string {
+		t.Helper()
+		return c.do("POST", "/api/chatwoots/site/call", object{"method": method, "path": path}, status, nil)
+	}
+	if got := call("GET", "/conversations/12/messages?before=80", 200); !strings.Contains(got, `"content":"80"`) || !strings.Contains(got, `"status":200`) {
+		t.Errorf("a call: %s", got)
+	}
+	call("POST", "/conversations/12/labels", 200)
+	for _, no := range [][2]string{{"DELETE", "/conversations/12"}, {"GET", "/inboxes"}, {"GET", "/agent_bots"}, {"POST", "/agents"}, {"POST", "/conversations/12/messages"},
+		{"GET", "/conversations/../agent_bots"}, {"GET", "/conversations/12/..%2f..%2fagent_bots"}, {"GET", "https://example.com/labels"}, {"GET", "//example.com/labels"}, {"GET", "/labels\n"}} {
+		call(no[0], no[1], 400)
+	}
+	taken()
+
+	c.do("PUT", "/api/chatwoots/site", object{"name": "Site novo", "enabled": false}, 200, nil)
+	if got := taken(); len(got) != 2 || !strings.Contains(got[0], `PATCH /api/v1/accounts/1/agent_bots/3 {"name":"Lia"`) || got[1] != `POST /api/v1/accounts/1/inboxes/5/set_agent_bot {"agent_bot":null}` {
+		t.Errorf("turning it off asked %v", got)
+	}
+	c.do("PUT", "/api/chatwoots/site", object{"name": "Site", "enabled": false}, 200, nil)
+	if got := taken(); len(got) != 0 {
+		t.Errorf("its name here is no matter of Chatwoot's: %v", got)
+	}
+	call("GET", "/labels", 409) // off
+	c.do("DELETE", "/api/chatwoots/site", nil, 204, nil)
+	if got := taken(); !slices.Equal(got, []string{"DELETE /api/v1/accounts/1/agent_bots/3 "}) {
+		t.Errorf("taking it out asked %v", got)
+	}
+	c.do("POST", "/api/chatwoots", inbox, 200, nil)
+	taken()
+	c.do("DELETE", "/api/integrations/suporte", nil, 204, nil)
+	if got := taken(); len(got) != 1 {
+		t.Errorf("taking the account out asked %v", got)
+	}
+	if got := c.do("GET", "/api/chatwoots", nil, 200, nil); strings.TrimSpace(got) != "[]" {
+		t.Errorf("what is left: %s", got)
+	}
+}

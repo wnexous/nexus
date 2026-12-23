@@ -14,6 +14,7 @@ import (
 
 	"nexus/internal/account"
 	"nexus/internal/agent"
+	"nexus/internal/chatwoot"
 	"nexus/internal/db"
 	"nexus/internal/instagram"
 	"nexus/internal/legal"
@@ -27,16 +28,18 @@ import (
 // in api_key), which log in one of two ways (instagram.Logins), chosen when it
 // is added; of the kinds google and microsoft, an OAuth app whose accounts
 // are Google or Microsoft accounts (its client id in app_id, its secret in
-// api_key, see accounts.go). The key is never shown.
+// api_key, see accounts.go); of the kind chatwoot, an account of a Chatwoot, whose
+// inboxes are served (its number in app_id, an administrator's access token in
+// api_key, see chatwoot.go). The key is never shown.
 
-var integrationKinds = []string{"evolution", "instagram", account.Google, account.Microsoft}
+var integrationKinds = []string{"evolution", "instagram", account.Google, account.Microsoft, "chatwoot"}
 
 type integrationView struct {
 	Slug        string `json:"slug"`
 	Kind        string `json:"kind"`
 	Name        string `json:"name"`
 	URL         string `json:"url"`
-	AppID       string `json:"app_id,omitempty"`       // of a Meta app, or an OAuth app's client id
+	AppID       string `json:"app_id,omitempty"`       // of a Meta app, an OAuth app's client id, or a Chatwoot account's number
 	Login       string `json:"login,omitempty"`        // of a Meta app: unified or instagram
 	VerifyToken string `json:"verify_token,omitempty"` // to give Meta, with the callback
 	Callback    string `json:"callback,omitempty"`     // where Meta's webhooks go, or an OAuth app's logins come back
@@ -56,6 +59,9 @@ func (s *Server) viewIntegration(i db.Integration) integrationView {
 		if s.legal.On() {
 			v.PrivacyURL, v.DeletionURL = public+legal.PrivacyPath, public+legal.DeletionPath
 		}
+	}
+	if i.Kind == "chatwoot" {
+		v.AppID = i.AppID
 	}
 	if slices.Contains(account.Kinds, i.Kind) {
 		v.AppID = i.AppID
@@ -84,7 +90,7 @@ type integrationInput struct {
 	Name   string `json:"name"`
 	URL    string `json:"url"`     // of a Meta app, Meta's Graph API if empty
 	APIKey string `json:"api_key"` // on a change, empty keeps the old one
-	AppID  string `json:"app_id"`  // of a Meta app
+	AppID  string `json:"app_id"`  // of a Meta app or an OAuth app, or a Chatwoot account's number
 	Login  string `json:"login"`   // of a new Meta app: unified if empty
 }
 
@@ -112,6 +118,12 @@ func (s *Server) checkServer(ctx context.Context, in integrationInput) error {
 		err = s.accounts.Client.Check(ctx, account.App{Kind: in.Kind, URL: in.URL, ClientID: in.AppID, Secret: in.APIKey}, redirect)
 		if err != nil {
 			return fail(http.StatusBadRequest, err.Error())
+		}
+		return nil
+	}
+	if in.Kind == "chatwoot" {
+		if err := (chatwoot.Client{URL: in.URL, Account: in.AppID, Token: in.APIKey}).Check(ctx); err != nil {
+			return chatwootFailed(err)
 		}
 		return nil
 	}
@@ -203,6 +215,19 @@ func (s *Server) updateIntegration(w http.ResponseWriter, r *http.Request) (any,
 		in.URL = cmp.Or(in.URL, old.Url)
 		in.AppID = cmp.Or(in.AppID, old.AppID)
 	}
+	if old.Kind == "chatwoot" {
+		in.AppID = cmp.Or(in.AppID, old.AppID)
+		if in.URL != old.Url || in.AppID != old.AppID {
+			// Its inboxes and their robots are of the account there was.
+			list, err := s.q.ListChatwoots(r.Context())
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(list, func(c db.Chatwoot) bool { return c.Integration == old.Slug }) {
+				return nil, fail(http.StatusConflict, "it has inboxes of the account it is: take them out before changing the url or the account, or add another integration")
+			}
+		}
+	}
 	if in.APIKey == "" {
 		if in.URL != old.Url {
 			return nil, fail(http.StatusBadRequest, "the url changed: give the api_key again")
@@ -221,8 +246,18 @@ func (s *Server) updateIntegration(w http.ResponseWriter, r *http.Request) (any,
 }
 
 // deleteIntegration takes it out of Nexus, with its numbers or accounts. On
-// the server, or in Meta's app, everything stays as it is.
+// the server, or in Meta's app, everything stays as it is; only the robots
+// Nexus made in a Chatwoot go, which serve nothing else.
 func (s *Server) deleteIntegration(_ http.ResponseWriter, r *http.Request) (any, error) {
+	inboxes, err := s.q.ListChatwoots(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range inboxes {
+		if c.Integration == r.PathValue("slug") {
+			s.dropBot(r.Context(), c)
+		}
+	}
 	return nil, found(s.q.DeleteIntegration(r.Context(), r.PathValue("slug")))
 }
 

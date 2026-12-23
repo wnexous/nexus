@@ -24,6 +24,7 @@ import (
 	"nexus/internal/api"
 	"nexus/internal/browser"
 	"nexus/internal/browser/host"
+	"nexus/internal/chatwoot"
 	"nexus/internal/cron"
 	"nexus/internal/db"
 	"nexus/internal/embed"
@@ -223,6 +224,7 @@ func serve(ctx context.Context) error {
 		func() error { return push.New(pool).Run(ctx) },
 		func() error { return (&whatsapp.Runner{Pool: pool, Files: store}).Run(ctx) },
 		func() error { return (&instagram.Runner{Pool: pool}).Run(ctx) },
+		func() error { return (&chatwoot.Runner{Pool: pool, Files: store}).Run(ctx) },
 		func() error { return (&account.Runner{Pool: pool, Keeper: keeper}).Run(ctx) },
 		func() error { return phones.Run(ctx) },
 		func() error {

@@ -186,6 +186,35 @@ type CanvasItem struct {
 	Fit       bool      `json:"fit"`
 }
 
+type Chatwoot struct {
+	Slug        string     `json:"slug"`
+	Integration string     `json:"integration"`
+	Name        string     `json:"name"`
+	InboxID     int64      `json:"inbox_id"`
+	InboxName   string     `json:"inbox_name"`
+	Channel     string     `json:"channel"`
+	BotID       int64      `json:"bot_id"`
+	BotName     string     `json:"bot_name"`
+	BotToken    string     `json:"bot_token"`
+	BotSecret   string     `json:"bot_secret"`
+	Enabled     bool       `json:"enabled"`
+	LastEventAt *time.Time `json:"last_event_at"`
+	LastError   string     `json:"last_error"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type ChatwootDelivery struct {
+	EventID      string     `json:"event_id"`
+	ChatwootSlug string     `json:"chatwoot_slug"`
+	Status       string     `json:"status"`
+	Reason       *string    `json:"reason"`
+	Attempts     int32      `json:"attempts"`
+	Steps        int32      `json:"steps"`
+	RetryAt      *time.Time `json:"retry_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
 type ChunkVector struct {
 	Hash  []byte `json:"hash"`
 	Model string `json:"model"`

@@ -7,7 +7,7 @@ import { statusNames } from '@/lib/events'
 import { useProfiles } from '@/lib/profiles'
 import { reasonText } from '@/lib/turns'
 import { cn } from '@/lib/utils'
-import { Camera, Clock, Eye, Globe, Mail, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
+import { Camera, Clock, Eye, Globe, Headset, Mail, Megaphone, MessageCircle, RotateCw, SquareTerminal, UserRound, Webhook, type LucideIcon } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 
 // reading: an agent's turn has the event and has not finished; it is still new
@@ -35,6 +35,7 @@ const sourceIcons: Record<string, LucideIcon> = {
   sentinel: Eye,
   whatsapp: MessageCircle,
   instagram: Camera,
+  chatwoot: Headset,
   ssh: SquareTerminal,
   webhook: Webhook,
   account: Mail,

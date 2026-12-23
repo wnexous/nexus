@@ -3,8 +3,8 @@
 -- waits), to every enabled agent subscribed to its type and to every enabled
 -- sentinel too, and returns its id. whatsapp.<slug>.send goes to that
 -- WhatsApp number, to be sent, and instagram.<slug>.send to that Instagram
--- account. It also goes to the enabled webhooks
--- that listen to its type. An agent's or sentinel's own event only
+-- account, and chatwoot.<slug>.send to the bot of that inbox of Chatwoot. It
+-- also goes to the enabled webhooks that listen to its type. An agent's or sentinel's own event only
 -- comes back to it if directed. With nobody to receive it, it is done at once.
 WITH receivers AS (
     SELECT slug, bool_or(directed) AS directed
@@ -26,6 +26,9 @@ WITH receivers AS (
 ), accounts AS (
     -- instagram.<slug>.send is sent by that account.
     SELECT slug FROM instagrams WHERE @event_type = 'instagram.' || slug || '.send'
+), inboxes AS (
+    -- chatwoot.<slug>.send is done by that inbox's bot.
+    SELECT slug FROM chatwoots WHERE @event_type = 'chatwoot.' || slug || '.send'
 ), event AS (
     INSERT INTO events (event_type, context, status, status_context, source, person, parent_ids, hops, dedupe)
     SELECT @event_type, @context,
@@ -35,7 +38,8 @@ WITH receivers AS (
            coalesce((SELECT max(p.hops) + 1 FROM events p WHERE p.id = ANY (@parent_ids::text[])), 0),
            sqlc.narg(dedupe)::text
     FROM (SELECT EXISTS (SELECT FROM receivers) OR EXISTS (SELECT FROM sentinels)
-                 OR EXISTS (SELECT FROM numbers) OR EXISTS (SELECT FROM accounts) AS delivers) AS r
+                 OR EXISTS (SELECT FROM numbers) OR EXISTS (SELECT FROM accounts)
+                 OR EXISTS (SELECT FROM inboxes) AS delivers) AS r
     -- The same call again creates nothing: no row comes back, and EventByDedupe finds the first.
     ON CONFLICT (dedupe) WHERE dedupe IS NOT NULL DO NOTHING
     RETURNING id
@@ -52,6 +56,9 @@ WITH receivers AS (
 ), posting AS (
     INSERT INTO instagram_deliveries (event_id, instagram_slug)
     SELECT event.id, accounts.slug FROM event, accounts
+), answering AS (
+    INSERT INTO chatwoot_deliveries (event_id, chatwoot_slug)
+    SELECT event.id, inboxes.slug FROM event, inboxes
 ), hooked AS (
     -- Webhooks don't make an event delivered: they only send it.
     INSERT INTO webhook_deliveries (event_id, webhook_slug)
