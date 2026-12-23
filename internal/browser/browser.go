@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nexus/internal/browser/cdp"
+	"nexus/internal/caller"
 	"nexus/internal/db"
 	"nexus/internal/video"
 )
@@ -45,8 +46,9 @@ const (
 	// leaveTime is how long after a person stops watching a tab they
 	// drive it is theirs still, as for a page loaded again.
 	leaveTime = 15 * time.Second
-	// User is the person at the web page, as a driver and as an actor.
-	User = "user"
+	// User is a person at the web page, as a driver and as an actor, when it
+	// isn't known which: user:<handle> is one that is.
+	User = caller.User
 )
 
 // Mistake is what went wrong for whoever asked, said so that a model knows

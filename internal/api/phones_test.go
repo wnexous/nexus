@@ -71,6 +71,8 @@ func TestPhones(t *testing.T) {
 	c.do("POST", "/api/phones/banco/act", object{"action": "read"}, 409, nil)
 	c.do("POST", "/api/phones/banco/start", nil, 409, nil)
 	c.do("POST", "/api/phones/zap/act", object{"action": "dance"}, 400, nil)
+	var me struct{ Handle string }
+	c.do("GET", "/api/me", nil, 200, &me)
 	// The test server runs nothing and says so: the phone starts, as far as
 	// Nexus can tell, and its screen can't be read.
 	var answer struct{ Text string }
@@ -81,7 +83,7 @@ func TestPhones(t *testing.T) {
 	c.do("POST", "/api/phones/zap/act", object{"action": "tap", "ref": 3}, 409, nil) // no such element
 	c.do("POST", "/api/phones/zap/act", object{"action": "type", "text": "olá"}, 409, nil)
 	c.do("GET", "/api/phones", nil, 200, &list)
-	if s := list.Phones[1].State; !s.Running || s.Driver != "user" {
+	if s := list.Phones[1].State; !s.Running || s.Driver != "user:"+me.Handle {
 		t.Errorf("after acting: %+v", s)
 	}
 	// The person gives it back, and takes it again.
@@ -92,7 +94,7 @@ func TestPhones(t *testing.T) {
 	}
 	var state phone.State
 	c.do("POST", "/api/phones/zap/take", nil, 200, &state)
-	if state.Driver != "user" {
+	if state.Driver != "user:"+me.Handle {
 		t.Errorf("taken: %+v", state)
 	}
 	// A person's look at the screen, as the page's previews, takes nothing.

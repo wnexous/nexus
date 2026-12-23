@@ -95,7 +95,7 @@ func TestFilm(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, serverPath), server, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	v := watching(true)
+	v := watching("user:bia", true)
 	p.viewers[v] = true
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -156,7 +156,7 @@ func TestFilm(t *testing.T) {
 	}
 	// Someone else starts to watch, and the screen is still.
 	time.Sleep(time.Second)
-	v = watching(true)
+	v = watching("user:bia", true)
 	p.mu.Lock()
 	p.viewers = map[*Viewer]bool{v: true}
 	p.mu.Unlock()

@@ -395,6 +395,10 @@ func (h *Host) launch(slug string, notifications bool) (*chrome, error) {
 		// times Chrome would end itself, with everyone's tabs.
 		"--disable-gpu-process-crash-limit",
 		"--disable-blink-features=AutomationControlled",
+		// Chrome's own window to sign in with an account of another site opens
+		// over the page: no picture shows it, and it takes every click and key.
+		// Without it, sites open a page to sign in, as they did before it.
+		"--disable-features=FedCm",
 		// A tab that nobody looks at goes on as if someone did: a script that
 		// watches a page there isn't slowed down.
 		"--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",

@@ -3,7 +3,7 @@ import { Circle, Loader2, Pencil, Play, Plus, Power, Send, Smartphone, Square, S
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { Sign, type SignKind } from '@/components/brand'
+import { Mark, Sign, type SignKind } from '@/components/brand'
 import { UsersField } from '@/components/choices'
 import { ask } from '@/components/confirm'
 import { Empty, Field, FormDialog, NameSlug, SectionTitle } from '@/components/form'
@@ -14,24 +14,18 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { type Actors, handleOf, useActors } from '@/lib/actors'
 import { type Agent, api, type Environment, type Phone, type Phones, type PhoneState } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { playsFilm, projector } from '@/lib/film'
 import { painter } from '@/lib/picture'
 
-// who names a driver in the words of the page.
-function who(actor: string, agents: Agent[]) {
-  if (actor === 'user') return t('you')
-  const slug = actor.replace(/^agent:/, '')
-  return agents.find((a) => a.slug === slug)?.name ?? slug
-}
-
 // how a phone is, in a sign and a few words.
-function condition(p: Phone, agents: Agent[]): { sign: SignKind; text: string } {
+function condition(p: Phone, actors: Actors): { sign: SignKind; text: string } {
   if (p.state.booting) return { sign: 'waiting', text: t('starting') }
   if (!p.state.running) return { sign: 'off', text: t('stopped') }
-  if (p.state.driver === 'user') return { sign: 'live', text: t('on · you are using it') }
-  if (p.state.driver) return { sign: 'reading', text: t('on · {name} is using it', { name: who(p.state.driver, agents) }) }
+  if (actors.mine(p.state.driver)) return { sign: 'live', text: t('on · you are using it') }
+  if (p.state.driver) return { sign: 'reading', text: t('on · {name} is using it', { name: actors.name(p.state.driver) }) }
   return { sign: 'live', text: t('on · free') }
 }
 
@@ -73,6 +67,7 @@ export function PhoneList() {
   })
   const data = phones.data
   const names = agents.data ?? []
+  const actors = useActors()
 
   return (
     <>
@@ -110,7 +105,7 @@ export function PhoneList() {
             to={'/phones/' + p.slug}
             name={p.name}
             picture={<Preview phone={p} />}
-            state={condition(p, names)}
+            state={condition(p, actors)}
             about={p.description}
             users={<CanUse all={p.all_agents} slugs={p.agents} agents={names} />}
             controls={
@@ -231,14 +226,13 @@ export function PhoneForm(props: { phone?: Phone; agents: Agent[]; environments:
 // PhoneWindow is one phone, live: the window is the phone.
 export function PhoneWindow() {
   const { slug = '' } = useParams()
-  const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
   const phones = usePhones()
   const { start, stop } = usePower()
   const phone = phones.data?.phones.find((p) => p.slug === slug)
   if (phones.isSuccess && !phone) return <div className="p-4"><Empty>{t('There is no phone {slug}.', { slug })}</Empty></div>
   if (!phone) return null
   if (phone.state.running && !phone.state.booting) {
-    return <Live key={slug} phone={phone} agents={agents.data ?? []} stopping={stop.isPending} onStop={() => stop.mutate(slug)} />
+    return <Live key={slug} phone={phone} stopping={stop.isPending} onStop={() => stop.mutate(slug)} />
   }
   const starting = phone.state.booting || start.isPending
   return (
@@ -265,8 +259,8 @@ export function PhoneWindow() {
 // Live shows a phone as it is now and passes on what the person does on its
 // picture. On its video, a finger is followed as it goes; on pictures, for a
 // browser that plays no video, a click is a tap, holding is a long press and
-// dragging is a swipe. Touching it while an agent uses it asks first.
-function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent[]; stopping: boolean; onStop: () => void }) {
+// dragging is a swipe. Touching it while someone else uses it asks first.
+function Live({ phone, stopping, onStop }: { phone: Phone; stopping: boolean; onStop: () => void }) {
   const client = useQueryClient()
   const canvas = useRef<HTMLCanvasElement>(null)
   const socket = useRef<WebSocket>(null)
@@ -335,15 +329,16 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     }
   }, [slug, client])
 
+  const actors = useActors()
   const driver = state.driver
-  const agent = driver && driver !== 'user' ? driver : ''
+  const mine = actors.mine(driver)
   const send = (input: Record<string, unknown>) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(input))
   }
-  // guard does something at once, unless an agent is using the phone: then
+  // guard does something at once, unless someone else is using the phone: then
   // it asks first.
   const guard = async (then: () => void) => {
-    if (agent && !(await ask(t('{name} is using this phone. Take over?', { name: who(agent, agents) })))) return
+    if (driver && !mine && !(await ask(t('{name} is using this phone. Take over?', { name: actors.name(driver) })))) return
     then()
   }
   const hand = useMutation({ mutationFn: (what: 'give' | 'take') => api<PhoneState>('POST', `/phones/${slug}/${what}`), onSuccess: setState })
@@ -358,8 +353,8 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
     e.currentTarget.setPointerCapture(e.pointerId)
     e.currentTarget.focus({ preventScroll: true })
     if (pressed.current) return // one finger at a time
-    // While an agent uses it, a finger isn't followed: what it did goes after the answer.
-    pressed.current = { ...point(e), at: Date.now(), live: filmed.current && !agent }
+    // While someone else uses it, a finger isn't followed: what it did goes after the answer.
+    pressed.current = { ...point(e), at: Date.now(), live: filmed.current && (!driver || mine) }
     if (pressed.current.live) send({ t: 'down', ...point(e), ...size })
   }
   // Where the finger is goes once for each frame the browser draws, at most.
@@ -422,16 +417,16 @@ function Live({ phone, agents, stopping, onStop }: { phone: Phone; agents: Agent
           <>
             <Loader2 className="size-4 animate-spin" /> {t('connecting…')}
           </>
-        ) : driver === 'user' ? (
+        ) : mine ? (
           <>
-            <Sign kind="live" /> <span>{t('With you. It goes back by itself if you leave or stop for 2 minutes.')}</span>
+            <Mark name={handleOf(driver)} size={20} /> <span>{t('With you. It goes back by itself if you leave or stop for 2 minutes.')}</span>
             <Button size="sm" className="ml-auto shrink-0" disabled={hand.isPending} onClick={() => hand.mutate('give')}>
-              {state.waiting ? t('Give back to {name}', { name: who(state.waiting, agents) }) : t('Give back')}
+              {state.waiting ? t('Give back to {name}', { name: actors.named(state.waiting) }) : t('Give back')}
             </Button>
           </>
-        ) : agent ? (
+        ) : driver ? (
           <>
-            <Sign kind="reading" /> <span>{t('{name} is using it.', { name: who(agent, agents) })}</span>
+            <Mark name={handleOf(driver)} size={20} /> <span>{t('{name} is using it.', { name: actors.name(driver) })}</span>
             <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={hand.isPending} onClick={() => guard(() => hand.mutate('take'))}>
               {t('Take over')}
             </Button>

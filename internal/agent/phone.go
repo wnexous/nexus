@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"nexus/internal/caller"
 	"nexus/internal/files"
 	"nexus/internal/phone"
 )
@@ -195,12 +196,12 @@ func (t *turn) phoneList(ctx context.Context) (string, error) {
 			sb.WriteString("  starting\n")
 		case !s.Running:
 			sb.WriteString("  stopped: phone_open starts it, with its apps and logins\n")
-		case s.Driver == phone.User:
-			sb.WriteString("  running, the owner is using it now\n")
+		case caller.IsPerson(s.Driver):
+			fmt.Fprintf(&sb, "  running, %s is using it now\n", caller.Named(s.Driver))
 		case s.Driver == "agent:"+t.agent:
 			sb.WriteString("  running, you used it last\n")
 		case s.Driver != "":
-			fmt.Fprintf(&sb, "  running, %s used it last\n", strings.TrimPrefix(s.Driver, "agent:"))
+			fmt.Fprintf(&sb, "  running, %s used it last\n", caller.Named(s.Driver))
 		default:
 			sb.WriteString("  running\n")
 		}

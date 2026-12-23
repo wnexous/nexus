@@ -24,12 +24,17 @@ import (
 // people watch and drive. A browser's row is here; its saved data, the
 // logins above all, is with the browsers' host.
 
-// who is who is calling, as the browsers know them: the agent, or a person.
-func who(r *http.Request) string {
+// driver is who is calling, as the browsers and the phones know them: the agent,
+// or a person. An API token acts as the first person.
+func (s *Server) driver(r *http.Request) string {
 	if agent := caller.Agent(r.Context()); agent != "" {
 		return "agent:" + agent
 	}
-	return browser.User
+	if handle := person(r).Handle; handle != "" {
+		return caller.Person(handle)
+	}
+	handle, _ := s.handle(r) // none, and it is a person all the same
+	return caller.Person(handle)
 }
 
 // managed returns the browsers' manager, or says that there is none.
@@ -175,7 +180,7 @@ func (s *Server) createBrowser(w http.ResponseWriter, r *http.Request) (any, err
 	if err != nil || in.From == "" {
 		return nil, err
 	}
-	if err := s.browsers.Copy(r.Context(), in.From, in.Slug, who(r)); err != nil {
+	if err := s.browsers.Copy(r.Context(), in.From, in.Slug, s.driver(r)); err != nil {
 		s.q.DeleteBrowser(context.WithoutCancel(r.Context()), in.Slug)
 		return nil, err
 	}
@@ -228,7 +233,7 @@ func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, err
 	})
 	if err == nil && s.browsers != nil {
 		if !in.Enabled {
-			err = s.browsers.Close(r.Context(), slug, who(r)) // off, it doesn't stay open
+			err = s.browsers.Close(r.Context(), slug, s.driver(r)) // off, it doesn't stay open
 		} else {
 			s.browsers.Refresh(r.Context(), slug)
 		}
@@ -243,7 +248,7 @@ func (s *Server) deleteBrowser(_ http.ResponseWriter, r *http.Request) (any, err
 		return nil, err
 	}
 	if s.browsers != nil {
-		if err := s.browsers.Forget(r.Context(), slug, who(r)); err != nil {
+		if err := s.browsers.Forget(r.Context(), slug, s.driver(r)); err != nil {
 			return nil, err
 		}
 	}
@@ -260,7 +265,7 @@ func (s *Server) forgetBrowser(_ http.ResponseWriter, r *http.Request) (any, err
 	if _, err := s.q.GetBrowser(r.Context(), slug); err != nil {
 		return nil, err
 	}
-	return nil, m.Forget(r.Context(), slug, who(r))
+	return nil, m.Forget(r.Context(), slug, s.driver(r))
 }
 
 func (s *Server) startBrowser(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -272,7 +277,7 @@ func (s *Server) startBrowser(_ http.ResponseWriter, r *http.Request) (any, erro
 	if err := s.allowed(r, slug); err != nil {
 		return nil, err
 	}
-	b, err := m.Open(r.Context(), slug, who(r))
+	b, err := m.Open(r.Context(), slug, s.driver(r))
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +293,7 @@ func (s *Server) stopBrowser(_ http.ResponseWriter, r *http.Request) (any, error
 	if err := s.allowed(r, slug); err != nil {
 		return nil, err
 	}
-	return nil, m.Close(r.Context(), slug, who(r))
+	return nil, m.Close(r.Context(), slug, s.driver(r))
 }
 
 // actBrowser does in a browser what the agents' tools do, and answers with
@@ -314,7 +319,7 @@ func (s *Server) actBrowser(_ http.ResponseWriter, r *http.Request) (any, error)
 		defer f.Close()
 		in.Content, in.Size = f, f.Size
 	}
-	text, err := m.Act(r.Context(), who(r), slug, in)
+	text, err := m.Act(r.Context(), s.driver(r), slug, in)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +347,7 @@ func (s *Server) goBrowser(_ http.ResponseWriter, r *http.Request) (any, error) 
 	if caller.Agent(r.Context()) != "" {
 		return nil, fail(http.StatusBadRequest, "this is for people at the page: use POST /api/browsers/{slug}/act with action open")
 	}
-	return nil, m.Go(r.Context(), slug, in.URL, in.NewTab, nil)
+	return nil, m.Go(r.Context(), s.driver(r), slug, in.URL, in.NewTab, nil)
 }
 
 func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -363,7 +368,7 @@ func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any,
 	if err != nil {
 		return nil, err
 	}
-	shot, err := b.Screenshot(r.Context(), who(r), tab)
+	shot, err := b.Screenshot(r.Context(), s.driver(r), tab)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +406,7 @@ func (s *Server) takeBrowser(_ http.ResponseWriter, r *http.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
-	if err := b.Take(r.Context(), in.Tab); err != nil {
+	if err := b.Take(r.Context(), s.driver(r), in.Tab); err != nil {
 		return nil, err
 	}
 	return b.State(), nil
@@ -419,7 +424,7 @@ func (s *Server) giveBrowser(_ http.ResponseWriter, r *http.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
-	b.Give(r.Context(), in.Tab, in.Note)
+	b.Give(r.Context(), s.driver(r), in.Tab, in.Note)
 	return b.State(), nil
 }
 
@@ -518,7 +523,7 @@ func (s *Server) answerBrowserRequest(done bool) handler {
 		if caller.Agent(r.Context()) != "" {
 			return nil, fail(http.StatusForbidden, "a person answers what an agent asked")
 		}
-		return m.Answer(r.Context(), r.PathValue("id"), done, in.Note)
+		return m.Answer(r.Context(), s.driver(r), r.PathValue("id"), done, in.Note)
 	}
 }
 
@@ -553,10 +558,19 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	viewer := b.Watch(ctx, tab, r.URL.Query().Get("video") == "1")
+	me := s.driver(r)
+	viewer := b.Watch(ctx, me, tab, r.URL.Query().Get("video") == "1")
 	defer b.Unwatch(viewer)
 
 	problems := make(chan string, 4)
+	tell := func(err error) {
+		if err != nil && ctx.Err() == nil {
+			select {
+			case problems <- explain(err).message:
+			default:
+			}
+		}
+	}
 	go func() {
 		defer cancel()
 		for {
@@ -570,17 +584,13 @@ func (s *Server) liveBrowser(w http.ResponseWriter, r *http.Request) {
 			}
 			if in.T == "nav" {
 				// A page takes its time: what comes next doesn't wait for it.
-				go func() {
-					if err := s.browsers.Go(ctx, slug, in.URL, in.N == -1, viewer); err != nil && ctx.Err() == nil {
-						select {
-						case problems <- explain(err).message:
-						default:
-						}
-					}
-				}()
+				go func() { tell(s.browsers.Go(ctx, me, slug, in.URL, in.N == -1, viewer)) }()
 				continue
 			}
-			if err := b.Input(ctx, viewer, in); err != nil && ctx.Err() != nil {
+			var mistake browser.Mistake
+			if err := b.Input(ctx, viewer, in); errors.As(err, &mistake) {
+				tell(err)
+			} else if err != nil && ctx.Err() != nil {
 				return
 			}
 		}

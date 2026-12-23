@@ -28,3 +28,17 @@ func TestGone(t *testing.T) {
 		}
 	}
 }
+
+// Who drives a tab and leaves is gone, even if another person still watches it.
+func TestAttended(t *testing.T) {
+	tab := &Tab{driver: "user:bia"}
+	bia, carla := &Viewer{who: "user:bia", tab: tab}, &Viewer{who: "user:carla", tab: tab}
+	b := &Browser{viewers: map[*Viewer]bool{bia: true, carla: true}}
+	if !b.attended(tab) {
+		t.Error("she watches it")
+	}
+	delete(b.viewers, bia)
+	if b.attended(tab) || !b.watched(tab) {
+		t.Error("she left, and the other watches")
+	}
+}

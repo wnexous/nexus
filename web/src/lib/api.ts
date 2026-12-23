@@ -391,7 +391,7 @@ export type BrowserTab = {
   width: number
   height: number
   mobile: boolean
-  driver: string // who uses it now: "", user or agent:<slug>
+  driver: string // who uses it now: "", user:<handle> or agent:<slug>
   agent: string // whose tab it is: the last agent that worked in it
   waiting?: string // the agent that is told when the person gives it back
   request?: string // the id of what an agent asked a person to do in it
@@ -436,7 +436,7 @@ export type Phone = {
 export type PhoneState = {
   running: boolean
   booting: boolean
-  driver: string // "", user or agent:<slug>: who acted last, while it counts
+  driver: string // "", user:<handle> or agent:<slug>: who acted last, while it counts
   waiting?: string // the agent that waits for the person to give it back
   viewers: number
 }

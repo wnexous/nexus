@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"nexus/internal/browser"
+	"nexus/internal/caller"
 	"nexus/internal/db"
 	"nexus/internal/files"
 )
@@ -239,10 +240,8 @@ func (t *turn) browserList(ctx context.Context) (string, error) {
 			switch {
 			case tab.Driver == me:
 				in = "you are using it"
-			case tab.Driver == browser.User:
-				in = "the owner is using it"
 			case tab.Driver != "":
-				in = strings.TrimPrefix(tab.Driver, "agent:") + " is using it"
+				in = caller.Named(tab.Driver) + " is using it"
 			case tab.Request != "":
 				in = tab.Waiting + " waits for the owner in it"
 			case tab.Agent == t.agent:

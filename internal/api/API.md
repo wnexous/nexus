@@ -607,7 +607,8 @@ keep_open, which also makes Nexus open it again whenever it finds it closed.
 
 Several agents and people use a browser at once, each in a tab of theirs, with the same logins: who
 signs out of an account signs everyone out. A tab has one driver at a time: an agent drives by
-acting, and a person takes the tab at once by acting on it, while the others go on. An agent that
+acting, and a person takes the tab at once by acting on it, from an agent or from another person,
+while the others go on. An agent that
 has no tab yet gets the last one used, if no agent worked in it, or else a new one; a tab is its
 while it acts there, and nobody's 2 minutes after. A window that a page opens belongs to who was on
 that page. What a person types is never recorded. Events about a browser have the source browser:<slug>:
@@ -647,7 +648,7 @@ GET /api/browsers
   addresses it had when it last closed), memory and disk (bytes), requests (what agents asked a
   person to do in it and wait for: [{id, agent_slug, reason, created_at, tab (0 if it isn't open)}])
   and state, null if it is closed: {open, viewers, tabs: [{n, url, title, current, loading, width,
-  height, mobile, driver ("", user or agent:<slug>), agent (the last one that worked in it), waiting
+  height, mobile, driver ("", user:<handle> or agent:<slug>), agent (the last one that worked in it), waiting
   (the agent that is told when the person gives it back), request (the id of the one that waits in
   it), dialog, cursor}]}. owners is whose each tab was, as Nexus keeps it for when it restarts. Each also has keep_open, notifications and watchers: [{slug, name, url, script, agents,
   only_changes, max_per_hour, enabled, last_payload (what it last told), last_event_at,
@@ -727,7 +728,8 @@ POST /api/browsers/{slug}/give
   counts, the tab's number and the page. An open request in it is closed as done. Only for people.
 
 GET /api/browsers/{slug}/actions
-: What was done in it, the newest 100 first: {id, at, actor (agent:<slug>, user or nexus), kind,
+: What was done in it, the newest 100 first: {id, at, actor (agent:<slug>, user:<handle> or nexus; user
+  alone, before it was kept which person), kind,
   url, detail}. Query: before (an id, to go on). Never what was typed. Kept for 30 days.
 
 GET /api/browser-memory
@@ -774,8 +776,8 @@ is, and, when they are done, an event phone.<slug>.returned.
 GET /api/phones
 : {phones, image (the Android a new phone runs), memory}. Each phone has slug, name, description
   (for agents: what it is for), environment, port (of its adb, on that server), width, height, dpi,
-  enabled, agents (who may use it), all_agents and state: {running, booting, driver ("", user or
-  agent:<slug>), waiting (the agent that waits for the person to give it back), viewers}.
+  enabled, agents (who may use it), all_agents and state: {running, booting, driver ("",
+  user:<handle> or agent:<slug>), waiting (the agent that waits for the person to give it back), viewers}.
 
 POST /api/phones
 : {slug, name, description, environment (an SSH environment's slug), width (720 if not given),

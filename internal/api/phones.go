@@ -159,7 +159,7 @@ func (s *Server) updatePhone(w http.ResponseWriter, r *http.Request) (any, error
 		return q.AddPhoneAgents(r.Context(), db.AddPhoneAgentsParams{Slug: slug, Agents: in.Agents})
 	})
 	if err == nil && !in.Enabled && s.phones.State(slug).Running {
-		err = s.phones.Stop(r.Context(), slug, who(r)) // off, it doesn't run
+		err = s.phones.Stop(r.Context(), slug, s.driver(r)) // off, it doesn't run
 	}
 	if err == nil {
 		s.phones.Changed(slug)
@@ -195,7 +195,7 @@ func (s *Server) startPhone(_ http.ResponseWriter, r *http.Request) (any, error)
 	if err := s.phoneAllowed(r, slug); err != nil {
 		return nil, err
 	}
-	if err := s.phones.Start(r.Context(), slug, who(r)); err != nil {
+	if err := s.phones.Start(r.Context(), slug, s.driver(r)); err != nil {
 		return nil, err
 	}
 	return s.phones.State(slug), nil
@@ -211,7 +211,7 @@ func (s *Server) givePhone(_ http.ResponseWriter, r *http.Request) (any, error) 
 	return s.handPhone(r, s.phones.Give)
 }
 
-func (s *Server) handPhone(r *http.Request, do func(slug string)) (any, error) {
+func (s *Server) handPhone(r *http.Request, do func(who, slug string)) (any, error) {
 	if caller.Agent(r.Context()) != "" {
 		return nil, fail(http.StatusForbidden, "only a person does this")
 	}
@@ -222,7 +222,7 @@ func (s *Server) handPhone(r *http.Request, do func(slug string)) (any, error) {
 	if state := s.phones.State(slug); !state.Running || state.Booting {
 		return nil, fail(http.StatusConflict, "the phone is stopped")
 	}
-	do(slug)
+	do(s.driver(r), slug)
 	return s.phones.State(slug), nil
 }
 
@@ -231,7 +231,7 @@ func (s *Server) stopPhone(_ http.ResponseWriter, r *http.Request) (any, error) 
 	if err := s.phoneAllowed(r, slug); err != nil {
 		return nil, err
 	}
-	return nil, s.phones.Stop(r.Context(), slug, who(r))
+	return nil, s.phones.Stop(r.Context(), slug, s.driver(r))
 }
 
 // actPhone does in a phone what the agents' tools do, and answers with the
@@ -255,7 +255,7 @@ func (s *Server) actPhone(_ http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		in.Content = f.Content
 	}
-	text, err := s.phones.Act(r.Context(), who(r), slug, in)
+	text, err := s.phones.Act(r.Context(), s.driver(r), slug, in)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +270,7 @@ func (s *Server) phoneScreenshot(w http.ResponseWriter, r *http.Request) (any, e
 	if !s.phones.State(slug).Running {
 		return nil, fail(http.StatusConflict, "the phone is stopped")
 	}
-	shot, err := s.phones.Screenshot(r.Context(), slug, who(r))
+	shot, err := s.phones.Screenshot(r.Context(), slug, s.driver(r))
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +292,8 @@ func (s *Server) livePhone(w http.ResponseWriter, r *http.Request) {
 		refuse(err)
 		return
 	}
-	viewer, err := s.phones.Watch(r.Context(), slug, r.URL.Query().Get("video") == "1")
+	me := s.driver(r)
+	viewer, err := s.phones.Watch(r.Context(), me, slug, r.URL.Query().Get("video") == "1")
 	if err != nil {
 		refuse(err)
 		return
@@ -319,7 +320,7 @@ func (s *Server) livePhone(w http.ResponseWriter, r *http.Request) {
 			if json.Unmarshal(raw, &in) != nil {
 				continue
 			}
-			if err := s.phones.Input(ctx, slug, in); err != nil {
+			if err := s.phones.Input(ctx, me, slug, in); err != nil {
 				if ctx.Err() != nil {
 					return
 				}

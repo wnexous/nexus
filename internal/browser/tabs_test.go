@@ -137,8 +137,8 @@ func TestTabs(t *testing.T) {
 	}
 
 	// A person watches one tab and then the other: it takes nothing from anyone.
-	viewer := b.Watch(ctx, 1, false)
-	other := b.Watch(ctx, 2, false)
+	viewer := b.Watch(ctx, "user:bia", 1, false)
+	other := b.Watch(ctx, "user:bia", 2, false)
 	defer b.Unwatch(other)
 	at := func(v *Viewer) int {
 		b.mu.Lock()
@@ -163,15 +163,27 @@ func TestTabs(t *testing.T) {
 	if err := b.Input(ctx, viewer, Input{T: "key", Type: "keyDown", Key: "Tab", Code: "Tab", VK: 9}); err != nil {
 		t.Fatal(err)
 	}
-	refused(wolf, Action{Kind: "read"}, "the owner is using tab 1")
+	refused(wolf, Action{Kind: "read"}, "bia is using tab 1")
 	has(act(ana, Action{Kind: "type", Ref: 1, Text: "segue"}), `"Nome" = "segue"`)
-	has(act(wolf, Action{Kind: "open", URL: page("Outra"), NewTab: true}), "1 Loja (the owner is using it) | 2 Banco (agent ana is using it) | 3* Outra")
+	has(act(wolf, Action{Kind: "open", URL: page("Outra"), NewTab: true}), "1 Loja (bia is using it) | 2 Banco (agent ana is using it) | 3* Outra")
 	if at(viewer) != 1 {
 		t.Fatalf("who drives was taken to tab %d", at(viewer))
 	}
-	b.Give(ctx, 1, "pronto")
+	// Another person takes it from them, and it is hers; then they take it back.
+	carla := b.Watch(ctx, "user:carla", 1, false)
+	if err := b.Input(ctx, carla, Input{T: "key", Type: "keyDown", Key: "Tab", Code: "Tab", VK: 9}); err != nil {
+		t.Fatal(err)
+	}
+	b.Give(ctx, "user:bia", 1, "")
+	if s := b.State().Tabs[0]; s.Driver != "user:carla" || s.Waiting != "wolf" {
+		t.Fatalf("another person took the tab: %+v", s)
+	}
+	refused(wolf, Action{Kind: "read", Tab: 1}, "carla is using tab 1")
+	b.Unwatch(carla)
+	b.Take(ctx, "user:bia", 1)
+	b.Give(ctx, "user:bia", 1, "pronto")
 	events, err := q.ListEvents(ctx, db.ListEventsParams{MaxEvents: 10})
-	if err != nil || len(events) != 1 || events[0].EventType != "browser.abas.returned" || !strings.Contains(events[0].Context, `"tab":1`) || !strings.Contains(events[0].Context, "Loja") {
+	if err != nil || len(events) != 1 || events[0].EventType != "browser.abas.returned" || !strings.Contains(events[0].Context, `"tab":1`) || !strings.Contains(events[0].Context, "bia is done in the tab.") || !strings.Contains(events[0].Context, "Loja") {
 		t.Fatalf("giving one tab back: %+v %v", events, err)
 	}
 	// wolf goes back to it, and who watched its other tab would go along.
@@ -229,10 +241,10 @@ func TestTabs(t *testing.T) {
 	if err != nil || len(waits["abas"]) != 2 || waits["abas"][0].Tab == 0 || waits["abas"][1].Tab == 0 {
 		t.Fatalf("what waits after a restart: %+v %v", waits, err)
 	}
-	if err := b.Take(ctx, waits["abas"][1].Tab); err != nil {
+	if err := b.Take(ctx, "user:bia", waits["abas"][1].Tab); err != nil {
 		t.Fatal(err)
 	}
-	b.Give(ctx, waits["abas"][1].Tab, "")
+	b.Give(ctx, "user:bia", waits["abas"][1].Tab, "")
 	left, err := m.Requests(ctx)
 	if err != nil || len(left["abas"]) != 1 || left["abas"][0].AgentSlug != "wolf" {
 		t.Fatalf("answering ana answered: %+v %v", left, err)
@@ -257,7 +269,7 @@ func TestTabs(t *testing.T) {
 	// that is free; who has another of its own goes on in it.
 	act(User, Action{Kind: "open", URL: page("Da pessoa"), NewTab: true})
 	free := b.at[User].n
-	b.Give(ctx, free, "")
+	b.Give(ctx, User, free, "")
 	const bia = "agent:bia"
 	act(bia, Action{Kind: "open", URL: page("Da bia"), NewTab: true})
 	has(act(bia, Action{Kind: "close", Tab: b.at[bia].n}), "is closed, and you have none now", "Da pessoa")

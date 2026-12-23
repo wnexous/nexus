@@ -168,6 +168,8 @@ func TestBrowsers(t *testing.T) {
 	}
 
 	// The person watches: the state and a picture come.
+	var me struct{ Handle string }
+	c.do("GET", "/api/me", nil, 200, &me)
 	conn, _, err := websocket.Dial(ctx, srv+"/ws/browsers/apiteste", &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {c.cookie}, "Origin": {srv}}})
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +211,7 @@ func TestBrowsers(t *testing.T) {
 	conn.Write(ctx, websocket.MessageText, []byte(`{"t":"mouse","type":"mousePressed","x":300,"y":95,"button":"left","buttons":1,"clicks":1}`))
 	conn.Write(ctx, websocket.MessageText, []byte(`{"t":"mouse","type":"mouseReleased","x":300,"y":95,"button":"left","clicks":1}`))
 	conn.Write(ctx, websocket.MessageText, []byte(`{"t":"text","text":"senha-do-joao"}`))
-	next(func() bool { return len(state.Tabs) == 1 && state.Tabs[0].Driver == "user" })
+	next(func() bool { return len(state.Tabs) == 1 && state.Tabs[0].Driver == "user:"+me.Handle })
 	// An agent can't act while the person drives, and never answers its own request.
 	var answer struct{ Text, Error string }
 	c.do("POST", "/api/browsers/apiteste/act", object{"action": "read"}, 200, &answer)
@@ -246,7 +248,7 @@ func TestBrowsers(t *testing.T) {
 			t.Errorf("the history keeps what was typed: %+v", a)
 		}
 	}
-	for _, want := range []string{"agent:ana:open", "agent:ana:type", "agent:ana:ask", "user:take", "user:give"} {
+	for _, want := range []string{"agent:ana:open", "agent:ana:type", "agent:ana:ask", "user:" + me.Handle + ":take", "user:" + me.Handle + ":give"} {
 		if !strings.Contains(kinds, want) {
 			t.Errorf("the history lacks %s: %s", want, kinds)
 		}

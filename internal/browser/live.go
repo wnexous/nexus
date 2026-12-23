@@ -23,6 +23,7 @@ import (
 // one that is slow skips some, and never holds the others.
 type Viewer struct {
 	Wake  chan struct{} // there is something new
+	who   string        // the person
 	tab   *Tab          // the one that is watched; the browser's mu guards it
 	video bool          // it plays video; the browser's mu guards it
 
@@ -82,14 +83,14 @@ func (v *Viewer) end() {
 	}
 }
 
-// Watch starts sending the picture of a tab to a new viewer; n 0 is the last
-// one used. It comes as video if they play it and there is what makes it.
-func (b *Browser) Watch(ctx context.Context, n int, plays bool) *Viewer {
+// Watch starts sending the picture of a tab to a new viewer, who is a person;
+// n 0 is the last one used. It comes as video if they play it and there is what makes it.
+func (b *Browser) Watch(ctx context.Context, who string, n int, plays bool) *Viewer {
 	t := b.tab(n)
 	if t == nil {
 		t = b.tab(0)
 	}
-	v := &Viewer{Wake: make(chan struct{}, 1), video: plays && video.Installed()}
+	v := &Viewer{Wake: make(chan struct{}, 1), who: who, video: plays && video.Installed()}
 	b.mu.Lock()
 	b.viewers[v] = true
 	b.mu.Unlock()
@@ -194,7 +195,7 @@ func (b *Browser) look(ctx context.Context, v *Viewer, t *Tab) {
 	}
 	old := v.tab
 	b.turn(v, t)
-	if old != nil && old != t && !b.watched(old) {
+	if old != nil && old != t && !b.attended(old) {
 		old.unwatched = time.Now()
 	}
 	b.mu.Unlock()
@@ -213,7 +214,7 @@ func (b *Browser) Unwatch(v *Viewer) {
 	delete(b.viewers, v)
 	b.film()
 	t := v.tab
-	if t != nil && !b.watched(t) {
+	if t != nil && !b.attended(t) {
 		t.unwatched = time.Now()
 	}
 	b.mu.Unlock()
@@ -310,17 +311,17 @@ func (b *Browser) Input(ctx context.Context, v *Viewer, in Input) error {
 	}
 	b.mu.Lock()
 	t := v.tab
-	driving := t != nil && t.driver == User
+	driving := t != nil && t.driver == v.who
 	b.mu.Unlock()
 	if t == nil || in.T == "mouse" && in.Type == "mouseMoved" && !driving {
 		return nil
 	}
-	b.drive(ctx, t, User)
+	b.drive(ctx, t, v.who)
 	switch in.T {
 	case "dialog":
 		return b.answer(ctx, t, in.Accept, in.Text)
 	case "size":
-		return b.resize(ctx, User, t, in.W, in.H, in.Mobile)
+		return b.resize(ctx, v.who, t, in.W, in.H, in.Mobile)
 	}
 	t.acting.Lock()
 	defer t.acting.Unlock()
@@ -335,13 +336,17 @@ func (b *Browser) Input(ctx context.Context, v *Viewer, in Input) error {
 		if button != "left" && button != "right" && button != "middle" {
 			button = "none"
 		}
+		do := func() error {
+			return b.call(ctx, t.session, "Input.dispatchMouseEvent", map[string]any{"type": in.Type, "x": in.X, "y": in.Y, "button": button,
+				"buttons": in.Buttons, "clickCount": in.Clicks, "modifiers": in.Mods, "deltaX": in.DX, "deltaY": in.DY}, nil)
+		}
 		if in.Type == "mousePressed" {
 			b.mu.Lock()
 			t.did.clicks++
 			b.mu.Unlock()
+			return b.reaching(ctx, t, do)
 		}
-		return b.call(ctx, t.session, "Input.dispatchMouseEvent", map[string]any{"type": in.Type, "x": in.X, "y": in.Y, "button": button,
-			"buttons": in.Buttons, "clickCount": in.Clicks, "modifiers": in.Mods, "deltaX": in.DX, "deltaY": in.DY}, nil)
+		return do()
 	case "key":
 		kind := "rawKeyDown"
 		if in.Type == "keyUp" {
@@ -367,11 +372,11 @@ func (b *Browser) Input(ctx context.Context, v *Viewer, in Input) error {
 	return nil
 }
 
-// Go is a person opening an address, or going back, forward or again, in the
+// Go is who, a person, opening an address, or going back, forward or again, in the
 // tab they watch, or in the last one they used when they watch none (v nil);
 // "new" opens a new tab with no page. A new tab is the one they watch then.
-func (m *Manager) Go(ctx context.Context, slug, to string, newTab bool, v *Viewer) error {
-	b, err := m.Open(ctx, slug, User)
+func (m *Manager) Go(ctx context.Context, who, slug, to string, newTab bool, v *Viewer) error {
+	b, err := m.Open(ctx, slug, who)
 	if err != nil {
 		return err
 	}
@@ -398,11 +403,11 @@ func (m *Manager) Go(ctx context.Context, slug, to string, newTab bool, v *Viewe
 		b.mu.Unlock()
 	}
 	if t == nil {
-		if t, err = b.mine(ctx, User, true); err != nil {
+		if t, err = b.mine(ctx, who, true); err != nil {
 			return err
 		}
 	}
-	b.drive(ctx, t, User)
+	b.drive(ctx, t, who)
 	if v != nil {
 		b.mu.Lock()
 		watching := v.tab == t
@@ -412,10 +417,10 @@ func (m *Manager) Go(ctx context.Context, slug, to string, newTab bool, v *Viewe
 		}
 	}
 	if to == "new" {
-		b.m.record(b.slug, User, "open", "", "a new tab")
+		b.m.record(b.slug, who, "open", "", "a new tab")
 		return nil
 	}
-	failed, err := b.open(ctx, User, t, to)
+	failed, err := b.open(ctx, who, t, to)
 	if err == nil && failed != "" {
 		err = Mistake(strings.TrimSuffix(strings.TrimPrefix(failed, "error: "), ". What the browser shows:\n"))
 	}

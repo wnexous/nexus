@@ -26,7 +26,7 @@ func TestHand(t *testing.T) {
 	m := New(pool)
 	p := m.get("zap")
 	p.running, p.used = true, time.Now()
-	v := watching(false)
+	v := watching("user:bia", false)
 	p.viewers[v] = true
 	seen := func() (s State) {
 		t.Helper()
@@ -43,7 +43,7 @@ func TestHand(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range events {
-			if e.EventType != "phone.zap.returned" || e.Source != "phone:zap" {
+			if e.EventType != "phone.zap.returned" || e.Source != "phone:zap" || !strings.Contains(e.Context, " is done with the phone.") || strings.Contains(e.Context, "owner") {
 				t.Fatalf("%+v", e)
 			}
 		}
@@ -54,8 +54,8 @@ func TestHand(t *testing.T) {
 	if err := ready(); err != nil || seen().Driver != "agent:ana" {
 		t.Fatalf("an agent takes a free phone: %v", err)
 	}
-	m.Take("zap")
-	if s := seen(); s.Driver != User {
+	m.Take("user:bia", "zap")
+	if s := seen(); s.Driver != "user:bia" {
 		t.Fatalf("taken: %+v", s)
 	}
 	if err := ready(); err == nil || !strings.Contains(err.Error(), "phone.zap.returned") {
@@ -65,8 +65,8 @@ func TestHand(t *testing.T) {
 		t.Fatalf("while the agent waits: %+v", s)
 	}
 	m.settle(time.Now().Add(driveTime / 2)) // they are still there
-	m.Give("zap")
-	m.Give("zap")
+	m.Give("user:bia", "zap")
+	m.Give("user:bia", "zap")
 	if s := seen(); s.Driver != "" || s.Waiting != "" || told() != 1 {
 		t.Fatalf("given back: %+v, %d events", s, told())
 	}
@@ -74,22 +74,39 @@ func TestHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	// They stop touching it.
-	m.Take("zap")
+	m.Take("user:bia", "zap")
 	ready()
 	seen()
 	m.settle(time.Now().Add(driveTime))
 	if s := seen(); s.Driver != "" || told() != 2 {
 		t.Fatalf("idle: %+v, %d events", s, told())
 	}
-	// They leave.
-	m.Take("zap")
+	// Another person takes it from them: it is hers then, to give back.
+	m.Take("user:bia", "zap")
+	ready()
+	seen()
+	m.Take("user:carla", "zap")
+	if s := seen(); s.Driver != "user:carla" || s.Waiting != "ana" {
+		t.Fatalf("another person took it: %+v", s)
+	}
+	m.Give("user:bia", "zap")
+	if m.State("zap").Driver != "user:carla" || told() != 2 {
+		t.Fatal("who no longer has it gave it back")
+	}
+	m.Give("user:carla", "zap")
+	if s := seen(); s.Driver != "" || told() != 3 {
+		t.Fatalf("given back by the other: %+v, %d events", s, told())
+	}
+	// They leave, and another person goes on watching.
+	m.Take("user:bia", "zap")
 	delete(p.viewers, v)
+	p.viewers[watching("user:carla", false)] = true
 	m.settle(time.Now().Add(leaveTime / 2))
-	if m.State("zap").Driver != User {
+	if m.State("zap").Driver != "user:bia" {
 		t.Fatal("it was given back too soon")
 	}
 	m.settle(time.Now().Add(leaveTime))
-	if s := m.State("zap"); s.Driver != "" || told() != 2 {
+	if s := m.State("zap"); s.Driver != "" || told() != 3 {
 		t.Fatalf("left: %+v, %d events", s, told())
 	}
 }

@@ -26,6 +26,7 @@ import (
 // the others.
 type Viewer struct {
 	Wake  chan struct{} // there is something new
+	who   string        // the person
 	Video bool          // it plays video; the phone's mu guards it
 
 	mu     sync.Mutex
@@ -34,8 +35,8 @@ type Viewer struct {
 	closed bool
 }
 
-func watching(plays bool) *Viewer {
-	v := &Viewer{Wake: make(chan struct{}, 1), Video: plays}
+func watching(who string, plays bool) *Viewer {
+	v := &Viewer{Wake: make(chan struct{}, 1), who: who, Video: plays}
 	v.frames.Restart()
 	return v
 }
@@ -91,15 +92,15 @@ func (v *Viewer) end() {
 	}
 }
 
-// Watch starts sending a phone's screen to a new viewer, as video if it plays
-// it. The phone must be running.
-func (m *Manager) Watch(ctx context.Context, slug string, video bool) (*Viewer, error) {
+// Watch starts sending a phone's screen to a new viewer, who is a person, as
+// video if it plays it. The phone must be running.
+func (m *Manager) Watch(ctx context.Context, who, slug string, video bool) (*Viewer, error) {
 	row, c, err := m.where(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
 	p := m.get(slug)
-	v := watching(video)
+	v := watching(who, video)
 	p.mu.Lock()
 	if !p.running || p.booting {
 		p.mu.Unlock()
@@ -244,9 +245,9 @@ type Input struct {
 	Text string `json:"text"`
 }
 
-// Input does what a person did on the picture, through its video or a shell
+// Input does what who, a person, did on the picture, through its video or a shell
 // of the phone kept open for it, and the phone is theirs for a while.
-func (m *Manager) Input(ctx context.Context, slug string, in Input) error {
+func (m *Manager) Input(ctx context.Context, who, slug string, in Input) error {
 	p := m.get(slug)
 	p.mu.Lock()
 	f := p.film
@@ -254,7 +255,7 @@ func (m *Manager) Input(ctx context.Context, slug string, in Input) error {
 	if done, err := f.direct(in); err != nil {
 		return err
 	} else if done {
-		m.taken(p)
+		m.taken(p, who)
 		return nil
 	}
 	row, c, err := m.where(ctx, slug)
@@ -292,7 +293,7 @@ func (m *Manager) Input(ctx context.Context, slug string, in Input) error {
 	if command == "" {
 		return nil
 	}
-	m.taken(p)
+	m.taken(p, who)
 	p.mu.Lock()
 	sh := p.shell
 	if sh == nil || sh.dead() {
@@ -303,11 +304,11 @@ func (m *Manager) Input(ctx context.Context, slug string, in Input) error {
 	return sh.send(command)
 }
 
-// taken makes a phone the person's, who just touched it.
-func (m *Manager) taken(p *Phone) {
+// taken makes a phone of who, a person, who just touched it.
+func (m *Manager) taken(p *Phone, who string) {
 	p.mu.Lock()
-	taken := p.driver != User || time.Since(p.drove) >= driveTime
-	p.driver, p.drove, p.used = User, time.Now(), time.Now()
+	taken := p.driver != who || time.Since(p.drove) >= driveTime
+	p.driver, p.drove, p.used = who, time.Now(), time.Now()
 	p.mu.Unlock()
 	if taken {
 		m.stated(p)

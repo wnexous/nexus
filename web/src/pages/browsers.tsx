@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { type Actors, handleOf, isAgent, useActors } from '@/lib/actors'
 import { type Agent, api, type Browser, type BrowserAction, type Browsers, type BrowserState, type BrowserTab, type BrowserWatcher } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
 import { playsFilm, projector } from '@/lib/film'
@@ -27,21 +28,13 @@ import { Chart, Share, Usage } from './browser-memory'
 const WIDTH = 1280
 const HEIGHT = 800
 
-// who names a driver or an actor in the words of the page.
-function who(actor: string, agents: Agent[]) {
-  if (actor === 'user') return t('you')
-  if (actor === 'nexus') return 'Nexus'
-  const slug = actor.replace(/^agent:/, '')
-  return agents.find((a) => a.slug === slug)?.name ?? slug
-}
-
 // how a browser is, in a sign and a few words.
-export function browserState(b: Browser, agents: Agent[]): { sign: SignKind; text: string; tone?: string } {
-  const names = (actors: string[]) => new Intl.ListFormat(locale()).format([...new Set(actors)].map((a) => who(a, agents)))
-  if (b.requests.length > 0) return { sign: 'waiting', text: t('{name} needs you', { name: names(b.requests.map((r) => r.agent_slug)) }), tone: 'text-ocre' }
+export function browserState(b: Browser, actors: Actors): { sign: SignKind; text: string; tone?: string } {
+  const names = (who: string[]) => new Intl.ListFormat(locale()).format([...new Set(who)].map(actors.name))
+  if (b.requests.length > 0) return { sign: 'waiting', text: t('{name} needs you', { name: names(b.requests.map((r) => 'agent:' + r.agent_slug)) }), tone: 'text-ocre' }
   if (!b.state) return { sign: 'off', text: t('closed') }
   const drivers = b.state.tabs.map((tab) => tab.driver).filter(Boolean)
-  const working = drivers.filter((d) => d !== 'user')
+  const working = drivers.filter((d) => !actors.mine(d))
   if (working.length > 0) return { sign: 'reading', text: t('open · {name} driving', { name: names(working) }) }
   if (drivers.length > 0) return { sign: 'live', text: t('open · you in control') }
   return { sign: 'live', text: t('open · free') }
@@ -95,6 +88,7 @@ export function BrowserList() {
   })
   const data = browsers.data
   const names = agents.data ?? []
+  const actors = useActors()
 
   return (
     <>
@@ -140,7 +134,7 @@ export function BrowserList() {
             to={'/browsers/' + b.slug}
             name={b.name}
             picture={<Preview browser={b} />}
-            state={browserState(b, names)}
+            state={browserState(b, actors)}
             about={b.description}
             users={<CanUse all={b.all_agents} slugs={b.agents} agents={names} />}
             controls={
@@ -255,11 +249,12 @@ function Preview({ browser }: { browser: Browser }) {
   )
 }
 
-// Face is the agent whose tab it is: lit while it works there, and quiet when
-// it only was the last one that did.
+// Face is who is in a tab, a person or an agent: lit while they use it or it
+// waits for a person there, and quiet for the last agent that did.
 function Face({ tab, size = 16 }: { tab: BrowserTab; size?: number }) {
-  if (!tab.agent) return null
-  return <Mark name={tab.agent} size={size} className={tab.driver === 'agent:' + tab.agent || tab.request ? 'ring-2 ring-ocre' : 'opacity-45'} />
+  const handle = handleOf(tab.driver) || tab.agent
+  if (!handle) return null
+  return <Mark name={handle} size={size} className={tab.driver || tab.request ? 'ring-2 ring-ocre' : 'opacity-45'} />
 }
 
 // Shot is the picture of a tab with its title over it, or only the title
@@ -425,7 +420,7 @@ export function BrowserWindow() {
   return (
     <div className="flex h-dvh flex-col">
       {browser.state ? (
-        <Live key={slug} browser={browser} agents={names} actions={actions} />
+        <Live key={slug} browser={browser} actions={actions} />
       ) : (
         <>
           <div className="flex justify-end px-2 pt-2">{actions}</div>
@@ -450,7 +445,7 @@ export function BrowserWindow() {
         <Modal title={browser.name} description={browser.description} size="xl" onClose={() => setAbout(false)}>
           <Chart browser={browser} />
           <Watchers browser={browser} agents={names} />
-          <History slug={browser.slug} agents={names} open={!!browser.state} />
+          <History slug={browser.slug} open={!!browser.state} />
         </Modal>
       )}
     </div>
@@ -484,8 +479,9 @@ function destination(text: string) {
 // others. Doing anything in it while someone else, or no one, drives it asks
 // first whether to take control of that tab; the person gives it back, or it
 // goes back by itself when they leave or do nothing for a while.
-function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[]; actions: ReactNode }) {
+function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   const client = useQueryClient()
+  const actors = useActors()
   const canvas = useRef<HTMLCanvasElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
   const bar = useRef<HTMLInputElement>(null)
@@ -528,7 +524,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
       ws.onmessage = (message) => {
         if (typeof message.data === 'string') {
           const told = JSON.parse(message.data) as BrowserState | { error: string }
-          if ('error' in told) toast.error(told.error)
+          if ('error' in told) toast.error(refusal(told.error), { id: told.error })
           else {
             at.current = told.tabs.find((tab) => tab.current)?.n ?? 0
             setState(told)
@@ -558,11 +554,11 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
 
   const current = state?.tabs.find((tab) => tab.current)
   const driver = current?.driver ?? ''
-  const mine = driver === 'user'
+  const mine = actors.mine(driver)
   const request = browser.requests.find((r) => r.id === current?.request)
   const elsewhere = browser.requests.find((r) => r.tab > 0 && r.tab !== current?.n)
   // Who already uses one tab needs no question to go on in a free one.
-  const may = mine || (!driver && !request && !!state?.tabs.some((tab) => tab.driver === 'user'))
+  const may = mine || (!driver && !request && !!state?.tabs.some((tab) => actors.mine(tab.driver)))
   const driving = useRef(mine)
   useEffect(() => {
     driving.current = mine
@@ -580,8 +576,8 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
   }
   const closeTab = (tab: BrowserTab) => {
     const close = () => send({ t: 'closetab', n: tab.n })
-    if (!tab.driver.startsWith('agent:') && !tab.request) return close()
-    ask(t('{name} is using this tab. Close it?', { name: who(tab.agent, agents) })).then((yes) => yes && close())
+    if ((!tab.driver || actors.mine(tab.driver)) && !tab.request) return close()
+    ask(t('{name} is using this tab. Close it?', { name: actors.mine(tab.driver) || !tab.driver ? actors.named(tab.agent) : actors.name(tab.driver) })).then((yes) => yes && close())
   }
   const blank = (url?: string) => !url || url === 'about:blank'
   const shown = typing ? address : blank(current?.url) ? '' : (current?.url ?? '')
@@ -691,7 +687,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
             <>
               <Sign kind="waiting" />
               <span className="min-w-0">
-                <span className="font-medium text-ocre">{t('{name} asked for help:', { name: who(request.agent_slug, agents) })}</span> {request.reason}
+                <span className="font-medium text-ocre">{t('{name} asked for help:', { name: actors.named(request.agent_slug) })}</span> {request.reason}
               </span>
               <span className="ml-auto flex flex-wrap items-center gap-2">
                 {noteField(t('Note (optional)'))}
@@ -705,19 +701,19 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
             </>
           ) : mine ? (
             <>
-              <Sign kind="live" />
+              <Mark name={handleOf(driver)} size={20} />
               <span>{t('With you. It goes back by itself if you leave or stop for 2 minutes.')}</span>
               <span className="ml-auto flex flex-wrap items-center gap-2">
                 {current?.waiting && noteField(t('Note (optional)'))}
                 <Button size="sm" disabled={give.isPending} onClick={() => give.mutate()}>
-                  {current?.waiting ? t('Give back to {name}', { name: who(current.waiting, agents) }) : t('Give back')}
+                  {current?.waiting ? t('Give back to {name}', { name: actors.named(current.waiting) }) : t('Give back')}
                 </Button>
               </span>
             </>
           ) : driver ? (
             <>
-              <Sign kind="reading" />
-              <span>{t('{name} is using it.', { name: who(driver, agents) })}</span>
+              <Mark name={handleOf(driver)} size={20} />
+              <span>{t('{name} is using it.', { name: actors.name(driver) })}</span>
               <Button size="sm" variant="outline" className="ml-auto" disabled={take.isPending} onClick={() => setAsking({ then: () => {} })}>
                 {t('Take over')}
               </Button>
@@ -735,7 +731,7 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
         <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">
           <Sign kind="waiting" />
           <span className="min-w-0 truncate">
-            <span className="font-medium text-ocre">{t('{name} asked for help in another tab:', { name: who(elsewhere.agent_slug, agents) })}</span> {elsewhere.reason}
+            <span className="font-medium text-ocre">{t('{name} asked for help in another tab:', { name: actors.named(elsewhere.agent_slug) })}</span> {elsewhere.reason}
           </span>
           <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => watch(elsewhere.tab)}>
             {t('Go to it')}
@@ -759,11 +755,10 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
                 type="button"
                 className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
                 onClick={() => watch(tab.n)}
-                title={[tab.agent && who(tab.driver && tab.driver !== 'user' ? tab.driver : tab.agent, agents), tab.title, tab.url].filter(Boolean).join('\n')}
+                title={[tab.driver ? actors.name(tab.driver) : actors.named(tab.agent), tab.title, tab.url].filter(Boolean).join('\n')}
               >
                 <Face tab={tab} />
-                {tab.loading ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : !tab.agent && <Globe className="size-3.5 shrink-0" />}
-                {tab.driver === 'user' && <Sign kind="live" />}
+                {tab.loading ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : !tab.agent && !tab.driver && <Globe className="size-3.5 shrink-0" />}
                 {tab.request && <Sign kind="waiting" />}
                 <span className="min-w-0 flex-1 truncate">{tab.title || (blank(tab.url) ? t('New tab') : tab.url)}</span>
               </button>
@@ -848,14 +843,14 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
               onInput={typed}
               onCompositionEnd={typed}
             />
-            {current?.cursor && driver.startsWith('agent:') && (
+            {current?.cursor && isAgent(driver) && (
               <span
                 className="pointer-events-none absolute flex -translate-x-1 -translate-y-1 items-center gap-1"
                 style={{ left: `${(current.cursor.x / width) * 100}%`, top: `${(current.cursor.y / height) * 100}%` }}
               >
                 <span className="size-2.5 rounded-full bg-ocre ring-2 ring-ink-0" />
                 <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-semibold text-ink-0">
-                  {who(driver, agents)}
+                  {actors.name(driver)}
                   {current.cursor.label ? ` · ${current.cursor.label}` : ''}
                 </span>
               </span>
@@ -890,10 +885,12 @@ function Live({ browser, agents, actions }: { browser: Browser; agents: Agent[];
                 <div className="glass-float grid w-full max-w-sm gap-3 rounded-3xl p-5 text-sm">
                   <p className="text-base font-semibold">{t('Take control?')}</p>
                   <p className="text-muted-foreground">
-                    {driver
-                      ? t('{name} is using this tab. While you use it, it waits, and it is told when you give it back. The other tabs go on.', { name: who(driver, agents) })
-                      : request
-                        ? t('{name} asked for your help here. While you use this tab, no agent acts in it.', { name: who(request.agent_slug, agents) })
+                    {isAgent(driver)
+                      ? t('{name} is using this tab. While you use it, it waits, and it is told when you give it back. The other tabs go on.', { name: actors.name(driver) })
+                      : driver
+                        ? t('{name} is using this tab. If you take it, it is with you, and they go on watching.', { name: actors.name(driver) })
+                        : request
+                        ? t('{name} asked for your help here. While you use this tab, no agent acts in it.', { name: actors.named(request.agent_slug) })
                         : t('While you use this tab, no agent acts in it.')}{' '}
                     {t('It goes back by itself if you leave or do nothing for 2 minutes.')}
                   </p>
@@ -940,7 +937,8 @@ const kinds: Record<string, string> = {
 }
 
 // History is what was done in a browser, the newest first.
-function History({ slug, agents, open }: { slug: string; agents: Agent[]; open: boolean }) {
+function History({ slug, open }: { slug: string; open: boolean }) {
+  const actors = useActors()
   const actions = useQuery({
     queryKey: ['browser-actions', slug],
     queryFn: () => api<BrowserAction[]>('GET', `/browsers/${slug}/actions`),
@@ -956,7 +954,10 @@ function History({ slug, agents, open }: { slug: string; agents: Agent[]; open: 
             <time className="shrink-0 font-mono text-xs text-muted-foreground" dateTime={a.at}>
               {new Date(a.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </time>
-            <span className="shrink-0 font-medium">{who(a.actor, agents)}</span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 self-center font-medium">
+              {handleOf(a.actor) && <Mark name={handleOf(a.actor)} size={16} />}
+              {actors.name(a.actor)}
+            </span>
             <span className="min-w-0 truncate text-muted-foreground" title={[a.detail, a.url].filter(Boolean).join(' · ')}>
               {kinds[a.kind] ? t(kinds[a.kind]) : a.kind}{' '}
               {a.kind === 'open' ? a.detail || a.url : a.detail.replace(', as on a phone', ` ${t('(phone)')}`).replace(', as on a computer', '')}
@@ -965,6 +966,14 @@ function History({ slug, agents, open }: { slug: string; agents: Agent[]; open: 
         ))}
       </ol>
     </div>
+  )
+}
+
+/** What went wrong with what a person did on the live picture. */
+function refusal(error: string) {
+  if (!error.startsWith("the page didn't get it")) return error
+  return t(
+    "The page didn't get the click: something of Chrome's own, which the picture doesn't show, is probably over it. Open the address in a new tab, and close this one.",
   )
 }
 

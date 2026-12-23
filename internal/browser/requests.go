@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"nexus/internal/caller"
 	"nexus/internal/db"
 )
 
@@ -43,7 +44,7 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 	// The tab is the agent's, unless the person is in it already: then what is
 	// asked is asked there too.
 	b.mu.Lock()
-	taken := t.driver == User
+	taken := caller.IsPerson(t.driver)
 	b.mu.Unlock()
 	if !taken {
 		if err := b.drive(ctx, t, who); err != nil {
@@ -120,7 +121,7 @@ func (b *Browser) settled(id string) (*Tab, did) {
 	for _, t := range b.tabs {
 		if t.asked == id {
 			what := t.did
-			if t.driver == User {
+			if caller.IsPerson(t.driver) {
 				t.driver = ""
 			}
 			t.waiting, t.asked, t.did = "", "", did{}
@@ -130,9 +131,9 @@ func (b *Browser) settled(id string) (*Tab, did) {
 	return nil, did{}
 }
 
-// Answer closes a request: the person did what was asked, or declined. The
-// agent is told, with the page as it is.
-func (m *Manager) Answer(ctx context.Context, id string, done bool, note string) (db.BrowserRequest, error) {
+// Answer closes a request: who, a person, did what was asked, or declined.
+// The agent is told, with the page as it is.
+func (m *Manager) Answer(ctx context.Context, who, id string, done bool, note string) (db.BrowserRequest, error) {
 	status := "declined"
 	if done {
 		status = "done"
@@ -149,7 +150,7 @@ func (m *Manager) Answer(ctx context.Context, id string, done bool, note string)
 			t, _ = b.mine(ctx, "agent:"+r.AgentSlug, false)
 		}
 		if t != nil && done {
-			told = b.handover(ctx, t, note, what)
+			told = b.handover(ctx, t, who, note, what)
 			told["asked"] = r.Reason
 		}
 		if t != nil {
@@ -157,13 +158,13 @@ func (m *Manager) Answer(ctx context.Context, id string, done bool, note string)
 		}
 	}
 	if !done {
-		told["what"] = "The owner declined to do what you asked. Don't ask again for the same thing: tell whoever needs to know, or go another way."
+		told["what"] = caller.Named(who) + " declined to do what you asked. Don't ask again for the same thing: tell whoever needs to know, or go another way."
 	}
 	if note != "" {
 		told["note"] = note
 	}
 	what2 := map[bool]string{true: "returned", false: "declined"}[done]
-	m.record(r.BrowserSlug, User, map[bool]string{true: "give", false: "decline"}[done], "", note)
+	m.record(r.BrowserSlug, who, map[bool]string{true: "give", false: "decline"}[done], "", note)
 	m.tell(r.AgentSlug, r.BrowserSlug, what2, r.ParentIds, told)
 	if b != nil {
 		b.changed()

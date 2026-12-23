@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"nexus/internal/browser/host"
+	"nexus/internal/caller"
 	"nexus/internal/web"
 )
 
@@ -54,7 +55,7 @@ type Action struct {
 // what a model reads: the page as it is then. A Mistake is for whoever asked.
 func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, error) {
 	if a.Kind == "close" && a.Tab == 0 {
-		if b := m.Get(slug); b != nil && who != User {
+		if b := m.Get(slug); b != nil && !caller.IsPerson(who) {
 			if busy := b.busy(who); busy != "" {
 				return "", Mistake("others are in this browser, so it stays open (" + busy + "). Close only your tab, with its number.")
 			}
@@ -174,7 +175,7 @@ func (b *Browser) closeTab(ctx context.Context, who string, n int) (string, erro
 	}
 	b.mu.Lock()
 	in := ""
-	if who != User && (t.asked != "" || t.driven() != "" && t.driven() != who) {
+	if !caller.IsPerson(who) && (t.asked != "" || t.driven() != "" && t.driven() != who) {
 		in = t.inside(who)
 	}
 	b.mu.Unlock()
@@ -298,7 +299,7 @@ func (b *Browser) open(ctx context.Context, who string, t *Tab, to string) (stri
 		return "", b.call(ctx, t.session, "Page.reload", nil, nil)
 	default:
 		b.m.record(b.slug, who, "open", to, "")
-		if who == User {
+		if caller.IsPerson(who) {
 			b.mu.Lock()
 			t.did.went = append(t.did.went, short(to, 200))
 			b.mu.Unlock()
@@ -663,7 +664,9 @@ func (b *Browser) press(ctx context.Context, t *Tab, x, y float64, double bool) 
 		return b.call(ctx, t.session, "Input.dispatchMouseEvent", map[string]any{"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": clicks}, nil)
 	}
 	b.call(ctx, t.session, "Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": x, "y": y}, nil)
-	if err := errors.Join(mouse("mousePressed", 1), mouse("mouseReleased", 1)); err != nil || !double {
+	err := b.reaching(ctx, t, func() error { return mouse("mousePressed", 1) })
+	// It is let go in any case.
+	if err := errors.Join(err, mouse("mouseReleased", 1)); err != nil || !double {
 		return err
 	}
 	return errors.Join(mouse("mousePressed", 2), mouse("mouseReleased", 2))
@@ -752,7 +755,7 @@ func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]flo
 		}
 	}
 	return b.unless(ctx, t, func() error {
-		for _, s := range strokes {
+		for n, s := range strokes {
 			x, y := s[0], s[1]
 			if !finger {
 				if err := event("mouseMoved", x, y, 0, 0); err != nil {
@@ -760,7 +763,15 @@ func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]flo
 				}
 			}
 			if held > 0 {
-				if err := event("mousePressed", x, y, held, 1); err != nil {
+				press := func() error { return event("mousePressed", x, y, held, 1) }
+				var err error
+				if n == 0 {
+					err = b.reaching(ctx, t, press)
+				} else {
+					err = press()
+				}
+				if err != nil {
+					event("mouseReleased", x, y, 0, 1)
 					return err
 				}
 				if len(s) > 2 { // what tells a drag from a click often waits a little
@@ -960,15 +971,18 @@ func (b *Browser) fill(ctx context.Context, t *Tab, e element, what string, a Ac
 	var err error
 	switch {
 	case a.Text == "":
-		err = b.stroke(ctx, t, keys["Backspace"], 0)
+		err = b.reaching(ctx, t, func() error { return b.stroke(ctx, t, keys["Backspace"], 0) })
 	case utf8.RuneCountInString(a.Text) > typedMost || strings.ContainsAny(a.Text, "\r\n"):
 		err = b.call(ctx, t.session, "Input.insertText", map[string]string{"text": a.Text}, nil)
 	default:
-		for _, r := range a.Text {
-			if err = b.stroke(ctx, t, typed(r), 0); err != nil {
-				break
+		err = b.reaching(ctx, t, func() error {
+			for _, r := range a.Text {
+				if err := b.stroke(ctx, t, typed(r), 0); err != nil {
+					return err
+				}
 			}
-		}
+			return nil
+		})
 	}
 	if err == nil && a.Enter {
 		err = b.stroke(ctx, t, keys["Enter"], 0)
@@ -1074,12 +1088,18 @@ func (b *Browser) key(ctx context.Context, who string, t *Tab, name string, time
 	times = min(max(times, 1), 20)
 	b.m.record(b.slug, who, "key", t.url, fmt.Sprintf("%s x%d", name, times))
 	return b.unless(ctx, t, func() error {
-		for range times {
-			if err := b.stroke(ctx, t, k, mods); err != nil {
-				return err
+		press := func() error {
+			for range times {
+				if err := b.stroke(ctx, t, k, mods); err != nil {
+					return err
+				}
 			}
+			return nil
 		}
-		return nil
+		if k.key == "Escape" { // which doesn't count as the page being used
+			return press()
+		}
+		return b.reaching(ctx, t, press)
 	})
 }
 
@@ -1204,7 +1224,7 @@ func (b *Browser) text(ctx context.Context, t *Tab, who string, start, limit int
 	b.mu.Unlock()
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "browser: %s", b.slug)
-	if who != "" && who != User {
+	if who != "" && !caller.IsPerson(who) {
 		sb.WriteString(" (you are driving)")
 	}
 	fmt.Fprintf(&sb, "\ntabs: %s\nurl: %s\n", b.list(t, who), short(address, 300))

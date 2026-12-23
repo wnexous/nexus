@@ -1,6 +1,8 @@
 // pages/browsers.tsx
 export default {
-  you: 'você',
+  'a person': 'uma pessoa',
+  "The page didn't get the click: something of Chrome's own, which the picture doesn't show, is probably over it. Open the address in a new tab, and close this one.":
+    'A página não recebeu o clique: algo do próprio Chrome, que a imagem não mostra, deve estar por cima dela. Abra o endereço em uma aba nova e feche esta.',
   '{name} needs you': '{name} precisa de você',
   closed: 'fechado',
   'open · you in control': 'aberto · você no controle',
@@ -169,6 +171,7 @@ export default {
   'Search Google or type a URL': 'Pesquise no Google ou digite um URL',
   'Take control?': 'Assumir o controle?',
   '{name} is using this tab. While you use it, it waits, and it is told when you give it back. The other tabs go on.': '{name} está usando esta aba. Enquanto você usa, ele espera, e é avisado quando você devolver. As outras abas continuam.',
+  '{name} is using this tab. If you take it, it is with you, and they go on watching.': '{name} está usando esta aba. Se você assumir, ela fica com você, e {name} continua assistindo.',
   '{name} is using this tab. Close it?': '{name} está usando esta aba. Fechar mesmo assim?',
   '{name} asked for help in another tab:': '{name} pediu ajuda em outra aba:',
   'Go to it': 'Ir para ela',

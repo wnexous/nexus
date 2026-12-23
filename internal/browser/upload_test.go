@@ -234,13 +234,13 @@ func TestVideo(t *testing.T) {
 		}
 	}
 	films := func() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.films) }
-	v := b.Watch(ctx, 1, true)
+	v := b.Watch(ctx, User, 1, true)
 	whole, changes, pictures, size := take(v, 2*time.Second)
 	if whole == 0 || changes < 40 || pictures != 0 {
 		t.Fatalf("a page that moves: %d whole frames, %d changes, %d pictures", whole, changes, pictures)
 	}
 	// Another watches it in pictures, at the same time.
-	old := b.Watch(ctx, 1, false)
+	old := b.Watch(ctx, User, 1, false)
 	if w, c, p, s := take(old, 2*time.Second); w+c != 0 || p < 40 || s < 3*size {
 		t.Fatalf("in pictures: %d frames, %d pictures of %d bytes, and the video had %d", w+c, p, s, size)
 	} else {

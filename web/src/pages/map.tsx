@@ -43,6 +43,7 @@ import { BrowserForm } from '@/pages/browsers'
 import { EngineForm } from '@/pages/engines'
 import { EnvironmentForm } from '@/pages/environments'
 import { kinds as environmentKinds } from '@/pages/environments/kinds'
+import { type Actors, useActors } from '@/lib/actors'
 import { type Choice, choices, cut, useLinks } from '@/lib/map/links'
 import { LinkDialog } from '@/pages/map-links'
 import { NewMemory } from '@/pages/memories'
@@ -63,6 +64,7 @@ export default function MapPage() {
 // What the labels and the sheet read, by what they are.
 type Data = {
   agents: Agent[]
+  actors: Actors
   engines: Engine[]
   providers: Provider[]
   environments: Environment[]
@@ -104,6 +106,7 @@ function Floor({ agents }: { agents: Agent[] }) {
 
   const data: Data = {
     agents,
+    actors: useActors(),
     engines: engines.data ?? [],
     providers: providers.data ?? [],
     environments: environments.data ?? [],
@@ -587,7 +590,7 @@ function describe(item: MapItem, d: Data): { title: string; slug?: string; fact:
       return { title: t('Events'), fact: t('every event of Nexus goes through it') }
     case 'browser': {
       const b = d.browsers.find((x) => x.slug === k)
-      const st = b && browserState(b, d.agents)
+      const st = b && browserState(b, d.actors)
       return {
         title: b?.name ?? k,
         fact: st && (
@@ -912,7 +915,7 @@ function ItemSheet({
     case 'browser': {
       const b = d.browsers.find((x) => x.slug === k)
       if (!b) break
-      const st = browserState(b, d.agents)
+      const st = browserState(b, d.actors)
       body = (
         <>
           {d.shots[k] && <img src={d.shots[k]} width={1280} height={800} alt={t('The page open in {name}', { name: b.name })} className="h-auto w-full rounded-2xl border border-ink-4" />}

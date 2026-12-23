@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nexus/internal/caller"
 	"nexus/internal/connection/ssh"
 	"nexus/internal/db"
 )
@@ -32,8 +33,9 @@ const (
 	Image = "redroid/redroid:15.0.0_64only-latest"
 	// Memory is the most memory a phone takes on its server.
 	Memory = "4g"
-	// User is the person at the web page, as a driver.
-	User = "user"
+	// User is a person at the web page, as a driver, when it isn't known
+	// which: user:<handle> is one that is.
+	User = caller.User
 
 	idleTime  = 30 * time.Minute // without use, a phone stops by itself
 	driveTime = 2 * time.Minute  // whoever acted in it keeps it this long
@@ -76,7 +78,7 @@ type Phone struct {
 	running  bool
 	booting  bool
 	used     time.Time
-	driver   string // who acted last: an agent as agent:<slug>, or User
+	driver   string // who acted last: an agent as agent:<slug>, or a person
 	drove    time.Time
 	waiting  string    // the agent, by its slug, to tell when the person gives it back
 	elements []Element // of the last screen read, by number
@@ -102,7 +104,7 @@ func (m *Manager) get(slug string) *Phone {
 type State struct {
 	Running bool   `json:"running"`
 	Booting bool   `json:"booting"`
-	Driver  string `json:"driver"`            // who acted last, while it counts: agent:<slug> or user
+	Driver  string `json:"driver"`            // who acted last, while it counts: agent:<slug> or user:<handle>
 	Waiting string `json:"waiting,omitempty"` // the slug of the agent that waits for the person
 	Viewers int    `json:"viewers"`           // people watching it
 }
@@ -322,14 +324,15 @@ func (m *Manager) ready(ctx context.Context, slug, who string) (*Phone, db.Phone
 	p := m.get(slug)
 	p.mu.Lock()
 	running := p.running && !p.booting
-	refused := who != User && p.driver == User && time.Since(p.drove) < driveTime
+	by := p.driver
+	refused := !caller.IsPerson(who) && caller.IsPerson(by) && time.Since(p.drove) < driveTime
 	if refused {
 		p.waiting = strings.TrimPrefix(who, "agent:")
 	}
 	p.mu.Unlock()
 	if refused {
 		m.stated(p)
-		return nil, row, c, Mistake(fmt.Sprintf("the owner is using this phone now. Don't try again: you get an event phone.%s.returned when they give it back. End your turn, or go on with something else.", slug))
+		return nil, row, c, Mistake(fmt.Sprintf("%s is using this phone now. Don't try again: you get an event phone.%s.returned when they give it back. End your turn, or go on with something else.", caller.Named(by), slug))
 	}
 	if !running {
 		if err := m.Start(ctx, slug, who); err != nil {
@@ -350,7 +353,7 @@ func (m *Manager) ready(ctx context.Context, slug, who string) (*Phone, db.Phone
 // the phone and counts as using it; a person's, as the page's previews, only
 // looks, and finds it stopped if it is.
 func (m *Manager) Screenshot(ctx context.Context, slug, who string) ([]byte, error) {
-	if who != User {
+	if !caller.IsPerson(who) {
 		_, row, c, err := m.ready(ctx, slug, who)
 		if err != nil {
 			return nil, err
@@ -435,13 +438,13 @@ func (m *Manager) find(ctx context.Context) {
 	}
 }
 
-// Take makes the person the driver of a phone, and Give ends it.
-func (m *Manager) Take(slug string) { m.taken(m.get(slug)) }
+// Take makes who, a person, the driver of a phone, and Give ends it.
+func (m *Manager) Take(who, slug string) { m.taken(m.get(slug), who) }
 
-func (m *Manager) Give(slug string) {
+func (m *Manager) Give(who, slug string) {
 	p := m.get(slug)
 	p.mu.Lock()
-	theirs := p.driver == User
+	theirs := p.driver == who
 	p.mu.Unlock()
 	if theirs {
 		m.release(p)
@@ -456,7 +459,7 @@ func (m *Manager) settle(now time.Time) {
 	var left []*Phone
 	for _, p := range m.phones {
 		p.mu.Lock()
-		if p.driver != "" && (now.Sub(p.drove) >= driveTime || p.driver == User && len(p.viewers) == 0 && now.Sub(p.used) >= leaveTime) {
+		if p.driver != "" && (now.Sub(p.drove) >= driveTime || caller.IsPerson(p.driver) && !p.attended() && now.Sub(p.used) >= leaveTime) {
 			left = append(left, p)
 		}
 		p.mu.Unlock()
@@ -467,15 +470,26 @@ func (m *Manager) settle(now time.Time) {
 	}
 }
 
+// attended tells whether the person who drives a phone watches it: another
+// may go on watching when they leave. The caller holds p.mu.
+func (p *Phone) attended() bool {
+	for v := range p.viewers {
+		if v.who == p.driver {
+			return true
+		}
+	}
+	return false
+}
+
 // release leaves a phone with nobody, and tells the agent that waits for it.
 func (m *Manager) release(p *Phone) {
 	p.mu.Lock()
-	agent := p.waiting
+	agent, who := p.waiting, p.driver
 	p.driver, p.waiting = "", ""
 	p.mu.Unlock()
 	if agent != "" {
 		told, _ := json.Marshal(map[string]string{"phone": p.slug,
-			"what": "The owner is done with the phone. That doesn't prove that what you needed happened: read the screen with phone_read before going on."})
+			"what": caller.Named(who) + " is done with the phone. That doesn't prove that what you needed happened: read the screen with phone_read before going on."})
 		if _, err := m.q.CreateEvent(context.Background(), db.CreateEventParams{
 			EventType: "phone." + p.slug + ".returned", Context: string(told), Agents: []string{agent}, Source: "phone:" + p.slug,
 		}); err != nil {

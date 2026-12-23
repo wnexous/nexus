@@ -222,7 +222,7 @@ func TestBrowser(t *testing.T) {
 		t.Fatalf("a second agent: %v", err)
 	}
 	b := m.Get("teste")
-	viewer := b.Watch(ctx, 0, false)
+	viewer := b.Watch(ctx, User, 0, false)
 	var frame []byte
 	for range 100 {
 		if f, _, _ := viewer.Next(); f != nil {
@@ -243,7 +243,7 @@ func TestBrowser(t *testing.T) {
 	if _, err := m.Act(ctx, wolf, "teste", Action{Kind: "read"}); err == nil || !strings.Contains(err.Error(), "the owner is using tab 1") {
 		t.Fatalf("an agent while the owner drives: %v", err)
 	}
-	b.Give(ctx, 0, "pode continuar")
+	b.Give(ctx, User, 0, "pode continuar")
 	b.Unwatch(viewer)
 	events, err := q.ListEvents(ctx, db.ListEventsParams{MaxEvents: 10})
 	if err != nil || len(events) != 1 || events[0].EventType != "browser.teste.returned" || !strings.Contains(events[0].Context, "pode continuar") ||
