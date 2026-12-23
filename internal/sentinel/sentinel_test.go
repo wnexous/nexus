@@ -108,13 +108,16 @@ func TestRunner(t *testing.T) {
 	pool := dbtest.New(t)
 	q := db.New(pool)
 	r := &Runner{Pool: pool, Deno: deno(t)}
-	if err := q.SaveSecret(ctx, db.SaveSecretParams{Key: "KEY", Value: "k1"}); err != nil {
+	if err := q.CreateWallet(ctx, db.CreateWalletParams{Slug: "loja", Name: "Loja"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SaveSecret(ctx, db.SaveSecretParams{Wallet: "loja", Key: "KEY", Value: "k1"}); err != nil {
 		t.Fatal(err)
 	}
 	create := func(slug, fires string, types ...string) {
 		t.Helper()
 		err := q.CreateSentinel(ctx, db.CreateSentinelParams{
-			Slug: slug, Name: slug, Fires: fires, Secrets: []string{"KEY", "GONE"},
+			Slug: slug, Name: slug, Fires: fires, Secrets: []string{"loja/KEY", "loja/GONE", "outra/KEY"},
 			Code: `export default ({ event, secrets }) => {
   console.log(Object.keys(secrets).join(","));
   if (event.context === "fail") throw new Error("down");
@@ -305,12 +308,4 @@ func TestRun(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("the sentinel didn't run")
-}
-
-func TestMask(t *testing.T) {
-	secrets := map[string]string{"TOKEN": "abc123456", "LONG": "abc123456789", "PIN": "1234"}
-	got := mask("a abc123456789 b abc123456 c 1234", secrets)
-	if got != "a [secret LONG] b [secret TOKEN] c 1234" {
-		t.Errorf("mask = %q", got)
-	}
 }

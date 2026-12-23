@@ -25,9 +25,9 @@ export function Choice(props: { selected: boolean; onClick: () => void; children
 // UsersField chooses which agents may use something: all, some, or none.
 export function UsersField(props: {
   agents: Agent[]
-  all: boolean
+  all?: boolean
   selected: string[]
-  onAll: (all: boolean) => void
+  onAll?: (all: boolean) => void // without it, each is chosen by name
   onChange: (selected: string[]) => void
   none: string // what it means to choose none
   hint?: string
@@ -38,9 +38,11 @@ export function UsersField(props: {
     <div className="grid gap-1.5">
       <span className="text-sm leading-none font-medium">{label}</span>
       <div role="group" aria-label={label} className="flex flex-wrap gap-2">
-        <Choice selected={props.all} onClick={() => props.onAll(!props.all)}>
-          {t('All')}
-        </Choice>
+        {props.onAll && (
+          <Choice selected={!!props.all} onClick={() => props.onAll?.(!props.all)}>
+            {t('All')}
+          </Choice>
+        )}
         {!props.all &&
           props.agents.map((a) => (
             <Choice key={a.slug} selected={props.selected.includes(a.slug)} onClick={() => props.onChange(toggle(props.selected, a.slug))}>

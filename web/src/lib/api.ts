@@ -294,7 +294,7 @@ export type Sentinel = {
   code: string
   fires: 'change' | 'output'
   event_type: string // of its events
-  secrets: string[] // the keys of those it may read
+  secrets: string[] // those it may read, each as wallet/KEY
   event_types: string[] // that it runs for
   last_output: string | null // null if it never ran
   last_run_at: string | null
@@ -674,6 +674,22 @@ export type MemoryCard = {
   updated: string | null
   plugged: { agent: string; writable: boolean }[] // besides its own
   contents?: (FileInfo & { prompt: boolean })[] // when one is asked for
+}
+
+// A wallet of keys of other services, with the agents that may use them.
+export type Wallet = {
+  slug: string
+  name: string
+  description: string
+  agents: string[]
+  sentinels: string[] // that read a key of it
+  secrets: WalletSecret[]
+}
+export type WalletSecret = {
+  key: string
+  updated_at: string // when its value last changed
+  used_at: string | null
+  used_by: string // agent:<slug> or sentinel:<slug>
 }
 
 // A memory plugged into an agent, and what an agent's prompt carries.

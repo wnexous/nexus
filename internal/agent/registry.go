@@ -81,9 +81,10 @@ type (
 		Paths      []string `json:"paths"`
 	}
 	sshArgs struct {
-		Connection string `json:"connection"`
-		Command    string `json:"command"`
-		Background bool   `json:"background"`
+		Connection string   `json:"connection"`
+		Command    string   `json:"command"`
+		Background bool     `json:"background"`
+		Secrets    []string `json:"secrets"`
 	}
 	copyArgs struct {
 		Connection string `json:"connection"`
@@ -209,9 +210,16 @@ var registry = []tool{
 	},
 	{
 		name: "ssh", effect: once, needs: "ssh", args: sshArgs{},
-		def: `{"type":"function","function":{"name":"ssh","description":"Run a shell command on an SSH server, without input, and get its exit code and output. It runs there by itself, from the user's home. If it takes more than 2 minutes, this call ends and the command goes on: its result comes later as an event ssh.<connection>.result directed to you, so never run it again and don't wait for it. Of each output you get up to 20000 bytes: of a longer one, its start and its end; the whole stays on the server, in ~/.nexus/jobs/<job>/out and err. A command may run for up to 24 hours.","parameters":{"type":"object","properties":{"connection":{"type":"string","description":"the server's slug, from ssh_list"},"command":{"type":"string"},"background":{"type":"boolean","description":"don't wait for it at all: its result comes later as that event, and meanwhile you can end your turn and answer other events"}},"required":["connection","command"]}}}`,
+		def: `{"type":"function","function":{"name":"ssh","description":"Run a shell command on an SSH server, without input, and get its exit code and output. It runs there by itself, from the user's home. If it takes more than 2 minutes, this call ends and the command goes on: its result comes later as an event ssh.<connection>.result directed to you, so never run it again and don't wait for it. Of each output you get up to 20000 bytes: of a longer one, its start and its end; the whole stays on the server, in ~/.nexus/jobs/<job>/out and err. A command may run for up to 24 hours.","parameters":{"type":"object","properties":{"connection":{"type":"string","description":"the server's slug, from ssh_list"},"command":{"type":"string"},"background":{"type":"boolean","description":"don't wait for it at all: its result comes later as that event, and meanwhile you can end your turn and answer other events"},"secrets":{"type":"array","items":{"type":"string"},"description":"keys of your wallets that the command needs, as wallet_list names them, like loja/API_KEY: the command gets it as the environment variable $API_KEY, and its value is hidden in what comes back (optional)"}},"required":["connection","command"]}}}`,
 		run: with(func(ctx context.Context, t *turn, a sshArgs) (string, error) {
-			return t.ssh(ctx, a.Connection, a.Command, a.Background)
+			return t.ssh(ctx, a.Connection, a.Command, a.Background, a.Secrets)
+		}),
+	},
+	{
+		name: "wallet_list", effect: reads, needs: "wallet", args: noArgs{},
+		def: `{"type":"function","function":{"name":"wallet_list","description":"List the wallets you are in and the keys each one has, never their values. To use a key, name it in secrets when you call ssh: the command gets it as an environment variable. Don't print a value, don't write it in a file and don't ask a person for one in the chat: a key that is missing is saved by a person in Wallets, in the settings.","parameters":{"type":"object","properties":{}}}}`,
+		run: with(func(ctx context.Context, t *turn, _ noArgs) (string, error) {
+			return t.walletList(ctx)
 		}),
 	},
 	{

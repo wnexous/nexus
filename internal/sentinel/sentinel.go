@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nexus/internal/db"
+	"nexus/internal/wallet"
 )
 
 // poll is how often to look for events without being told, as for retries.
@@ -130,9 +131,14 @@ func (r *Runner) RunNext(ctx context.Context, slug string) (ran bool, err error)
 	} else if err != nil {
 		return false, err
 	}
-	secrets, err := Secrets(ctx, q, s.Secrets)
+	secrets, err := wallet.Values(ctx, q, s.Secrets)
 	if err != nil {
 		return false, err
+	}
+	if len(secrets) > 0 {
+		if err := q.SecretsUsed(ctx, db.SecretsUsedParams{By: "sentinel:" + slug, Names: s.Secrets}); err != nil {
+			return false, err
+		}
 	}
 	output, printed, err := r.Deno.Exec(ctx, s.Code, Input{
 		Event:   EventInput{ID: event.ID, Type: event.EventType, Context: event.Context, Source: event.Source, CreatedAt: event.CreatedAt},
@@ -173,20 +179,6 @@ func save(ctx context.Context, q *db.Queries, s db.Sentinel, parent db.Event, ou
 		}
 	}
 	return q.SentinelRan(ctx, db.SentinelRanParams{Slug: s.Slug, EventID: parent.ID, Output: &output, Log: printed})
-}
-
-// Secrets returns the values of the secrets with these keys; those that
-// don't exist are left out.
-func Secrets(ctx context.Context, q *db.Queries, keys []string) (map[string]string, error) {
-	rows, err := q.SecretsByKey(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, row := range rows {
-		out[row.Key] = row.Value
-	}
-	return out, nil
 }
 
 // clean makes text fit in Postgres.

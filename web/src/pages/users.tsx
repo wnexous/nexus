@@ -448,7 +448,7 @@ function About() {
     <>
       <p>
         <T
-          text="Who gets into Nexus. {equal}: each user sees and changes everything the others see (agents, providers, environments, secrets, files) and also creates, edits and deactivates users. There are no roles and no separate areas per person."
+          text="Who gets into Nexus. {equal}: each user sees and changes everything the others see (agents, providers, environments, wallets, files) and also creates, edits and deactivates users. There are no roles and no separate areas per person."
           nodes={{ equal: <strong>{t('Everyone is equal')}</strong> }}
         />
       </p>

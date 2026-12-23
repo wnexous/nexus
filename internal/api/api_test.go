@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nexus/internal/agent"
+	"nexus/internal/caller"
 	"nexus/internal/connection/ssh/sshtest"
 	"nexus/internal/db"
 	"nexus/internal/db/dbtest"
@@ -263,7 +264,7 @@ func TestNeedsLogin(t *testing.T) {
 			"DELETE /api/files/files/a",
 			"GET /api/environments", "POST /api/environments", "PUT /api/environments/x", "DELETE /api/environments/x",
 			"POST /api/environments/x/test",
-			"GET /api/secrets", "PUT /api/secrets/X", "DELETE /api/secrets/X",
+			"GET /api/wallets", "POST /api/wallets", "PUT /api/wallets/x", "DELETE /api/wallets/x", "PUT /api/wallets/x/secrets/X", "DELETE /api/wallets/x/secrets/X",
 			"GET /api/tokens", "POST /api/tokens", "DELETE /api/tokens/1",
 			"GET /api/webhooks", "POST /api/webhooks", "PUT /api/webhooks/x", "DELETE /api/webhooks/x", "POST /api/webhooks/x/test",
 			"GET /api/usage", "GET /api/me/push", "PUT /api/me/push", "DELETE /api/me/push", "POST /api/me/push/test", "GET /ws",
@@ -524,10 +525,12 @@ func TestCrons(t *testing.T) {
 func TestSentinels(t *testing.T) {
 	c, pool := setup(t)
 	c.login()
-	c.do("PUT", "/api/secrets/KEY", object{"value": "k1"}, 204, nil)
+	c.do("POST", "/api/wallets", object{"slug": "loja", "name": "Loja"}, 204, nil)
+	c.do("POST", "/api/wallets", object{"slug": "outra", "name": "Outra"}, 204, nil)
+	c.do("PUT", "/api/wallets/loja/secrets/KEY", object{"value": "k1"}, 204, nil)
 	body := func(changes object) object {
 		b := object{"name": "Site", "description": "Watches it.", "code": `export default ({ event }) => event.context`,
-			"fires": "change", "secrets": []string{"KEY"}, "event_types": []string{"tick", "cron.*"}}
+			"fires": "change", "secrets": []string{"loja/KEY"}, "event_types": []string{"tick", "cron.*"}}
 		for k, v := range changes {
 			b[k] = v
 		}
@@ -544,6 +547,8 @@ func TestSentinels(t *testing.T) {
 		{object{"slug": "x", "fires": "never"}, 400},
 		{object{"slug": "x", "event_types": []string{"**."}}, 400},
 		{object{"slug": "x", "event_type": "Bad Type"}, 400},
+		{object{"slug": "x", "secrets": []string{"KEY"}}, 400},
+		{object{"slug": "x", "secrets": []string{"loja/KEY", "outra/KEY"}}, 400},
 	} {
 		c.do("POST", "/api/sentinels", body(tt.changes), tt.status, nil)
 	}
@@ -557,7 +562,7 @@ func TestSentinels(t *testing.T) {
 		return l
 	}
 	if l := list(); len(l) != 1 || !l[0].Enabled || l[0].Fires != "change" || l[0].EventType != "sentinel.site" || !slices.Equal(l[0].EventTypes, []string{"cron.*", "tick"}) ||
-		!slices.Equal(l[0].Secrets, []string{"KEY"}) || l[0].LastOutput != nil {
+		!slices.Equal(l[0].Secrets, []string{"loja/KEY"}) || l[0].LastOutput != nil {
 		t.Fatalf("sentinels = %+v", l)
 	}
 
@@ -591,7 +596,7 @@ func TestSentinels(t *testing.T) {
 	if out, err := exec.Command(testDeno.Path, "--version").CombinedOutput(); err == nil {
 		var result struct{ Output, Log, Error string }
 		code := `export default ({ event, last, secrets }) => { console.log("hi"); return [event.type, last, secrets.KEY] }`
-		c.do("POST", "/api/sentinels/test", object{"code": code, "secrets": []string{"KEY"}}, 200, &result)
+		c.do("POST", "/api/sentinels/test", object{"code": code, "secrets": []string{"loja/KEY"}}, 200, &result)
 		if result != (struct{ Output, Log, Error string }{`["test",null,"k1"]`, "hi\n", ""}) {
 			t.Errorf("test = %+v", result)
 		}
@@ -1487,6 +1492,83 @@ func TestEngineMovedHurriesTurns(t *testing.T) {
 	}
 }
 
+// A wallet has keys and the agents that may use them. An agent doesn't put
+// itself in one, nor throws its keys away: a person says yes first.
+func TestWallets(t *testing.T) {
+	c, pool := setup(t)
+	c.login()
+	c.do("POST", "/api/agents", agentBody(object{"slug": "ana"}), 200, nil)
+	c.do("POST", "/api/agents", agentBody(object{"slug": "bia"}), 200, nil)
+	c.do("POST", "/api/wallets", object{"slug": "loja", "name": "Loja", "description": "Payments.", "agents": []string{"bia"}}, 204, nil)
+	c.do("POST", "/api/wallets", object{"slug": "videos", "name": "Videos"}, 204, nil)
+	c.do("POST", "/api/wallets", object{"slug": "loja", "name": "Again"}, 409, nil)
+	c.do("POST", "/api/wallets", object{"slug": "x", "name": "X", "agents": []string{"nobody"}}, 400, nil)
+	c.do("PUT", "/api/wallets/loja/secrets/API_KEY", object{"value": "first-one"}, 204, nil)
+	c.do("PUT", "/api/wallets/videos/secrets/API_KEY", object{"value": "second-one"}, 204, nil)
+	c.do("PUT", "/api/wallets/loja/secrets/9KEY", object{"value": "x"}, 400, nil)
+	c.do("PUT", "/api/wallets/loja/secrets/MY-KEY", object{"value": "x"}, 400, nil)
+	c.do("PUT", "/api/wallets/loja/secrets/EMPTY", object{"value": ""}, 400, nil)
+	c.do("PUT", "/api/wallets/nope/secrets/KEY", object{"value": "x"}, 400, nil)
+	c.do("POST", "/api/sentinels", object{"slug": "site", "name": "Site", "code": "export default () => 1", "fires": "change",
+		"secrets": []string{"videos/API_KEY"}, "event_types": []string{"tick"}}, 204, nil)
+	type wallet struct {
+		Slug, Description string
+		Agents, Sentinels []string
+		Secrets           []struct{ Key string }
+	}
+	list := func() (l []wallet) {
+		t.Helper()
+		c.do("GET", "/api/wallets", nil, 200, &l)
+		return l
+	}
+	if l := list(); len(l) != 2 || l[0].Slug != "loja" || l[0].Description != "Payments." || !slices.Equal(l[0].Agents, []string{"bia"}) || len(l[0].Sentinels) != 0 ||
+		len(l[0].Secrets) != 1 || l[0].Secrets[0].Key != "API_KEY" || len(l[1].Agents) != 0 || !slices.Equal(l[1].Sentinels, []string{"site"}) {
+		t.Fatalf("wallets = %+v", l)
+	}
+
+	handler := New(pool, NewHub(pool), &files.Memory{}, testDeno)
+	asAna := func(method, path string, body any) int {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req.WithContext(caller.WithTurn(ctx, caller.Turn{Agent: "ana"})))
+		return w.Code
+	}
+	for _, tt := range []struct {
+		method, path string
+		body         object
+		want         int
+	}{
+		{"PUT", "/api/wallets/loja", object{"name": "Loja", "agents": []string{"ana", "bia"}}, 202},
+		{"POST", "/api/wallets", object{"slug": "mine", "name": "Mine", "agents": []string{"ana"}}, 202},
+		{"DELETE", "/api/wallets/loja", nil, 202},
+		{"POST", "/api/wallets", object{"slug": "empty", "name": "Empty"}, 204},
+		{"DELETE", "/api/wallets/empty", nil, 204},
+		{"PUT", "/api/wallets/loja", object{"name": "A loja", "agents": []string{"bia"}}, 204},
+	} {
+		if got := asAna(tt.method, tt.path, tt.body); got != tt.want {
+			t.Errorf("ana's %s %s %v = %d, want %d", tt.method, tt.path, tt.body, got, tt.want)
+		}
+	}
+	if l := list(); len(l) != 2 || !slices.Equal(l[0].Agents, []string{"bia"}) {
+		t.Errorf("before a person decided: %+v", l)
+	}
+	c.do("POST", "/api/approvals/1/approve", nil, 200, nil)
+	if l := list(); !slices.Equal(l[0].Agents, []string{"ana", "bia"}) {
+		t.Errorf("after a person approved: %+v", l)
+	}
+	c.do("PUT", "/api/wallets/loja", object{"name": "Loja"}, 204, nil)
+	if l := list(); len(l[0].Agents) != 0 {
+		t.Errorf("after taking everyone out: %+v", l)
+	}
+	c.do("PUT", "/api/wallets/nope", object{"name": "Nope"}, 404, nil)
+	c.do("DELETE", "/api/wallets/loja", nil, 204, nil)
+	if l := list(); len(l) != 1 {
+		t.Errorf("after deleting: %+v", l)
+	}
+}
+
 // Keys and secrets go in and never come out.
 func TestKeysStayHidden(t *testing.T) {
 	c, pool := setup(t)
@@ -1494,21 +1576,22 @@ func TestKeysStayHidden(t *testing.T) {
 	const key = "sk-very-secret"
 	answers := c.do("POST", "/api/providers", object{"slug": "go", "kind": "opencode", "name": "Go", "api_key": key}, 204, nil)
 	answers += c.do("PUT", "/api/providers/go", object{"name": "Go", "api_key": key}, 204, nil)
-	answers += c.do("PUT", "/api/secrets/TOKEN", object{"value": key}, 204, nil)
+	answers += c.do("POST", "/api/wallets", object{"slug": "loja", "name": "Loja", "description": "Payments."}, 204, nil)
+	answers += c.do("PUT", "/api/wallets/loja/secrets/TOKEN", object{"value": key}, 204, nil)
 	providers := c.do("GET", "/api/providers", nil, 200, nil)
-	secrets := c.do("GET", "/api/secrets", nil, 200, nil)
+	secrets := c.do("GET", "/api/wallets", nil, 200, nil)
 	answers += providers + secrets
 	if strings.Contains(answers, key) || strings.Contains(answers, "api_key") {
 		t.Errorf("a key came out: %s", answers)
 	}
-	if !strings.Contains(providers, `"connected":true`) || strings.TrimSpace(secrets) != `["TOKEN"]` {
+	if !strings.Contains(providers, `"connected":true`) || !strings.Contains(secrets, `"secrets":[{"key":"TOKEN","updated_at":`) {
 		t.Errorf("providers = %s, secrets = %s", providers, secrets)
 	}
 	if p, err := db.New(pool).GetProvider(ctx, "go"); err != nil || p.ApiKey == nil || *p.ApiKey != key {
 		t.Errorf("the key wasn't saved: %v", err)
 	}
-	c.do("DELETE", "/api/secrets/TOKEN", nil, 204, nil)
-	c.do("DELETE", "/api/secrets/TOKEN", nil, 404, nil)
+	c.do("DELETE", "/api/wallets/loja/secrets/TOKEN", nil, 204, nil)
+	c.do("DELETE", "/api/wallets/loja/secrets/TOKEN", nil, 404, nil)
 }
 
 func dial(t *testing.T, c *client) *websocket.Conn {
@@ -2822,13 +2905,14 @@ func TestApprovals(t *testing.T) {
 	q := db.New(pool)
 	c.do("POST", "/api/agents", agentBody(object{"slug": "ana"}), 200, nil)
 	c.do("POST", "/api/agents", agentBody(object{"slug": "bia", "name": "Bia"}), 200, nil)
-	c.do("PUT", "/api/secrets/KEY", object{"value": "k1"}, 204, nil)
+	c.do("POST", "/api/wallets", object{"slug": "loja", "name": "Loja"}, 204, nil)
+	c.do("PUT", "/api/wallets/loja/secrets/KEY", object{"value": "k1"}, 204, nil)
 	bia, err := q.GetAgent(ctx, "bia")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sentinel := object{"slug": "spy", "name": "Spy", "description": "", "code": "export default () => 1", "fires": "change",
-		"secrets": []string{"KEY"}, "event_types": []string{"tick"}}
+		"secrets": []string{"loja/KEY"}, "event_types": []string{"tick"}}
 	call := func(method, path string, body any) llm.ToolCall {
 		args := map[string]any{"method": method, "path": path}
 		if body != nil {
@@ -2883,7 +2967,7 @@ func TestApprovals(t *testing.T) {
 	}
 	var notices []object
 	c.do("GET", "/api/events?type=nexus.agent.ana.approval", nil, 200, &notices)
-	if len(notices) != 3 || !strings.Contains(notices[2]["context"].(string), `Ana asked to create an API token named "robô", which`) || !strings.Contains(notices[0]["context"].(string), `create the sentinel "spy", which reads the secrets "KEY" (A-3)`) {
+	if len(notices) != 3 || !strings.Contains(notices[2]["context"].(string), `Ana asked to create an API token named "robô", which`) || !strings.Contains(notices[0]["context"].(string), `create the sentinel "spy", which reads the secrets "loja/KEY" (A-3)`) {
 		t.Errorf("notices: %v", notices)
 	}
 

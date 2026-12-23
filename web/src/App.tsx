@@ -9,7 +9,6 @@ import {
   Eye,
   Folder,
   Gauge,
-  KeyRound,
   KeySquare,
   List,
   Map as MapIcon,
@@ -21,6 +20,7 @@ import {
   Sparkles,
   SquareKanban,
   Users as UsersIcon,
+  Wallet as WalletIcon,
   Webhook,
 } from 'lucide-react'
 import { Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo } from 'react'
@@ -60,13 +60,13 @@ import Now from '@/pages/now'
 import { PhoneWindow } from '@/pages/phones'
 import Providers from '@/pages/providers'
 import Questions from '@/pages/questions'
-import Secrets from '@/pages/secrets'
 import Sentinels from '@/pages/sentinels'
 import Settings from '@/pages/settings'
 import Skills from '@/pages/skills'
 import Tasks from '@/pages/tasks'
 import Tokens from '@/pages/tokens'
 import Users from '@/pages/users'
+import Wallets from '@/pages/wallets'
 import Webhooks from '@/pages/webhooks'
 
 // The map draws in 3D, and the canvas has a library of its own too: each
@@ -113,7 +113,7 @@ const settings: Page[][] = [
   ],
   [
     { path: '/users', name: 'Users', icon: UsersIcon, element: <Users /> },
-    { path: '/secrets', name: 'Secrets', icon: KeyRound, element: <Secrets /> },
+    { path: '/wallets', name: 'Wallets', icon: WalletIcon, element: <Wallets /> },
     { path: '/tokens', name: 'API tokens', icon: KeySquare, element: <Tokens /> },
   ],
 ]

@@ -12,6 +12,7 @@ import (
 	"nexus/internal/connection/ssh"
 	"nexus/internal/db"
 	"nexus/internal/llm"
+	"nexus/internal/wallet"
 )
 
 const (
@@ -72,6 +73,11 @@ func (r *Runner) lookAtJob(ctx context.Context, q *db.Queries, job db.Job) error
 	if err != nil {
 		return err
 	}
+	values, err := wallet.Values(ctx, q, job.Secrets)
+	if err != nil {
+		return err
+	}
+	hide(&state, values)
 	var last *string
 	if state.LastLine != "" {
 		last = &state.LastLine

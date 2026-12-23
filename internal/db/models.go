@@ -359,6 +359,7 @@ type Job struct {
 	ParentIds  []string   `json:"parent_ids"`
 	StartedAt  time.Time  `json:"started_at"`
 	EndedAt    *time.Time `json:"ended_at"`
+	Secrets    []string   `json:"secrets"`
 }
 
 type Login struct {
@@ -485,9 +486,13 @@ type QuestionMessage struct {
 }
 
 type Secret struct {
-	ID    int64  `json:"id"`
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	ID         int64      `json:"id"`
+	Key        string     `json:"key"`
+	Value      string     `json:"value"`
+	WalletSlug string     `json:"wallet_slug"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	UsedAt     *time.Time `json:"used_at"`
+	UsedBy     string     `json:"used_by"`
 }
 
 type SeenImage struct {
@@ -621,6 +626,19 @@ type Wake struct {
 	At        time.Time `json:"at"`
 	Note      string    `json:"note"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type Wallet struct {
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type WalletAgent struct {
+	WalletSlug string `json:"wallet_slug"`
+	AgentSlug  string `json:"agent_slug"`
 }
 
 type Webhook struct {

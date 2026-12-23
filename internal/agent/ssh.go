@@ -15,6 +15,7 @@ import (
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/llm"
+	"nexus/internal/wallet"
 )
 
 // The tools of SSH connections.
@@ -50,13 +51,22 @@ func (t *turn) sshList(ctx context.Context) (string, error) {
 // again after an interruption never starts the command twice.
 //
 // It returns JSON, so that a command's output can't pass for something else.
-func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (string, error) {
+func (t *turn) ssh(ctx context.Context, slug, command string, background bool, secrets []string) (string, error) {
 	if strings.TrimSpace(command) == "" {
 		return "error: command is required", nil
 	}
 	s, err := t.server(ctx, slug)
 	if err != nil || s == nil {
 		return fmt.Sprintf("error: there is no SSH server %q that you may use: ssh_list tells which you may", slug), err
+	}
+	// The keys it named, of its wallets: their values go in the command's
+	// environment, and are hidden in what comes back.
+	values, err := wallet.ForAgent(ctx, t.q, t.agent, secrets)
+	var mistake wallet.Mistake
+	if errors.As(err, &mistake) {
+		return "error: " + err.Error(), nil
+	} else if err != nil {
+		return "", err
 	}
 	var key, turnID *string
 	if t.key != "" {
@@ -66,7 +76,7 @@ func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (
 		turnID = &t.turnID
 	}
 	job, err := t.q.CreateJob(ctx, db.CreateJobParams{
-		Agent: t.agent, TurnID: turnID, CallKey: key, Connection: s.Slug, Command: clean(command), ParentIds: t.parents,
+		Agent: t.agent, TurnID: turnID, CallKey: key, Connection: s.Slug, Command: clean(command), Secrets: secrets, ParentIds: t.parents,
 	})
 	start := err == nil
 	if errors.Is(err, pgx.ErrNoRows) && key != nil {
@@ -89,7 +99,7 @@ func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (
 		} else if me.EnvironmentSlug != nil && *me.EnvironmentSlug == s.Slug {
 			command = ssh.In(me.Workdir, command)
 		}
-		info, err := ssh.Start(ctx, *s, job.ID, command)
+		info, err := ssh.Start(ctx, *s, job.ID, command, values)
 		if err := t.learned(s, info); err != nil {
 			return "", err
 		}
@@ -100,7 +110,12 @@ func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (
 			if err := t.q.SetJob(ctx, db.SetJobParams{ID: job.ID, Status: "lost"}); err != nil {
 				return "", err
 			}
-			return "error: " + err.Error(), nil
+			return "error: " + wallet.Hide(err.Error(), values), nil
+		}
+		if len(secrets) > 0 {
+			if err := t.q.SecretsUsed(ctx, db.SecretsUsedParams{By: "agent:" + t.agent, Names: secrets}); err != nil {
+				return "", err
+			}
 		}
 	}
 	later := fmt.Sprintf("its result comes as an event ssh.%s.result directed to you. Don't run it again. If someone waits for it, tell them once that it will take a while. Meanwhile you may end your turn.", s.Slug)
@@ -124,6 +139,7 @@ func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (
 		}
 		return fmt.Sprintf("error: the connection to %s failed while the command ran (%s). It may still be running there, as job %s: %s", s.Slug, clean(err.Error()), job.ID, later), nil
 	}
+	hide(&state, values)
 	var last *string
 	if state.LastLine != "" {
 		last = &state.LastLine
@@ -145,6 +161,47 @@ func (t *turn) ssh(ctx context.Context, slug, command string, background bool) (
 		return "", err
 	}
 	return "error: the command's process is gone and left no exit code: the server may have restarted, or something killed it. What it wrote is on the server, in ~/.nexus/jobs/" + job.ID, nil
+}
+
+// hide takes the values of secrets out of what a command wrote.
+func hide(state *ssh.JobState, values map[string]string) {
+	for _, text := range []*string{&state.Stdout, &state.Stderr, &state.LastLine} {
+		*text = wallet.Hide(*text, values)
+	}
+}
+
+// walletList tells an agent the keys it may use, and how: never a value.
+func (t *turn) walletList(ctx context.Context) (string, error) {
+	wallets, err := t.q.AgentWallets(ctx, t.agent)
+	if err != nil {
+		return "", err
+	}
+	if len(wallets) == 0 {
+		return "you are in no wallet: a person puts you in one", nil
+	}
+	keys, err := t.q.ListSecrets(ctx)
+	if err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	for _, w := range wallets {
+		fmt.Fprintf(&sb, "%s: %s", w.Slug, oneLine(w.Name))
+		if w.Description != "" {
+			fmt.Fprintf(&sb, " (%s)", oneLine(w.Description))
+		}
+		sb.WriteString("\n")
+		none := true
+		for _, k := range keys {
+			if k.WalletSlug == w.Slug {
+				fmt.Fprintf(&sb, "- %s/%s\n", w.Slug, k.Key)
+				none = false
+			}
+		}
+		if none {
+			sb.WriteString("- no keys yet\n")
+		}
+	}
+	return sb.String(), nil
 }
 
 // sshFailed is a call that could not reach the server.

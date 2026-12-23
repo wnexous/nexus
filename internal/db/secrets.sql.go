@@ -7,38 +7,58 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
-const deleteSecret = `-- name: DeleteSecret :execrows
-DELETE FROM secrets WHERE key = $1
+const addWalletAgents = `-- name: AddWalletAgents :exec
+
+INSERT INTO wallet_agents (wallet_slug, agent_slug)
+SELECT $1, unnest($2::text[])
+ON CONFLICT DO NOTHING
 `
 
-func (q *Queries) DeleteSecret(ctx context.Context, key string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSecret, key)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type AddWalletAgentsParams struct {
+	Slug   string   `json:"slug"`
+	Agents []string `json:"agents"`
 }
 
-const listSecrets = `-- name: ListSecrets :many
-SELECT key FROM secrets ORDER BY key
+// a nil slice is null
+func (q *Queries) AddWalletAgents(ctx context.Context, arg AddWalletAgentsParams) error {
+	_, err := q.db.Exec(ctx, addWalletAgents, arg.Slug, arg.Agents)
+	return err
+}
+
+const agentSecretValues = `-- name: AgentSecretValues :many
+SELECT s.wallet_slug, s.key, s.value FROM secrets s
+JOIN wallet_agents a ON a.wallet_slug = s.wallet_slug AND a.agent_slug = $1
+WHERE s.wallet_slug || '/' || s.key = ANY ($2::text[]) ORDER BY s.wallet_slug, s.key
 `
 
-// Without the values, which are never listed.
-func (q *Queries) ListSecrets(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listSecrets)
+type AgentSecretValuesParams struct {
+	Agent string   `json:"agent"`
+	Names []string `json:"names"`
+}
+
+type AgentSecretValuesRow struct {
+	WalletSlug string `json:"wallet_slug"`
+	Key        string `json:"key"`
+	Value      string `json:"value"`
+}
+
+// The same, only of the wallets an agent is in.
+func (q *Queries) AgentSecretValues(ctx context.Context, arg AgentSecretValuesParams) ([]AgentSecretValuesRow, error) {
+	rows, err := q.db.Query(ctx, agentSecretValues, arg.Agent, arg.Names)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []AgentSecretValuesRow{}
 	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
+		var i AgentSecretValuesRow
+		if err := rows.Scan(&i.WalletSlug, &i.Key, &i.Value); err != nil {
 			return nil, err
 		}
-		items = append(items, key)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -46,17 +66,283 @@ func (q *Queries) ListSecrets(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const agentWallets = `-- name: AgentWallets :many
+SELECT w.slug, w.name, w.description, w.created_at, w.updated_at FROM wallets w JOIN wallet_agents a ON a.wallet_slug = w.slug
+WHERE a.agent_slug = $1 ORDER BY w.slug
+`
+
+// The wallets an agent may use the keys of.
+func (q *Queries) AgentWallets(ctx context.Context, agent string) ([]Wallet, error) {
+	rows, err := q.db.Query(ctx, agentWallets, agent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Wallet{}
+	for rows.Next() {
+		var i Wallet
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Name,
+			&i.Description,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createWallet = `-- name: CreateWallet :exec
+INSERT INTO wallets (slug, name, description) VALUES ($1, $2, $3)
+`
+
+type CreateWalletParams struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) error {
+	_, err := q.db.Exec(ctx, createWallet, arg.Slug, arg.Name, arg.Description)
+	return err
+}
+
+const deleteSecret = `-- name: DeleteSecret :execrows
+DELETE FROM secrets WHERE wallet_slug = $1 AND key = $2
+`
+
+type DeleteSecretParams struct {
+	Wallet string `json:"wallet"`
+	Key    string `json:"key"`
+}
+
+func (q *Queries) DeleteSecret(ctx context.Context, arg DeleteSecretParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSecret, arg.Wallet, arg.Key)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteWallet = `-- name: DeleteWallet :execrows
+DELETE FROM wallets WHERE slug = $1
+`
+
+func (q *Queries) DeleteWallet(ctx context.Context, slug string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWallet, slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listSecrets = `-- name: ListSecrets :many
+SELECT wallet_slug, key, updated_at, used_at, used_by FROM secrets ORDER BY wallet_slug, key
+`
+
+type ListSecretsRow struct {
+	WalletSlug string     `json:"wallet_slug"`
+	Key        string     `json:"key"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	UsedAt     *time.Time `json:"used_at"`
+	UsedBy     string     `json:"used_by"`
+}
+
+// Without the values, which are never listed.
+func (q *Queries) ListSecrets(ctx context.Context) ([]ListSecretsRow, error) {
+	rows, err := q.db.Query(ctx, listSecrets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSecretsRow{}
+	for rows.Next() {
+		var i ListSecretsRow
+		if err := rows.Scan(
+			&i.WalletSlug,
+			&i.Key,
+			&i.UpdatedAt,
+			&i.UsedAt,
+			&i.UsedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWallets = `-- name: ListWallets :many
+SELECT w.slug, w.name, w.description, w.created_at, w.updated_at,
+    (SELECT coalesce(array_agg(agent_slug ORDER BY agent_slug), '{}')
+     FROM wallet_agents a WHERE a.wallet_slug = w.slug)::text[] AS agents,
+    -- The sentinels that read a key of it.
+    (SELECT coalesce(array_agg(s.slug ORDER BY s.slug), '{}')
+     FROM sentinels s WHERE EXISTS (SELECT FROM unnest(s.secrets) k WHERE split_part(k, '/', 1) = w.slug))::text[] AS sentinels
+FROM wallets w ORDER BY lower(w.name), w.slug
+`
+
+type ListWalletsRow struct {
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Agents      []string  `json:"agents"`
+	Sentinels   []string  `json:"sentinels"`
+}
+
+func (q *Queries) ListWallets(ctx context.Context) ([]ListWalletsRow, error) {
+	rows, err := q.db.Query(ctx, listWallets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWalletsRow{}
+	for rows.Next() {
+		var i ListWalletsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Name,
+			&i.Description,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Agents,
+			&i.Sentinels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeOtherWalletAgents = `-- name: RemoveOtherWalletAgents :exec
+DELETE FROM wallet_agents
+WHERE wallet_slug = $1 AND agent_slug <> ALL (coalesce($2::text[], '{}'))
+`
+
+type RemoveOtherWalletAgentsParams struct {
+	Slug   string   `json:"slug"`
+	Agents []string `json:"agents"`
+}
+
+func (q *Queries) RemoveOtherWalletAgents(ctx context.Context, arg RemoveOtherWalletAgentsParams) error {
+	_, err := q.db.Exec(ctx, removeOtherWalletAgents, arg.Slug, arg.Agents)
+	return err
+}
+
 const saveSecret = `-- name: SaveSecret :exec
-INSERT INTO secrets (key, value) VALUES ($1, $2)
-ON CONFLICT (key) DO UPDATE SET value = excluded.value
+INSERT INTO secrets (wallet_slug, key, value) VALUES ($1, $2, $3)
+ON CONFLICT (wallet_slug, key) DO UPDATE SET value = excluded.value, updated_at = now()
 `
 
 type SaveSecretParams struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Wallet string `json:"wallet"`
+	Key    string `json:"key"`
+	Value  string `json:"value"`
 }
 
 func (q *Queries) SaveSecret(ctx context.Context, arg SaveSecretParams) error {
-	_, err := q.db.Exec(ctx, saveSecret, arg.Key, arg.Value)
+	_, err := q.db.Exec(ctx, saveSecret, arg.Wallet, arg.Key, arg.Value)
 	return err
+}
+
+const secretValues = `-- name: SecretValues :many
+SELECT wallet_slug, key, value FROM secrets WHERE wallet_slug || '/' || key = ANY ($1::text[]) ORDER BY wallet_slug, key
+`
+
+type SecretValuesRow struct {
+	WalletSlug string `json:"wallet_slug"`
+	Key        string `json:"key"`
+	Value      string `json:"value"`
+}
+
+// The values of the keys named, each as wallet/KEY.
+func (q *Queries) SecretValues(ctx context.Context, names []string) ([]SecretValuesRow, error) {
+	rows, err := q.db.Query(ctx, secretValues, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecretValuesRow{}
+	for rows.Next() {
+		var i SecretValuesRow
+		if err := rows.Scan(&i.WalletSlug, &i.Key, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const secretsUsed = `-- name: SecretsUsed :exec
+UPDATE secrets SET used_at = now(), used_by = $1 WHERE wallet_slug || '/' || key = ANY ($2::text[])
+`
+
+type SecretsUsedParams struct {
+	By    string   `json:"by"`
+	Names []string `json:"names"`
+}
+
+func (q *Queries) SecretsUsed(ctx context.Context, arg SecretsUsedParams) error {
+	_, err := q.db.Exec(ctx, secretsUsed, arg.By, arg.Names)
+	return err
+}
+
+const updateWallet = `-- name: UpdateWallet :execrows
+UPDATE wallets SET name = $1, description = $2, updated_at = now() WHERE slug = $3
+`
+
+type UpdateWalletParams struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Slug        string `json:"slug"`
+}
+
+func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateWallet, arg.Name, arg.Description, arg.Slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const walletAgents = `-- name: WalletAgents :many
+SELECT agent_slug FROM wallet_agents WHERE wallet_slug = $1 ORDER BY agent_slug
+`
+
+func (q *Queries) WalletAgents(ctx context.Context, slug string) ([]string, error) {
+	rows, err := q.db.Query(ctx, walletAgents, slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var agent_slug string
+		if err := rows.Scan(&agent_slug); err != nil {
+			return nil, err
+		}
+		items = append(items, agent_slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

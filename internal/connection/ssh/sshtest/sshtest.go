@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,9 @@ func (s *Server) Killed(id string) bool {
 	return s.jobs[id] != nil && s.jobs[id].killed
 }
 
+// octal is a byte as the line that sets the environment has it.
+var octal = regexp.MustCompile(`\\0[0-7]{3}`)
+
 // script answers a script of jobs: its first line says which.
 func (s *Server) script(ch ssh.Channel, line string) {
 	fields := strings.Fields(line) // # nexus-job <what> <id> ...
@@ -83,6 +87,13 @@ func (s *Server) script(ch ssh.Channel, line string) {
 		s.mu.Unlock()
 		command, _ := io.ReadAll(ch)
 		s.mu.Lock()
+		if len(fields) > 4 && fields[4] == "env" { // its first line sets the environment
+			line, rest, _ := strings.Cut(string(command), "\n")
+			command = []byte(rest + " with " + octal.ReplaceAllStringFunc(line, func(b string) string {
+				n, _ := strconv.ParseUint(b[2:], 8, 8)
+				return string([]byte{byte(n)})
+			}))
+		}
 		if string(command) == "nohome" {
 			ch.Stderr().Write([]byte("mkdir: cannot create directory: Permission denied"))
 			return

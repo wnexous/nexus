@@ -160,7 +160,7 @@ function Limits() {
     ],
     [
       'Approvals',
-      "The agent does in Nexus everything a person does, except three things, which wait for you to approve them, over the canvas: creating an API token, changing another agent's rules (it changes its own) and creating, changing or testing a sentinel that reads secrets. When you approve, the call runs exactly as it wrote it and it is told the result; when you deny, it is told your reason. Only a person logged in on the web approves: agents and API tokens don't.",
+      "The agent does in Nexus everything a person does, except a few things, which wait for you to approve them, over the canvas: creating an API token, changing another agent's rules (it changes its own), putting an agent in a wallet, itself too, and creating, changing or testing a sentinel that reads keys. When you approve, the call runs exactly as it wrote it and it is told the result; when you deny, it is told your reason. Only a person logged in on the web approves: agents and API tokens don't.",
     ],
     [
       'Changing the agent',

@@ -9,9 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
+
+	"nexus/internal/wallet"
 )
 
 // Deno runs scripts with Deno. They may only use the network, not the disk,
@@ -92,9 +93,9 @@ func (d Deno) Exec(ctx context.Context, code string, in Input) (output, log stri
 	// A secret's value doesn't leave in what the script returns or prints:
 	// outputs become events, which everyone reads.
 	defer func() {
-		output, log = mask(output, in.Secrets), mask(log, in.Secrets)
+		output, log = wallet.Hide(output, in.Secrets), wallet.Hide(log, in.Secrets)
 		if err != nil {
-			if masked := mask(err.Error(), in.Secrets); masked != err.Error() {
+			if masked := wallet.Hide(err.Error(), in.Secrets); masked != err.Error() {
 				err = errors.New(masked)
 			}
 		}
@@ -175,27 +176,4 @@ func (c *capped) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return c.Buffer.Write(p)
-}
-
-// minMasked is the shortest secret value that is masked: a shorter one would
-// be found by chance in ordinary text.
-const minMasked = 6
-
-// mask replaces the secrets' values in a text with their keys.
-func mask(text string, secrets map[string]string) string {
-	keys := make([]string, 0, len(secrets))
-	for key, value := range secrets {
-		if len(value) >= minMasked {
-			keys = append(keys, key)
-		}
-	}
-	// The longest first, in case one value is part of another.
-	sort.Slice(keys, func(i, j int) bool {
-		a, b := secrets[keys[i]], secrets[keys[j]]
-		return len(a) > len(b) || len(a) == len(b) && keys[i] < keys[j]
-	})
-	for _, key := range keys {
-		text = strings.ReplaceAll(text, secrets[key], "[secret "+key+"]")
-	}
-	return text
 }

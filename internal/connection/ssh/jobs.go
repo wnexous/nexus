@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +56,16 @@ type JobState struct {
 // shell, and what sshtest answers by.
 const (
 	startScript = `# nexus-job start %[1]s
-d="$HOME/.nexus/jobs/%[1]s" && mkdir -p "$d" && cat >"$d/cmd" && cd "$d" || exit 1
+` + startBody
+
+	// The same for a command that gets secrets: they come as the first line,
+	// which sets them, so that no file, argument or log there has them.
+	startEnvScript = `# nexus-job start %[1]s env
+IFS= read -r e && eval "$e" || exit 1
+unset e
+` + startBody
+
+	startBody = `d="$HOME/.nexus/jobs/%[1]s" && mkdir -p "$d" && cat >"$d/cmd" && cd "$d" || exit 1
 find "$HOME/.nexus/jobs" -mindepth 1 -maxdepth 1 -mtime +%[2]d -exec rm -rf {} + 2>/dev/null
 command -v nohup >/dev/null 2>&1 || { echo "nohup: not found" >&2; exit 1; }
 s=; command -v setsid >/dev/null 2>&1 && s=setsid
@@ -84,13 +95,33 @@ d="$HOME/.nexus/jobs/%[1]s"; p="$(cat "$d/pid" 2>/dev/null)"
 echo nexus-job-killed`
 )
 
-// Start starts a command as the job id, which must be new to the server. It
-// answers once the command is running, not when it ends.
-func Start(ctx context.Context, c db.Connection, id, command string) (json.RawMessage, error) {
+// exports is a line for a shell that sets the variables. Each byte goes as
+// its number, which any shell's own printf turns back, so that a value may
+// have quotes and lines, and x keeps the lines at its end.
+func exports(env map[string]string) string {
+	var sb strings.Builder
+	for _, key := range slices.Sorted(maps.Keys(env)) {
+		fmt.Fprintf(&sb, `%[1]s="$(printf '%%bx' '`, key)
+		for _, b := range []byte(env[key]) {
+			fmt.Fprintf(&sb, `\0%03o`, b)
+		}
+		fmt.Fprintf(&sb, `')"; %[1]s="${%[1]s%%x}"; export %[1]s; `, key)
+	}
+	return sb.String() + "\n"
+}
+
+// Start starts a command as the job id, which must be new to the server,
+// with env in its environment. It answers once the command is running, not
+// when it ends.
+func Start(ctx context.Context, c db.Connection, id, command string, env map[string]string) (json.RawMessage, error) {
 	if !jobID.MatchString(id) {
 		return nil, fmt.Errorf("%q can't name a job", id)
 	}
-	r, err := run(ctx, c, fmt.Sprintf(startScript, id, JobDays), strings.NewReader(command), nil, Timeout)
+	script := startScript
+	if len(env) > 0 {
+		script, command = startEnvScript, exports(env)+command
+	}
+	r, err := run(ctx, c, fmt.Sprintf(script, id, JobDays), strings.NewReader(command), nil, Timeout)
 	if err != nil {
 		return r.Info, err
 	}

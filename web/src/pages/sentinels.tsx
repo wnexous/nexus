@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { type Agent, api, type Sentinel } from '@/lib/api'
+import { type Agent, api, type Sentinel, type Wallet } from '@/lib/api'
 import { locale, t } from '@/lib/i18n'
 import { matchesType, toggle } from '@/lib/utils'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -76,7 +76,7 @@ export default function Sentinels() {
           </p>
           <p>
             {t(
-              "Limits: each run can last up to 1 minute, use up to 256 MB of memory and return up to 1 MB. Of what the script prints, only the first 16 KB are kept. If it fails, it runs again after 1 and 2 minutes; on the third failure the event is left pending for it, and you can try again on the events page. The script reaches the internet, but not the disk, the environment variables or the local network. It is blocked on purpose: that is where Nexus's keys, the database and the other services are. To use a key, save it in Secrets and choose it on the sentinel: in what the script returns or prints, the value of a secret (of 6 characters or more) comes out as [secret NAME].",
+              "Limits: each run can last up to 1 minute, use up to 256 MB of memory and return up to 1 MB. Of what the script prints, only the first 16 KB are kept. If it fails, it runs again after 1 and 2 minutes; on the third failure the event is left pending for it, and you can try again on the events page. The script reaches the internet, but not the disk, the environment variables or the local network. It is blocked on purpose: that is where Nexus's keys, the database and the other services are. To use a key, save it in Wallets and choose it on the sentinel: in what the script returns or prints, the value of a secret (of 6 characters or more) comes out as [secret NAME].",
             )}
           </p>
           </>
@@ -172,7 +172,10 @@ function SentinelForm(props: { sentinel?: Sentinel; onSaved: () => void; onClose
     t('Empty: sentinel.<slug>.') +
     ' ' +
     (names.length ? t('Goes to: {names}', { names: names.join(', ') }) : t('No active agent subscribed to this type yet.'))
-  const keys = useQuery({ queryKey: ['secrets'], queryFn: () => api<string[]>('GET', '/secrets') })
+  const wallets = useQuery({ queryKey: ['wallets'], queryFn: () => api<Wallet[]>('GET', '/wallets') })
+  // The keys of every wallet, and those chosen that are gone, to let go of.
+  const there = wallets.data?.flatMap((w) => w.secrets.map((s) => ({ key: `${w.slug}/${s.key}`, says: `${w.name} · ${s.key}` }))) ?? []
+  const keys = [...there, ...(wallets.data ? secrets.filter((s) => !there.some((k) => k.key === s)).map((key) => ({ key, says: t('{name} (deleted)', { name: key }) })) : [])]
   const save = useMutation({
     mutationFn: ({ slug, event_types, ...rest }: Record<string, string>) => {
       const fields = { ...rest, code, secrets, event_types: event_types.split(/[\s,]+/).filter(Boolean) }
@@ -233,14 +236,14 @@ function SentinelForm(props: { sentinel?: Sentinel; onSaved: () => void; onClose
         />
       </Field>
       <div className="grid gap-1.5">
-        <span className="text-sm leading-none font-medium">{t('Secrets it reads')}</span>
-        <div role="group" aria-label={t('Secrets it reads')} className="flex flex-wrap gap-2">
-          {keys.data?.map((key) => (
+        <span className="text-sm leading-none font-medium">{t('Keys it reads')}</span>
+        <div role="group" aria-label={t('Keys it reads')} className="flex flex-wrap gap-2">
+          {keys.map(({ key, says }) => (
             <Choice key={key} selected={secrets.includes(key)} onClick={() => setSecrets(toggle(secrets, key))}>
-              {key}
+              {says}
             </Choice>
           ))}
-          {keys.data?.length === 0 && <p className="text-sm text-muted-foreground">{t('No secrets yet.')}</p>}
+          {wallets.data && keys.length === 0 && <p className="text-sm text-muted-foreground">{t('No keys yet: save them in Wallets.')}</p>}
         </div>
       </div>
       <div className="grid gap-1.5">

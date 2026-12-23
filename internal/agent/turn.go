@@ -259,6 +259,13 @@ func (run *run) setUp(ctx context.Context, resuming bool, events *[]db.Event) (e
 			grants = append(grants, "phone")
 		}
 	}
+	wallets, err := q.AgentWallets(ctx, agent.Slug)
+	if err != nil {
+		return err
+	}
+	if len(wallets) > 0 {
+		grants = append(grants, "wallet")
+	}
 	if access, err := q.AgentCanvas(ctx, agent.Slug); err == nil {
 		grants = append(grants, "canvas")
 		if access.CanChange {

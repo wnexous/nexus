@@ -1,8 +1,8 @@
 -- name: CreateJob :one
 -- The job of a call. No rows if the call already has one, from before its
 -- turn was interrupted: JobOfCall finds it.
-INSERT INTO jobs (agent_slug, turn_id, call_key, connection, command, parent_ids)
-VALUES (@agent, sqlc.narg(turn_id), sqlc.narg(call_key), @connection, @command, coalesce(@parent_ids::text[], '{}'))
+INSERT INTO jobs (agent_slug, turn_id, call_key, connection, command, secrets, parent_ids)
+VALUES (@agent, sqlc.narg(turn_id), sqlc.narg(call_key), @connection, @command, coalesce(@secrets::text[], '{}'), coalesce(@parent_ids::text[], '{}'))
 ON CONFLICT (call_key) DO NOTHING
 RETURNING *;
 

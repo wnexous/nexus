@@ -21,6 +21,7 @@ import (
 	"nexus/internal/db"
 	"nexus/internal/files"
 	"nexus/internal/sentinel"
+	"nexus/internal/wallet"
 )
 
 const eventsPerPage = 100
@@ -555,7 +556,7 @@ type sentinelInput struct {
 	Code        string   `json:"code"`
 	Fires       string   `json:"fires"`       // change or output
 	EventType   string   `json:"event_type"`  // of its events; empty for sentinel.<slug>
-	Secrets     []string `json:"secrets"`     // the keys of those it may read
+	Secrets     []string `json:"secrets"`     // those it may read, each as wallet/KEY
 	EventTypes  []string `json:"event_types"` // that it runs for
 }
 
@@ -565,6 +566,9 @@ func (s *Server) createSentinel(w http.ResponseWriter, r *http.Request) (any, er
 		sentinelInput
 	}
 	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	if err := wallet.Check(in.Secrets); err != nil {
 		return nil, err
 	}
 	// A script that reads secrets can send them anywhere: a person says yes first.
@@ -596,6 +600,9 @@ func (s *Server) updateSentinel(w http.ResponseWriter, r *http.Request) (any, er
 		sentinelInput
 	}
 	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	if err := wallet.Check(in.Secrets); err != nil {
 		return nil, err
 	}
 	slug := r.PathValue("slug")
@@ -660,6 +667,9 @@ func (s *Server) testSentinel(w http.ResponseWriter, r *http.Request) (any, erro
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
+	if err := wallet.Check(in.Secrets); err != nil {
+		return nil, err
+	}
 	if len(in.Secrets) > 0 {
 		if err := s.asks(w, r, agent.Words{
 			EN: "test a sentinel script that reads the secrets " + named(in.Secrets...),
@@ -676,7 +686,7 @@ func (s *Server) testSentinel(w http.ResponseWriter, r *http.Request) (any, erro
 		}
 		input.Last = saved.LastOutput
 	}
-	secrets, err := sentinel.Secrets(r.Context(), s.q, in.Secrets)
+	secrets, err := wallet.Values(r.Context(), s.q, in.Secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -853,24 +863,6 @@ func (s *Server) deleteFile(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	// A file that is gone stops being public: a new one there isn't.
 	return nil, s.unpublish(r.Context(), []string{strings.TrimPrefix(r.PathValue("path"), "/")})
-}
-
-func (s *Server) listSecrets(_ http.ResponseWriter, r *http.Request) (any, error) {
-	return s.q.ListSecrets(r.Context())
-}
-
-func (s *Server) saveSecret(_ http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct {
-		Value string `json:"value"`
-	}
-	if err := read(r, &in); err != nil {
-		return nil, err
-	}
-	return nil, s.q.SaveSecret(r.Context(), db.SaveSecretParams{Key: r.PathValue("key"), Value: in.Value})
-}
-
-func (s *Server) deleteSecret(_ http.ResponseWriter, r *http.Request) (any, error) {
-	return nil, found(s.q.DeleteSecret(r.Context(), r.PathValue("key")))
 }
 
 // listSettings answers the settings, as an object.

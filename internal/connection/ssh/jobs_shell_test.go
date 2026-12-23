@@ -26,6 +26,25 @@ func sh(t *testing.T, home, script, stdin string) string {
 	return out.String()
 }
 
+// A command gets its environment as it is, whatever it has, and nothing on
+// the server keeps it.
+func TestJobEnvironment(t *testing.T) {
+	home := t.TempDir()
+	env := map[string]string{"A": "it's \"$HOME\" `date` \\0101 100%\n\n", "B_2": "ção\ttab", "C": ""}
+	got := sh(t, home, fmt.Sprintf(startEnvScript, "env", JobDays), exports(env)+"printf '%s|%s|%s|%s' \"$A\" \"$B_2\" \"${C-unset}\" \"${e-unset}\"")
+	if !strings.Contains(got, "nexus-job-started") {
+		t.Fatalf("start: %q", got)
+	}
+	got = sh(t, home, fmt.Sprintf(waitScript, "env", 10, JobOutput, JobOutput/2-2000), "")
+	if want := env["A"] + "|" + env["B_2"] + "||unset"; !strings.HasPrefix(got, "nexus-job-done 0\n") || section(got, "out") != want {
+		t.Errorf("got %q, want %q", section(got, "out"), want)
+	}
+	kept, err := os.ReadFile(home + "/.nexus/jobs/env/cmd")
+	if err != nil || !strings.HasPrefix(string(kept), "printf '%s|") {
+		t.Errorf("the command kept there is %q, %v", kept, err)
+	}
+}
+
 func TestJobScripts(t *testing.T) {
 	home := t.TempDir()
 	start := func(id, command string) {

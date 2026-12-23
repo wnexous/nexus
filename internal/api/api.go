@@ -31,6 +31,7 @@ import (
 	"nexus/internal/push"
 	"nexus/internal/sentinel"
 	"nexus/internal/update"
+	"nexus/internal/wallet"
 )
 
 const maxBody = 1 << 20
@@ -358,9 +359,12 @@ func (s *Server) routes() []route {
 		{"GET /api/settings", s.listSettings, all},
 		{"GET /api/version", s.version, all},
 		{"PUT /api/settings", s.saveSettings, all},
-		{"GET /api/secrets", s.listSecrets, all},
-		{"PUT /api/secrets/{key}", s.saveSecret, all},
-		{"DELETE /api/secrets/{key}", s.deleteSecret, all},
+		{"GET /api/wallets", s.listWallets, all},
+		{"POST /api/wallets", s.createWallet, all},
+		{"PUT /api/wallets/{slug}", s.updateWallet, all},
+		{"DELETE /api/wallets/{slug}", s.deleteWallet, all},
+		{"PUT /api/wallets/{slug}/secrets/{key}", s.saveSecret, all},
+		{"DELETE /api/wallets/{slug}/secrets/{key}", s.deleteSecret, all},
 	}
 }
 
@@ -423,7 +427,10 @@ func explain(err error) failure {
 	var mistake files.Mistake
 	var browsing browser.Mistake
 	var phoning phone.Mistake
+	var keeping wallet.Mistake
 	switch {
+	case errors.As(err, &keeping):
+		return failure{http.StatusBadRequest, keeping.Error()}
 	case errors.As(err, &browsing):
 		return failure{http.StatusConflict, browsing.Error()}
 	case errors.As(err, &phoning):

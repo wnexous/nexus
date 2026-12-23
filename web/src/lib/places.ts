@@ -7,10 +7,10 @@
 const each = ['agents', 'browsers', 'phones', 'environments']
 const alone = ['chat', 'now', 'control', 'usage', 'map', 'tasks', 'questions', 'files', 'events']
 // What is set, in the settings. The general ones are their first section.
-const settings = ['settings', 'agents', 'memories', 'skills', 'crons', 'sentinels', 'webhooks', 'integrations', 'engines', 'providers', 'users', 'secrets', 'tokens']
+const settings = ['settings', 'agents', 'memories', 'skills', 'crons', 'sentinels', 'webhooks', 'integrations', 'engines', 'providers', 'users', 'wallets', 'tokens']
 
-// The addresses Nexus had in Portuguese, before it spoke English: they
-// still open, at the new one.
+// The addresses Nexus had before, most in Portuguese: they still open, at
+// the new one.
 const renamed: Record<string, string> = {
   tarefas: 'tasks',
   perguntas: 'questions',
@@ -28,6 +28,8 @@ const renamed: Record<string, string> = {
   usuarios: 'users',
   configuracoes: 'settings',
   conexoes: 'environments',
+  carteiras: 'wallets',
+  secrets: 'wallets', // which the keys were, before they were in wallets
 }
 
 export type Place = { kind: 'window' | 'settings'; path: string }

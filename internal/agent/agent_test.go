@@ -1930,12 +1930,74 @@ func TestSSHJobs(t *testing.T) {
 	tools.key = "9:9:0"
 	started := len(server.Jobs())
 	for range 2 {
-		if got, err := tools.ssh(ctx, "box", "make video", false); err != nil || !strings.Contains(got, `"stdout":"ran: make video\n"`) {
+		if got, err := tools.ssh(ctx, "box", "make video", false, nil); err != nil || !strings.Contains(got, `"stdout":"ran: make video\n"`) {
 			t.Errorf("ssh = %q, %v", got, err)
 		}
 	}
 	if n := len(server.Jobs()) - started; n != 1 {
 		t.Errorf("the call started %d jobs, want 1", n)
+	}
+}
+
+// A command gets the keys of the agent's wallets in its environment, and
+// their values are hidden in what comes back, at once or later. The keys of
+// a wallet the agent isn't in are as if there were none.
+func TestWalletKeys(t *testing.T) {
+	server := sshtest.New(t, "pw")
+	fake := &llm.Fake{Replies: []llm.Reply{
+		llm.Calls(llm.Call("wallet_list", map[string]any{}),
+			llm.Call("ssh", map[string]any{"connection": "box", "command": "say it", "secrets": []string{"loja/API_KEY"}}),
+			llm.Call("ssh", map[string]any{"connection": "box", "command": "later", "background": true, "secrets": []string{"loja/API_KEY"}}),
+			llm.Call("ssh", map[string]any{"connection": "box", "command": "say it", "secrets": []string{"cofre/TOKEN"}}),
+			llm.Call("ssh", map[string]any{"connection": "box", "command": "say it", "secrets": []string{"loja/NOPE"}})),
+		llm.Text(""), llm.Text(""),
+	}}
+	r, q, _ := setup(t, fake)
+	addAgent(t, q, "ana")
+	addAgent(t, q, "bia")
+	config, _ := json.Marshal(ssh.Config{Host: server.Host, Port: server.Port, User: "ana", Auth: "password"})
+	saved, err := ssh.Kind{}.Setup(nil, config, "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const value = "sk-it's $HOME\n\"quoted\""
+	for _, err := range []error{
+		q.CreateConnection(ctx, db.CreateConnectionParams{Slug: "box", Kind: "ssh", Name: "Box", Config: saved.Config, Info: saved.Info, Secret: saved.Secret, AllAgents: true}),
+		q.CreateWallet(ctx, db.CreateWalletParams{Slug: "loja", Name: "Loja", Description: "Payments."}),
+		q.CreateWallet(ctx, db.CreateWalletParams{Slug: "cofre", Name: "Cofre"}),
+		q.AddWalletAgents(ctx, db.AddWalletAgentsParams{Slug: "loja", Agents: []string{"ana"}}),
+		q.AddWalletAgents(ctx, db.AddWalletAgentsParams{Slug: "cofre", Agents: []string{"bia"}}),
+		q.SaveSecret(ctx, db.SaveSecretParams{Wallet: "loja", Key: "API_KEY", Value: value}),
+		q.SaveSecret(ctx, db.SaveSecretParams{Wallet: "cofre", Key: "TOKEN", Value: "not-for-ana"}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(t, q, "ana", "go")
+	turn1(t, r, "ana")
+	if system := string(fake.Requests()[0].Messages[0]); !strings.Contains(system, "keep in wallets (loja)") {
+		t.Errorf("the preamble says nothing of the wallet")
+	}
+	got := results(t, fake.Requests()[1].Messages[3:])
+	if len(got) != 5 || got[0] != "loja: Loja (Payments.)\n- loja/API_KEY\n" || !strings.Contains(got[1], `"stdout":"ran: say it with`) || !strings.Contains(got[1], "[secret API_KEY]") ||
+		!strings.HasPrefix(got[2], "started in the background") ||
+		!strings.HasPrefix(got[3], `error: there is no key "cofre/TOKEN" that you may use`) || !strings.HasPrefix(got[4], `error: there is no key "loja/NOPE" that you may use`) {
+		t.Fatalf("results: %q", got)
+	}
+	if err := r.lookAtJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	events, err := q.Inbox(ctx, db.InboxParams{Agent: "ana", MaxEvents: 10})
+	if err != nil || len(events) != 1 || !strings.Contains(events[0].Context, "[secret API_KEY]") {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+	if all := strings.Join(got, "") + events[0].Context; strings.Contains(all, "sk-it") || strings.Contains(all, "not-for-ana") {
+		t.Errorf("a value came back: %q", all)
+	}
+	keys, err := q.ListSecrets(ctx)
+	if err != nil || len(keys) != 2 || keys[0].UsedAt != nil || keys[1].UsedAt == nil || keys[1].UsedBy != "agent:ana" {
+		t.Errorf("used: %+v, %v", keys, err)
 	}
 }
 
@@ -2060,7 +2122,7 @@ func TestSkillsInPrompt(t *testing.T) {
 // that open sessions keep their cache.
 func TestRegistry(t *testing.T) {
 	sum := sha256.Sum256([]byte(allTools.defs))
-	if got := hex.EncodeToString(sum[:]); got != "ddec30abd47b5f02843e581da734894f2394075e912dc7f1153e549b62a26da9" {
+	if got := hex.EncodeToString(sum[:]); got != "07a6b6f90f20c3a185e0cacd254d6da4d5fef8c1e37fbb331e0d11f4159a55b8" {
 		t.Errorf("the definitions changed (%s): every open session misses its cache once. If that is meant, update this hash", got)
 	}
 	seen := map[string]bool{}
@@ -2547,9 +2609,9 @@ func TestNudge(t *testing.T) {
 // in every call.
 func TestPreamble(t *testing.T) {
 	numbers := []db.Whatsapp{{Slug: "vendas", Name: "Vendas\nda loja"}}
-	with := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, "", "", "", "en")
+	with := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, "", "", "", "en")
 	for range 100 {
-		if Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, "", "", "", "en") != with {
+		if Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, "", "", "", "en") != with {
 			t.Fatal("the same grants gave another preamble")
 		}
 	}
@@ -2561,14 +2623,14 @@ func TestPreamble(t *testing.T) {
 	if strings.Contains(with, "place of work") {
 		t.Errorf("with no place of work: %s", with)
 	}
-	at := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, "", "zeus", "~/loja\nx", "en")
+	at := Preamble([]string{"hermes", "zeus"}, numbers, nil, nil, nil, nil, "", "zeus", "~/loja\nx", "en")
 	if !strings.Contains(at, "  Your place of work is zeus: your commands there start in the folder ~/loja x.\n") {
 		t.Errorf("with a place of work: %s", at)
 	}
-	if home := Preamble([]string{"hermes"}, nil, nil, nil, nil, "", "hermes", "", "en"); !strings.Contains(home, "  Your place of work is hermes.\n") {
+	if home := Preamble([]string{"hermes"}, nil, nil, nil, nil, nil, "", "hermes", "", "en"); !strings.Contains(home, "  Your place of work is hermes.\n") {
 		t.Errorf("with a place of work and no folder: %s", home)
 	}
-	without := Preamble(nil, nil, nil, nil, nil, "", "", "", "en")
+	without := Preamble(nil, nil, nil, nil, nil, nil, "", "", "", "en")
 	if strings.Contains(without, "enviar") || strings.Contains(without, "ssh") && !strings.Contains(without, "ssh:<server>") ||
 		!strings.Contains(without, "There is no WhatsApp number here, so you can't send WhatsApp.\nYou were given no SSH server, so you can't run commands on servers.\n") {
 		t.Errorf("without grants: %s", without)
@@ -2576,7 +2638,7 @@ func TestPreamble(t *testing.T) {
 	if !strings.Contains(without, "Your language is English, as your profile says.") {
 		t.Errorf("in English: %s", without)
 	}
-	if pt := Preamble(nil, nil, nil, nil, nil, "", "", "", "pt-BR"); !strings.Contains(pt, "Your language is Brazilian Portuguese (pt-BR), as your profile says.") {
+	if pt := Preamble(nil, nil, nil, nil, nil, nil, "", "", "", "pt-BR"); !strings.Contains(pt, "Your language is Brazilian Portuguese (pt-BR), as your profile says.") {
 		t.Errorf("in Portuguese: %s", pt)
 	}
 
@@ -2756,7 +2818,7 @@ func TestRecap(t *testing.T) {
 
 // An Instagram account that is on is how an agent can answer there.
 func TestPreambleInstagram(t *testing.T) {
-	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, nil, "", "", "", "en")
+	p := Preamble(nil, nil, []db.Instagram{{Slug: "loja", Name: "Loja", Username: "lumen.store"}}, nil, nil, nil, "", "", "", "en")
 	if !strings.Contains(p, "- Send on Instagram as @lumen.store: emit with event_type instagram.loja.send.") ||
 		!strings.Contains(p, "instagram.loja.send_failed") || !strings.Contains(p, `"private": true`) {
 		t.Errorf("the preamble: %s", p)

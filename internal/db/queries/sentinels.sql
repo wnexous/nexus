@@ -82,6 +82,3 @@ WHERE event_id = @event_id AND sentinel_slug = @slug;
 UPDATE sentinel_deliveries
 SET status = 'new', reason = NULL, attempts = 0, retry_at = NULL, updated_at = now()
 WHERE event_id = @event_id AND sentinel_slug = @slug AND status <> 'done';
-
--- name: SecretsByKey :many
-SELECT key, value FROM secrets WHERE key = ANY (@keys::text[]) ORDER BY key;

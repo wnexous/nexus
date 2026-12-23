@@ -10,7 +10,7 @@ import (
 )
 
 const agentJobs = `-- name: AgentJobs :many
-SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at FROM jobs WHERE agent_slug = $1 AND status IN ('starting', 'waited', 'running') ORDER BY started_at
+SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at, secrets FROM jobs WHERE agent_slug = $1 AND status IN ('starting', 'waited', 'running') ORDER BY started_at
 `
 
 // The jobs of an agent that haven't ended, the oldest first.
@@ -36,6 +36,7 @@ func (q *Queries) AgentJobs(ctx context.Context, agent string) ([]Job, error) {
 			&i.ParentIds,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.Secrets,
 		); err != nil {
 			return nil, err
 		}
@@ -48,10 +49,10 @@ func (q *Queries) AgentJobs(ctx context.Context, agent string) ([]Job, error) {
 }
 
 const createJob = `-- name: CreateJob :one
-INSERT INTO jobs (agent_slug, turn_id, call_key, connection, command, parent_ids)
-VALUES ($1, $2, $3, $4, $5, coalesce($6::text[], '{}'))
+INSERT INTO jobs (agent_slug, turn_id, call_key, connection, command, secrets, parent_ids)
+VALUES ($1, $2, $3, $4, $5, coalesce($6::text[], '{}'), coalesce($7::text[], '{}'))
 ON CONFLICT (call_key) DO NOTHING
-RETURNING id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at
+RETURNING id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at, secrets
 `
 
 type CreateJobParams struct {
@@ -60,6 +61,7 @@ type CreateJobParams struct {
 	CallKey    *string  `json:"call_key"`
 	Connection string   `json:"connection"`
 	Command    string   `json:"command"`
+	Secrets    []string `json:"secrets"`
 	ParentIds  []string `json:"parent_ids"`
 }
 
@@ -72,6 +74,7 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		arg.CallKey,
 		arg.Connection,
 		arg.Command,
+		arg.Secrets,
 		arg.ParentIds,
 	)
 	var i Job
@@ -88,12 +91,13 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		&i.ParentIds,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.Secrets,
 	)
 	return i, err
 }
 
 const jobOfCall = `-- name: JobOfCall :one
-SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at FROM jobs WHERE call_key = $1::text
+SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at, secrets FROM jobs WHERE call_key = $1::text
 `
 
 func (q *Queries) JobOfCall(ctx context.Context, callKey string) (Job, error) {
@@ -112,12 +116,13 @@ func (q *Queries) JobOfCall(ctx context.Context, callKey string) (Job, error) {
 		&i.ParentIds,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.Secrets,
 	)
 	return i, err
 }
 
 const openJobs = `-- name: OpenJobs :many
-SELECT j.id, j.agent_slug, j.turn_id, j.call_key, j.connection, j.command, j.status, j.exit_code, j.last_line, j.parent_ids, j.started_at, j.ended_at FROM jobs j
+SELECT j.id, j.agent_slug, j.turn_id, j.call_key, j.connection, j.command, j.status, j.exit_code, j.last_line, j.parent_ids, j.started_at, j.ended_at, j.secrets FROM jobs j
 WHERE j.status = 'running'
    OR j.status IN ('starting', 'waited') AND NOT EXISTS (
           SELECT FROM turns t WHERE t.id = j.turn_id AND t.status IN ('running', 'waiting'))
@@ -148,6 +153,7 @@ func (q *Queries) OpenJobs(ctx context.Context) ([]Job, error) {
 			&i.ParentIds,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.Secrets,
 		); err != nil {
 			return nil, err
 		}
@@ -160,7 +166,7 @@ func (q *Queries) OpenJobs(ctx context.Context) ([]Job, error) {
 }
 
 const runningJobs = `-- name: RunningJobs :many
-SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at FROM jobs WHERE status IN ('starting', 'waited', 'running') ORDER BY started_at
+SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at, secrets FROM jobs WHERE status IN ('starting', 'waited', 'running') ORDER BY started_at
 `
 
 // Every job that hasn't ended, the oldest first.
@@ -186,6 +192,7 @@ func (q *Queries) RunningJobs(ctx context.Context) ([]Job, error) {
 			&i.ParentIds,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.Secrets,
 		); err != nil {
 			return nil, err
 		}
@@ -222,7 +229,7 @@ func (q *Queries) SetJob(ctx context.Context, arg SetJobParams) error {
 }
 
 const turnJobs = `-- name: TurnJobs :many
-SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at FROM jobs WHERE turn_id = $1 AND status IN ('starting', 'waited', 'running')
+SELECT id, agent_slug, turn_id, call_key, connection, command, status, exit_code, last_line, parent_ids, started_at, ended_at, secrets FROM jobs WHERE turn_id = $1 AND status IN ('starting', 'waited', 'running')
 `
 
 // The jobs a turn started that haven't ended.
@@ -248,6 +255,7 @@ func (q *Queries) TurnJobs(ctx context.Context, turnID *string) ([]Job, error) {
 			&i.ParentIds,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.Secrets,
 		); err != nil {
 			return nil, err
 		}

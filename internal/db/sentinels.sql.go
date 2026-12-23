@@ -232,35 +232,6 @@ func (q *Queries) RetrySentinelDelivery(ctx context.Context, arg RetrySentinelDe
 	return result.RowsAffected(), nil
 }
 
-const secretsByKey = `-- name: SecretsByKey :many
-SELECT key, value FROM secrets WHERE key = ANY ($1::text[]) ORDER BY key
-`
-
-type SecretsByKeyRow struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-func (q *Queries) SecretsByKey(ctx context.Context, keys []string) ([]SecretsByKeyRow, error) {
-	rows, err := q.db.Query(ctx, secretsByKey, keys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SecretsByKeyRow{}
-	for rows.Next() {
-		var i SecretsByKeyRow
-		if err := rows.Scan(&i.Key, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const sentinelFailed = `-- name: SentinelFailed :exec
 WITH failed AS (
     UPDATE sentinels SET last_run_at = now(), last_error = $1::text, last_log = $4

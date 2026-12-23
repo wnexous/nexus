@@ -515,7 +515,8 @@ POST /api/crons/{slug}/run
 ## Sentinels
 
 A sentinel is a script, run by Deno for each event of the types it listens to. It gets
-{event, last, secrets}: the event, its last output (null at first) and the secrets chosen for it.
+{event, last, secrets}: the event, its last output (null at first) and the secrets chosen for it, each
+named as wallet/KEY, which it reads as secrets.KEY.
 What it returns is its output: a text, or JSON for anything else; nothing is "". It creates an
 event of its event_type with the output every time there is one (fires "output") or when it
 differs from the last (fires "change", where the first output is only kept). A script reaches only
@@ -995,6 +996,8 @@ What an agent does here it does as a person would, but for some calls, which wai
   environment of any agent, itself too (its engine goes there with its provider's key); POST
   /api/agents with an environment; DELETE /api/agents/{slug};
 - POST /api/environments and PUT /api/environments/{slug};
+- POST /api/wallets and PUT /api/wallets/{slug} that put agents in a wallet, itself too, and DELETE
+  /api/wallets/{slug} of one that has keys;
 - PUT /api/agents/{slug}/cards on another agent, or that takes out of the agent calling, or makes
   writable, a memory plugged into it to read only;
 - PUT /api/browsers/{slug} that changes which agents use the browser (it keeps people's logins),
@@ -1356,17 +1359,35 @@ GET /api/settings
 PUT /api/settings
 : {agent_rules, audio_transcription, alerts_whatsapp}: changes those given.
 
-## Secrets
+## Wallets
 
-Values that sentinels may read. Their values are never shown.
+The keys of other services, in wallets: each has a name, what it is for, its keys, and the agents
+that may use them. A value goes in and is never shown. An agent of the wallet names a key as
+wallet/KEY in the secrets of its tool ssh, and that command gets it as the environment variable KEY;
+wallet_list tells it which there are. A sentinel is given its keys one by one, by the same names, and
+its script reads them as secrets.KEY. In what a command or a script gives back, a value (of 6
+characters or more) comes as [secret KEY]: one that was changed on the way, as cut or encoded, isn't
+found. Who uses a key can do with it all that the key allows.
 
-GET /api/secrets
-: The keys.
+GET /api/wallets
+: Each with slug, name, description, agents, sentinels (those that read a key of it), created_at,
+  updated_at and secrets: [{key, updated_at (when its value last changed), used_at, used_by
+  (agent:<slug> or sentinel:<slug>)}].
 
-PUT /api/secrets/{key}
-: {value}: creates or replaces it.
+POST /api/wallets
+: {slug, name, description, agents}. An agent that puts agents in it, itself or others, waits for a
+  person to approve.
 
-DELETE /api/secrets/{key}
+PUT /api/wallets/{slug}
+: {name, description, agents}: agents are all that stay in it. The same approval, for those it adds.
+
+DELETE /api/wallets/{slug}
+: With its keys, which can't be had back. Asked by an agent, it waits for a person when it has any.
+
+PUT /api/wallets/{slug}/secrets/{key}
+: {value}: creates or replaces it. A key is named like an environment variable: letters, digits and _.
+
+DELETE /api/wallets/{slug}/secrets/{key}
 
 ## Only for people
 

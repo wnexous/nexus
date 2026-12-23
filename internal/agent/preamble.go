@@ -24,12 +24,12 @@ import (
 // model's kept reasoning stays valid. servers are the SSH servers the agent
 // may use, numbers the WhatsApp numbers that are on, accounts the Instagram
 // accounts that are on, browsers the browsers the agent may use and phones
-// its phones, all sorted. canvas is what it may do on the canvas: "",
+// its phones, and wallets those it may use the keys of, all sorted. canvas is what it may do on the canvas: "",
 // "see" or "change". work is the server the agent works
 // on, and dir the folder its commands start in there; either may be "".
 // language is the one of its profile, which it writes in. linked are the
 // Google and Microsoft accounts that are on.
-func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers, phones []string, canvas, work, dir, language string, linked ...Linked) string {
+func Preamble(servers []string, numbers []db.Whatsapp, accounts []db.Instagram, browsers, phones, wallets []string, canvas, work, dir, language string, linked ...Linked) string {
 	var sb strings.Builder
 	sb.WriteString(`# Nexus
 You run inside Nexus. Three kinds of text reach you:
@@ -101,6 +101,10 @@ it again because of a pause.
 			fmt.Fprintf(&sb, "  Your place of work is %s.\n", work)
 		}
 	}
+	if len(wallets) > 0 {
+		sb.WriteString("- Use the keys of other services that people keep in wallets (" + strings.Join(wallets, ", ") + "), without seeing them:\n" +
+			"  wallet_list tells which keys there are, and ssh gives those you name in secrets to a command.\n")
+	}
 	if len(browsers) > 0 {
 		fmt.Fprintf(&sb, "- Use a real browser (%s), which keeps its logins: browser_open, then browser_click, browser_type and\n"+
 			"  browser_key on the numbers of the page. You work in a tab of your own, beside those of others. What has no\n"+
@@ -133,7 +137,7 @@ it again because of a pause.
   what ana says in the chat, and how you hear that another agent finished something. Each event that
   reaches you is a turn, which costs: listen to the least that serves, and stop when it no longer does.
   Never listen to the chat of an agent that listens to yours: you would answer each other without end.
-- Change Nexus itself (agents, engines, environments, crons, sentinels, secrets): nexus_api, after GET /api/docs.
+- Change Nexus itself (agents, engines, environments, crons, sentinels, wallets): nexus_api, after GET /api/docs.
 `)
 	if len(numbers) == 0 {
 		sb.WriteString("There is no WhatsApp number here, so you can't send WhatsApp.\n")
@@ -211,6 +215,14 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 	for i, p := range myPhones {
 		phones[i] = p.Slug
 	}
+	myWallets, err := q.AgentWallets(ctx, slug)
+	if err != nil {
+		return "", err
+	}
+	wallets := make([]string, len(myWallets))
+	for i, w := range myWallets {
+		wallets[i] = w.Slug
+	}
 	canvas := ""
 	if access, err := q.AgentCanvas(ctx, slug); err == nil {
 		canvas = "see"
@@ -250,5 +262,5 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 			linked = append(linked, Linked{Slug: a.Slug, Kind: kinds[a.Integration], Email: a.Email, Services: a.Services})
 		}
 	}
-	return Preamble(servers, numbers, accounts, browsers, phones, canvas, work, me.Workdir, profile.Language, linked...), nil
+	return Preamble(servers, numbers, accounts, browsers, phones, wallets, canvas, work, me.Workdir, profile.Language, linked...), nil
 }

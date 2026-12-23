@@ -84,8 +84,8 @@ export default {
   'It only turns on after this code: if you close now, nothing changes.': 'Só liga depois desse código: se você fechar agora, nada muda.',
   'Turn on': 'Ligar',
 
-  'Who gets into Nexus. {equal}: each user sees and changes everything the others see (agents, providers, environments, secrets, files) and also creates, edits and deactivates users. There are no roles and no separate areas per person.':
-    'Quem entra no Nexus. {equal}: cada usuário vê e mexe em tudo que os outros veem (agentes, providers, ambientes, secrets, arquivos) e também cria, edita e desativa usuários. Não tem papéis nem áreas separadas por pessoa.',
+  'Who gets into Nexus. {equal}: each user sees and changes everything the others see (agents, providers, environments, wallets, files) and also creates, edits and deactivates users. There are no roles and no separate areas per person.':
+    'Quem entra no Nexus. {equal}: cada usuário vê e mexe em tudo que os outros veem (agentes, providers, ambientes, carteiras, arquivos) e também cria, edita e desativa usuários. Não tem papéis nem áreas separadas por pessoa.',
   'Everyone is equal': 'Todo mundo é igual',
   'New user.': 'Usuário novo.',
   'Whoever creates it chooses a temporary password and passes it on to the person. At the first login they have to choose their own, and until then they see nothing. The same goes when someone gives a new password to someone who forgot theirs.':
