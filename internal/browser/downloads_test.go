@@ -3,8 +3,12 @@ package browser
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,6 +30,51 @@ func TestFileName(t *testing.T) {
 			t.Errorf("%q: %q, want %q", name, got, want)
 		}
 	}
+}
+
+// TestNewDownload gives, without a number, only what wasn't taken yet: of a
+// page that is still making the second file, not the first again.
+func TestNewDownload(t *testing.T) {
+	defer func(was time.Duration) { startWait = was }(startWait)
+	startWait = 600 * time.Millisecond
+	pool := dbtest.New(t)
+	ctx := t.Context()
+	if err := db.New(pool).CreateBrowser(ctx, db.CreateBrowserParams{Slug: "videos", Name: "Vídeos", IdleMinutes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "scene "+path.Base(r.URL.Path))
+	}))
+	defer server.Close()
+	m := New(pool, server.URL, "token")
+	tab := &Tab{n: 1}
+	b := &Browser{m: m, slug: "videos", tabs: []*Tab{tab}, at: map[string]*Tab{"agent:ana": tab}}
+	m.open["videos"] = b
+	add := func(n int, id string) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.downloads = append(b.downloads, &Download{N: n, Name: "cena.mp4", Size: 7, State: "ready", At: time.Now(), id: id, tab: tab})
+	}
+	store := files.Files{Store: &files.Memory{}, Agent: "ana"}
+	take := func(n int, want string) {
+		t.Helper()
+		said, err := m.SaveDownload(ctx, "agent:ana", "videos", n, "files/v/x.mp4", store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f, _ := store.Read(ctx, "files/v/x.mp4"); string(f.Content) != want {
+			t.Errorf("download %d gave %q, want %q (%s)", n, f.Content, want, said)
+		}
+	}
+	add(1, "1")
+	take(0, "scene 1")
+	time.AfterFunc(300*time.Millisecond, func() { add(2, "2") }) // the page was still making it
+	take(0, "scene 2")
+	if _, err := m.SaveDownload(ctx, "agent:ana", "videos", 0, "files/v/x.mp4", store); err == nil ||
+		!strings.Contains(err.Error(), `nothing new was downloaded`) || !strings.Contains(err.Error(), `1 "cena.mp4" (1 KB, ready) in files/v/x.mp4 already`) {
+		t.Errorf("with nothing new: %v", err)
+	}
+	take(1, "scene 1") // by its number, again
 }
 
 // A page that makes a video and downloads it, as Gemini's does: from the page,
@@ -61,6 +110,8 @@ func TestDownload(t *testing.T) {
 	m.Forget(ctx, "videos", User)
 	defer m.Forget(context.Background(), "videos", User)
 	store := files.Files{Store: &files.Memory{}, Agent: "ana"}
+	defer func(was time.Duration) { startWait = was }(startWait)
+	startWait = 2 * time.Second
 	const ana, bia = "agent:ana", "agent:bia"
 	text, err := m.Act(ctx, ana, "videos", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(videoPage)})
 	if err != nil {
@@ -92,7 +143,7 @@ func TestDownload(t *testing.T) {
 		return said
 	}
 	var mistake Mistake
-	if _, err := m.SaveDownload(ctx, ana, "videos", 0, "files/v/", store); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "nothing was downloaded") {
+	if _, err := m.SaveDownload(ctx, ana, "videos", 0, "files/v/", store); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "nothing new was downloaded") {
 		t.Errorf("with nothing downloaded: %v", err)
 	}
 	click("Baixar vídeo")

@@ -728,7 +728,7 @@ GET /api/browsers/{slug}/downloads/{n}
 POST /api/browsers/{slug}/downloads/{n}
 : {file}. Puts it in the files, as the agents' browser_download does, and answers {text}. file is a
   path, whose file it replaces, or a folder ending in /, where it keeps its name and replaces none. n
-  0 is the caller's last one.
+  0 is the caller's last one that didn't go to the files yet.
 
 POST /api/browsers/{slug}/take
 : {tab}, or the last one used. The person calling drives that tab from now on. Only for people. It is given back by itself 15 to 45

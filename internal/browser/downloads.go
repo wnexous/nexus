@@ -37,13 +37,17 @@ type Download struct {
 	tab   *Tab
 	who   string // who drove the tab then
 	why   string // why it failed
+	taken string // where in the files it went last
 }
 
 const (
 	downloadsTold = 20               // the downloads of a browser that are remembered
-	startWait     = 5 * time.Second  // for a download to begin, after the click
 	arriveWait    = 60 * time.Second // for one that is coming to be whole
 )
+
+// startWait is how long a download has to begin: after the click, a page may
+// take a while to make the file.
+var startWait = 15 * time.Second
 
 // begun is Chrome telling that a page started to download a file.
 func (b *Browser) begun(e cdp.Event) {
@@ -175,11 +179,13 @@ func (b *Browser) ofTab(t *Tab) string {
 	return strings.Join(out, " | ")
 }
 
-// pick finds a download by its number, or for 0 the last one of who: of the
-// tab they are in, or that began while they drove. The caller holds b.mu.
+// pick finds a download by its number, or for 0 the last one of who, of the
+// tab they are in or that began while they drove, that didn't go to the files
+// yet: the one they just asked the page for may not have begun. The caller
+// holds b.mu.
 func (b *Browser) pick(who string, n int) *Download {
 	for _, d := range slices.Backward(b.downloads) {
-		if d.N == n || n == 0 && (d.who == who || d.tab != nil && d.tab == b.at[who]) {
+		if d.N == n || n == 0 && d.taken == "" && (d.who == who || d.tab != nil && d.tab == b.at[who]) {
 			return d
 		}
 	}
@@ -204,13 +210,17 @@ func (m *Manager) Downloaded(ctx context.Context, who, slug string, n int) (Down
 		}
 		var others []string
 		for _, o := range b.downloads {
-			others = append(others, o.told())
+			if o.taken != "" {
+				others = append(others, o.told()+" in "+o.taken+" already")
+			} else {
+				others = append(others, o.told())
+			}
 		}
 		b.mu.Unlock()
 		waited := time.Since(since)
 		switch {
 		case at == nil && (n != 0 || waited > startWait):
-			what := "nothing was downloaded in your tab: click what downloads the file first"
+			what := "nothing new was downloaded in your tab: click what downloads the file first, or give the number of a download"
 			if n != 0 {
 				what = fmt.Sprintf("there is no download %d", n)
 			}
@@ -303,8 +313,18 @@ func (m *Manager) SaveDownload(ctx context.Context, who, slug string, n int, fil
 	if err != nil {
 		return "", err
 	}
+	if b := m.Get(slug); b != nil {
+		b.mu.Lock()
+		for _, o := range b.downloads {
+			if o.id == d.id {
+				o.taken = file
+			}
+		}
+		b.mu.Unlock()
+	}
 	m.record(slug, who, "download", "", d.Name+" → "+file)
-	return fmt.Sprintf("ok, %q is in %s: %d bytes, %s, version %s", d.Name, file, got, kind, version), nil
+	return fmt.Sprintf("ok, download %d, %q, begun %s ago, is in %s: %d bytes, %s, version %s",
+		d.N, d.Name, time.Since(d.At).Round(time.Second), file, got, kind, version), nil
 }
 
 // freeName is a path for a file in a folder that no other file has.
