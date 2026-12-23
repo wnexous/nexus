@@ -204,7 +204,7 @@ function InboxForm(props: { integration: Integration; inbox?: Chatwoot; onSaved:
       {!old && (
         <Field label={t('Inbox')} hint={t("Its new conversations are the robot's from now on. An inbox with another robot is refused.")}>
           <NativeSelect className="w-full" value={chosen} onChange={(e) => setChosen(e.target.value)} required>
-            <NativeSelectOption value="">{t(inboxes.isPending ? 'Loading' : 'Choose')}</NativeSelectOption>
+            <NativeSelectOption value="">{inboxes.isPending ? t('Loading...') : t('Choose')}</NativeSelectOption>
             {inboxes.data?.map((i) => (
               <NativeSelectOption key={i.id} value={i.id} disabled={i.used_by !== ''}>
                 {`${i.name} · ${i.channel}${i.used_by ? ` · ${i.used_by}` : ''}`}
