@@ -62,14 +62,14 @@ export function Modal(props: {
             <SheetTitle>{props.title}</SheetTitle>
             {props.description && <SheetDescription>{props.description}</SheetDescription>}
           </SheetHeader>
-          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">{props.children}</div>
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">{props.children}</div>
         </SheetContent>
       </Sheet>
     )
   }
   return (
     <Dialog open={props.open ?? true} onOpenChange={change}>
-      <DialogContent ref={leaving} className={cn('max-h-[90vh] overflow-y-auto', widths[props.size ?? 'md'])} aria-describedby={undefined}>
+      <DialogContent ref={leaving} className={cn('max-h-[90vh] grid-cols-1 overflow-y-auto', widths[props.size ?? 'md'])} aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{props.title}</DialogTitle>
           {props.description && <DialogDescription>{props.description}</DialogDescription>}
