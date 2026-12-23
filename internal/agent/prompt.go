@@ -71,6 +71,14 @@ func promptFiles(ctx context.Context, q *db.Queries, store files.Store, slug str
 		}
 		f.version, f.author, f.content = file.Version, file.Author, shorten(f.path, file.Content)
 	}
+	if me, err := q.GetAgent(ctx, slug); err != nil {
+		return nil, err
+	} else if me.Service {
+		for i := range out {
+			out[i].writable = false // see service.go
+		}
+		return out, nil // skills are for work it doesn't do
+	}
 	// The skills come as one more file: their index, which changes when
 	// any of their names or descriptions does.
 	list, err := skills.List(ctx, store)

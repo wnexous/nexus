@@ -1,10 +1,10 @@
 -- name: CreateAgent :one
 -- Without rules, it copies the default ones. An empty engine is none: the
 -- agent is unplugged.
-INSERT INTO agents (slug, name, prompt, engine_slug, rules, environment_slug, workdir)
+INSERT INTO agents (slug, name, prompt, engine_slug, rules, environment_slug, workdir, service)
 VALUES (@slug, @name, @prompt, nullif(@engine_slug::text, ''), coalesce(
     nullif(@rules::text, ''), (SELECT value FROM settings WHERE key = 'agent_rules'), ''),
-    nullif(sqlc.narg('environment_slug')::text, ''), coalesce(sqlc.narg('workdir')::text, ''))
+    nullif(sqlc.narg('environment_slug')::text, ''), coalesce(sqlc.narg('workdir')::text, ''), @service)
 RETURNING *;
 
 -- name: UpdateAgent :one
@@ -17,6 +17,7 @@ SET name = @name, prompt = @prompt, engine_slug = nullif(@engine_slug::text, '')
     environment_slug = CASE WHEN sqlc.narg('environment_slug')::text IS NULL THEN environment_slug
         ELSE nullif(sqlc.narg('environment_slug')::text, '') END,
     workdir = coalesce(sqlc.narg('workdir')::text, workdir),
+    service = coalesce(sqlc.narg('service')::boolean, service),
     updated_at = now()
 WHERE slug = @slug
 RETURNING *;

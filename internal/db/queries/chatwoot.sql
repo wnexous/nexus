@@ -55,3 +55,12 @@ RETURNING status;
 -- name: RetryChatwootSend :execrows
 UPDATE chatwoot_deliveries SET status = 'new', attempts = 0, retry_at = NULL, reason = NULL, updated_at = now()
 WHERE event_id = @event_id AND chatwoot_slug = @chatwoot_slug;
+
+-- name: HeardChatwoots :many
+-- The inboxes that are on whose customers an agent listens to.
+SELECT c.* FROM chatwoots c
+WHERE c.enabled AND EXISTS (
+    SELECT FROM subscriptions s
+    WHERE s.agent_slug = @agent AND hears(s.event_type, 'chatwoot.' || c.slug || '.message', 'chatwoot:' || c.slug, '')
+)
+ORDER BY c.slug;

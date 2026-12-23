@@ -141,15 +141,25 @@ type notification struct {
 	Private      bool          `json:"private"`
 	Sender       person        `json:"sender"`
 	Conversation *conversation `json:"conversation"`
-	Attachments  []struct {
-		Type          string `json:"file_type"`
-		URL           string `json:"data_url"`
-		Transcription string `json:"transcribed_text"`
-	} `json:"attachments"`
-	Changed []map[string]struct {
+	Attachments  []file        `json:"attachments"`
+	Changed      []map[string]struct {
 		Previous any `json:"previous_value"`
 		Current  any `json:"current_value"`
 	} `json:"changed_attributes"`
+}
+
+// file is one a message has.
+type file struct {
+	Type          string `json:"file_type"`
+	URL           string `json:"data_url"`
+	Transcription string `json:"transcribed_text"`
+}
+
+func attachmentsOf(files []file) (out []Attachment) {
+	for _, f := range files {
+		out = append(out, Attachment(f))
+	}
+	return out
 }
 
 // Message is the context of an event chatwoot.<slug>.message.
@@ -218,9 +228,7 @@ func Receive(ctx context.Context, q *db.Queries, inbox db.Chatwoot, body []byte)
 			return 0, nil
 		}
 		m := Message{Conversation: c.ID, From: fromOf(n.Sender), Text: n.Content, ID: n.ID, Channel: channelOf(c.Channel), Labels: c.Labels}
-		for _, a := range n.Attachments {
-			m.Attachments = append(m.Attachments, Attachment{a.Type, a.URL, a.Transcription})
-		}
+		m.Attachments = attachmentsOf(n.Attachments)
 		return 0, create(ctx, q, inbox.Slug, MessageKind, fmt.Sprintf("message:%d", n.ID), m)
 	case "conversation_updated": // conversation_status_changed doesn't say what the status was
 		var c conversation

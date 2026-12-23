@@ -152,6 +152,7 @@ export type Agent = {
   effort: string | null
   environment_slug: string | null // where it works: an Environment
   workdir: string // the folder its commands start in there; "" for the home
+  service: boolean // it serves customers: only its memories and their conversations
   enabled: boolean
   event_types: string[]
   turn: Turn | null // its open turn, or else its last one

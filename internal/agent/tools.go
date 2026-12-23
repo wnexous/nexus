@@ -45,9 +45,10 @@ type turn struct {
 	// background; the runner waits for it before it stops.
 	background func(func())
 	// look asks the agent's model about an image or a PDF, apart.
-	look func(ctx context.Context, question, mediaType, name string, data []byte) (string, error)
-	seen []seenImage // the images the call being run put in the conversation
-	sees bool        // the agent's model took an image in this turn
+	look    func(ctx context.Context, question, mediaType, name string, data []byte) (string, error)
+	seen    []seenImage // the images the call being run put in the conversation
+	sees    bool        // the agent's model took an image in this turn
+	service bool        // the agent serves customers: see service.go
 }
 
 func newTurn(q *db.Queries, store files.Store, agent string, events []db.Event) *turn {
@@ -70,7 +71,7 @@ func (t *turn) source() string { return "agent:" + t.agent }
 // of that; an error is a failure of ours, which fails the turn.
 func (t *turn) call(ctx context.Context, call llm.ToolCall) (string, error) {
 	tool := toolNamed(call.Function.Name)
-	if tool == nil {
+	if tool == nil || !t.has(tool.name) {
 		return fmt.Sprintf("error: there is no tool %q. Your tools are: %s.", call.Function.Name, t.tools.names()), nil
 	}
 	result, err := tool.run(ctx, t, call.Function.Arguments)
@@ -162,6 +163,13 @@ func (t *turn) emit(ctx context.Context, typ, text string, to []string) (string,
 	}
 	if strings.HasPrefix(typ, "question.") {
 		return "error: nothing was created: to ask, answer or close a question, use question_open and question_say", nil
+	}
+	if t.service {
+		if why, err := t.mayEmit(ctx, typ, text, to); err != nil {
+			return "", err
+		} else if why != "" {
+			return "error: " + why + ". Nothing was created or sent.", nil
+		}
 	}
 	for _, slug := range to {
 		if _, err := t.q.GetAgent(ctx, clean(slug)); errors.Is(err, pgx.ErrNoRows) {

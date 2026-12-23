@@ -287,6 +287,55 @@ func (c Client) Conversation(ctx context.Context, id int64) (Conversation, error
 	return out, err
 }
 
+// Said is a message of a conversation, as an agent reads it.
+type Said struct {
+	ID          int64        `json:"id"`
+	At          time.Time    `json:"at"`
+	By          string       `json:"by"` // customer, robot or team
+	Name        string       `json:"name,omitempty"`
+	Text        string       `json:"text,omitempty"`
+	Note        bool         `json:"note,omitempty"` // only the team sees it
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+// Messages are the last 20 of a conversation, the oldest first, or with
+// before, a message's id, the 20 before it. Only a person's token may.
+func (c Client) Messages(ctx context.Context, conversation, before int64) ([]Said, error) {
+	where := fmt.Sprintf("/conversations/%d/messages", conversation)
+	if before != 0 {
+		where += fmt.Sprintf("?before=%d", before)
+	}
+	var in struct {
+		Payload []struct {
+			ID          int64  `json:"id"`
+			Content     string `json:"content"`
+			Kind        int    `json:"message_type"` // 0 incoming, 1 outgoing, 2 activity, 3 template
+			Private     bool   `json:"private"`
+			CreatedAt   int64  `json:"created_at"`
+			Sender      person `json:"sender"`
+			Attachments []file `json:"attachments"`
+		} `json:"payload"`
+	}
+	if err := c.call(ctx, http.MethodGet, where, nil, &in); err != nil {
+		return nil, err
+	}
+	out := []Said{}
+	for _, m := range in.Payload {
+		if m.Kind == 2 {
+			continue // what was done with it, as an assignment
+		}
+		s := Said{ID: m.ID, At: time.Unix(m.CreatedAt, 0), By: "robot", Name: m.Sender.Name, Text: m.Content, Note: m.Private, Attachments: attachmentsOf(m.Attachments)}
+		switch {
+		case m.Kind == 0:
+			s.By = "customer"
+		case m.Sender.Type == "user":
+			s.By = "team"
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
 // Say writes in a conversation: to the customer, or, private, a note only
 // the team sees. It answers the message's id.
 func (c Client) Say(ctx context.Context, conversation int64, text string, private bool) (int64, error) {

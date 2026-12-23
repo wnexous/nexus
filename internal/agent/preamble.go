@@ -183,6 +183,13 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 // PreambleOf is the preamble of an agent as it is now. withBrowsers tells
 // whether browsers are set up here.
 func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bool) (string, error) {
+	me, err := q.GetAgent(ctx, slug)
+	if err != nil {
+		return "", err
+	}
+	if me.Service {
+		return servicePreambleOf(ctx, q, slug)
+	}
 	connections, err := q.AgentConnections(ctx, db.AgentConnectionsParams{Agent: slug, Kind: "ssh"})
 	if err != nil {
 		return "", err
@@ -254,10 +261,6 @@ func PreambleOf(ctx context.Context, q *db.Queries, slug string, withBrowsers bo
 			canvas = "change"
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
-	}
-	me, err := q.GetAgent(ctx, slug)
-	if err != nil {
 		return "", err
 	}
 	work := ""

@@ -274,6 +274,9 @@ func (run *run) setUp(ctx context.Context, resuming bool, events *[]db.Event) (e
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	if agent.Service {
+		grants = []string{serving} // and nothing else, whatever it was granted
+	}
 	run.set = toolsFor(grants...)
 	if run.preamble, err = PreambleOf(ctx, q, agent.Slug, r.Browsers != nil); err != nil {
 		return err
@@ -340,6 +343,16 @@ func (run *run) setUp(ctx context.Context, resuming bool, events *[]db.Event) (e
 	run.t = newTurn(q, r.Files, agent.Slug, *events)
 	run.t.files.ReadOnly = readOnly(run.current) // the memories plugged into it to read only
 	run.t.tools = run.set
+	if agent.Service {
+		run.t.service = true
+		run.t.files.Bounded = true
+		for _, f := range run.current {
+			if f.card != "" && !slices.Contains(run.t.files.Only, f.card) {
+				run.t.files.Only = append(run.t.files.Only, f.card)
+			}
+		}
+		run.t.files.ReadOnly = run.t.files.Only
+	}
 	run.t.handler = r.API
 	run.t.index = r.Index
 	run.t.browsers = r.Browsers
@@ -516,6 +529,12 @@ func (run *run) opening(ctx context.Context, events []db.Event) (string, error) 
 		// The same events again: what the agent did then is above, in the session.
 		fmt.Fprintf(&sb, "%sYou were given some of these events before, in a turn that %s. What you did then is in this conversation: go on from there, and don't repeat what already went out.\n\n",
 			nexus, ended(t.Status, t.Reason))
+	}
+	if run.agent.Service {
+		// It has no plan, tasks nor questions.
+		sb.WriteString(run.describe(ctx, events))
+		sb.WriteString(run.recall(ctx, events))
+		return sb.String(), nil
 	}
 	sb.WriteString(planNote(run.agent.Plan))
 	tasks, err := run.q.OpenTasks(ctx, run.agent.Slug)

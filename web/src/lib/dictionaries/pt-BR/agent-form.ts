@@ -20,6 +20,9 @@ export default {
   Engine: 'Motor',
   'What makes it think: the model, the provider and the effort belong to the engine, and are changed in Engines.':
     'O que faz ele pensar: o modelo, o provider e o esforço são do motor, e mudam em Motores.',
+  'Serves customers': 'Atende clientes',
+  "For who talks with strangers, as in Chatwoot: it reads only the memories plugged into it, without writing in them, and speaks only in the conversations that reach it. It has no environment, API, browser, wallet or other file. Turning it on or off starts a new conversation with it. The default rules tell of what it doesn't have: write short ones for serving.":
+    'Para quem fala com desconhecidos, como no Chatwoot: ele só lê as memórias plugadas nele, sem escrever nelas, e só fala nas conversas que chegam a ele. Não tem ambiente, API, navegador, carteira nem outro arquivo. Ligar ou desligar começa uma conversa nova com ele. As regras padrão falam do que ele não tem: escreva umas curtas, de atendimento.',
   Environment: 'Ambiente',
   "Where it works: only one. Several agents can work in the same one. With no environment, it has only Nexus's files and the environments it is allowed to use.":
     'Onde ele trabalha: um só. Vários agentes podem trabalhar no mesmo. Sem ambiente, ele só tem os arquivos do Nexus e os ambientes que deixarem ele usar.',

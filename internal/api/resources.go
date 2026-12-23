@@ -131,6 +131,9 @@ type agentInput struct {
 	// start in there. null keeps each; "" is no environment, and its home.
 	EnvironmentSlug *string `json:"environment_slug"`
 	Workdir         *string `json:"workdir"`
+	// Whether it serves customers, and so reaches only its memories and their
+	// conversations. null keeps it.
+	Service *bool `json:"service"`
 }
 
 // check refuses what an agent can't have, in words that say what it can.
@@ -140,8 +143,13 @@ func (in agentInput) check() error {
 			return fail(http.StatusBadRequest, "workdir: "+err.Error())
 		}
 	}
+	if in.Service != nil && *in.Service && orEmpty(in.EnvironmentSlug) != "" {
+		return errServesNowhere
+	}
 	return nil
 }
+
+var errServesNowhere = fail(http.StatusBadRequest, "an agent that serves customers works in no environment, where its engine could run commands: take it out of the environment")
 
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
@@ -174,12 +182,16 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
+	serves := in.Service != nil && *in.Service
+	if serves && strings.TrimSpace(in.Rules) == "" {
+		in.Rules = agent.ServiceRules
+	}
 	var created db.Agent
 	err = s.inTx(r.Context(), func(q *db.Queries) (err error) {
 		created, err = q.CreateAgent(r.Context(), db.CreateAgentParams{
 			Slug: in.Slug, Name: in.Name, Prompt: in.Prompt,
 			EngineSlug: in.EngineSlug, Rules: in.Rules,
-			EnvironmentSlug: in.EnvironmentSlug, Workdir: in.Workdir,
+			EnvironmentSlug: in.EnvironmentSlug, Workdir: in.Workdir, Service: serves,
 		})
 		if err != nil {
 			return err
@@ -366,6 +378,9 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error
 		if in.EnvironmentSlug != nil && orEmpty(was.EnvironmentSlug) != *in.EnvironmentSlug {
 			changes("the environment (now "+named(*in.EnvironmentSlug)+")", "o ambiente (agora "+named(*in.EnvironmentSlug)+")")
 		}
+		if in.Service != nil && was.Service && !*in.Service {
+			changes("that it serves customers, giving it all that agents reach", "que ele atende clientes, dando a ele tudo que os agentes alcançam")
+		}
 		if len(en) > 0 {
 			what := agent.Words{
 				EN: fmt.Sprintf("change %s of the agent %s", strings.Join(en, ", "), was.Name),
@@ -381,11 +396,29 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error
 	err := s.inTx(r.Context(), func(q *db.Queries) (err error) {
 		if was, err := q.GetAgent(r.Context(), slug); err == nil {
 			moved = orEmpty(was.EngineSlug) != in.EngineSlug
+			serves := was.Service
+			if in.Service != nil {
+				serves = *in.Service
+			}
+			where := orEmpty(was.EnvironmentSlug)
+			if in.EnvironmentSlug != nil {
+				where = *in.EnvironmentSlug
+			}
+			if serves && where != "" {
+				return errServesNowhere
+			}
+			if serves != was.Service {
+				// What it saw as the other isn't for customers, nor what they
+				// said for an agent that reaches everything.
+				if err := q.CloseSession(r.Context(), slug); err != nil {
+					return err
+				}
+			}
 		}
 		agent, err = q.UpdateAgent(r.Context(), db.UpdateAgentParams{
 			Slug: slug, Name: in.Name, Prompt: in.Prompt, Enabled: in.Enabled,
 			EngineSlug: in.EngineSlug, Rules: in.Rules,
-			EnvironmentSlug: in.EnvironmentSlug, Workdir: in.Workdir,
+			EnvironmentSlug: in.EnvironmentSlug, Workdir: in.Workdir, Service: in.Service,
 		})
 		if err != nil {
 			return err

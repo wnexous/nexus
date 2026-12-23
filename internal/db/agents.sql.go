@@ -82,11 +82,11 @@ func (q *Queries) AgentsWithEvents(ctx context.Context) ([]string, error) {
 }
 
 const createAgent = `-- name: CreateAgent :one
-INSERT INTO agents (slug, name, prompt, engine_slug, rules, environment_slug, workdir)
+INSERT INTO agents (slug, name, prompt, engine_slug, rules, environment_slug, workdir, service)
 VALUES ($1, $2, $3, nullif($4::text, ''), coalesce(
     nullif($5::text, ''), (SELECT value FROM settings WHERE key = 'agent_rules'), ''),
-    nullif($6::text, ''), coalesce($7::text, ''))
-RETURNING id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir
+    nullif($6::text, ''), coalesce($7::text, ''), $8)
+RETURNING id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir, service
 `
 
 type CreateAgentParams struct {
@@ -97,6 +97,7 @@ type CreateAgentParams struct {
 	Rules           string  `json:"rules"`
 	EnvironmentSlug *string `json:"environment_slug"`
 	Workdir         *string `json:"workdir"`
+	Service         bool    `json:"service"`
 }
 
 // Without rules, it copies the default ones. An empty engine is none: the
@@ -110,6 +111,7 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		arg.Rules,
 		arg.EnvironmentSlug,
 		arg.Workdir,
+		arg.Service,
 	)
 	var i Agent
 	err := row.Scan(
@@ -126,6 +128,7 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		&i.EngineSlug,
 		&i.EnvironmentSlug,
 		&i.Workdir,
+		&i.Service,
 	)
 	return i, err
 }
@@ -172,7 +175,7 @@ func (q *Queries) ForgetAgentInWatchers(ctx context.Context, slug string) error 
 }
 
 const getAgent = `-- name: GetAgent :one
-SELECT id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir FROM agents WHERE slug = $1
+SELECT id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir, service FROM agents WHERE slug = $1
 `
 
 func (q *Queries) GetAgent(ctx context.Context, slug string) (Agent, error) {
@@ -192,12 +195,13 @@ func (q *Queries) GetAgent(ctx context.Context, slug string) (Agent, error) {
 		&i.EngineSlug,
 		&i.EnvironmentSlug,
 		&i.Workdir,
+		&i.Service,
 	)
 	return i, err
 }
 
 const listAgents = `-- name: ListAgents :many
-SELECT a.id, a.slug, a.name, a.prompt, a.enabled, a.created_at, a.updated_at, a.rules, a.plan, a.plan_at, a.engine_slug, a.environment_slug, a.workdir, e.kind AS engine_kind, e.name AS engine_name, e.provider_slug, e.model, e.effort, ARRAY(
+SELECT a.id, a.slug, a.name, a.prompt, a.enabled, a.created_at, a.updated_at, a.rules, a.plan, a.plan_at, a.engine_slug, a.environment_slug, a.workdir, a.service, e.kind AS engine_kind, e.name AS engine_name, e.provider_slug, e.model, e.effort, ARRAY(
     SELECT s.event_type FROM subscriptions s WHERE s.agent_slug = a.slug ORDER BY 1
 )::text[] AS event_types
 FROM agents a LEFT JOIN engines e ON e.slug = a.engine_slug
@@ -218,6 +222,7 @@ type ListAgentsRow struct {
 	EngineSlug      *string         `json:"engine_slug"`
 	EnvironmentSlug *string         `json:"environment_slug"`
 	Workdir         string          `json:"workdir"`
+	Service         bool            `json:"service"`
 	EngineKind      *string         `json:"engine_kind"`
 	EngineName      *string         `json:"engine_name"`
 	ProviderSlug    *string         `json:"provider_slug"`
@@ -250,6 +255,7 @@ func (q *Queries) ListAgents(ctx context.Context) ([]ListAgentsRow, error) {
 			&i.EngineSlug,
 			&i.EnvironmentSlug,
 			&i.Workdir,
+			&i.Service,
 			&i.EngineKind,
 			&i.EngineName,
 			&i.ProviderSlug,
@@ -362,9 +368,10 @@ SET name = $1, prompt = $2, engine_slug = nullif($3::text, ''),
     environment_slug = CASE WHEN $6::text IS NULL THEN environment_slug
         ELSE nullif($6::text, '') END,
     workdir = coalesce($7::text, workdir),
+    service = coalesce($8::boolean, service),
     updated_at = now()
-WHERE slug = $8
-RETURNING id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir
+WHERE slug = $9
+RETURNING id, slug, name, prompt, enabled, created_at, updated_at, rules, plan, plan_at, engine_slug, environment_slug, workdir, service
 `
 
 type UpdateAgentParams struct {
@@ -375,6 +382,7 @@ type UpdateAgentParams struct {
 	Rules           string  `json:"rules"`
 	EnvironmentSlug *string `json:"environment_slug"`
 	Workdir         *string `json:"workdir"`
+	Service         *bool   `json:"service"`
 	Slug            string  `json:"slug"`
 }
 
@@ -390,6 +398,7 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		arg.Rules,
 		arg.EnvironmentSlug,
 		arg.Workdir,
+		arg.Service,
 		arg.Slug,
 	)
 	var i Agent
@@ -407,6 +416,7 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		&i.EngineSlug,
 		&i.EnvironmentSlug,
 		&i.Workdir,
+		&i.Service,
 	)
 	return i, err
 }

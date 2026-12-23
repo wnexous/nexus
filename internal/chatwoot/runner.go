@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,6 +154,25 @@ func Address(ctx context.Context, q *db.Queries, slug, context string, parents [
 	}
 	if out.Conversation == 0 {
 		return out, Mistake(`it answers no conversation of this inbox: say which, as {"conversation": <its number>, "text": "..."}`)
+	}
+	return out, nil
+}
+
+// Conversations are those of an inbox that some events are about: the
+// events' own, or those that they follow from.
+func Conversations(ctx context.Context, q *db.Queries, slug string, events []string) ([]int64, error) {
+	found, err := q.ParentMessages(ctx, db.ParentMessagesParams{Ids: events, Source: "chatwoot:" + slug})
+	if err != nil {
+		return nil, err
+	}
+	var out []int64
+	for _, p := range found {
+		var m struct {
+			Conversation int64 `json:"conversation"`
+		}
+		if json.Unmarshal([]byte(p.Context), &m) == nil && m.Conversation != 0 && !slices.Contains(out, m.Conversation) {
+			out = append(out, m.Conversation)
+		}
 	}
 	return out, nil
 }

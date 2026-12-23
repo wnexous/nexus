@@ -42,6 +42,7 @@ type Agent struct {
 	EngineSlug      *string         `json:"engine_slug"`
 	EnvironmentSlug *string         `json:"environment_slug"`
 	Workdir         string          `json:"workdir"`
+	Service         bool            `json:"service"`
 }
 
 type AgentCard struct {

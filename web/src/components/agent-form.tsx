@@ -8,6 +8,7 @@ import { LookFields, useLook } from '@/components/profile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { type Agent, api, type Engine, type Environment, type Profile, type Settings } from '@/lib/api'
 import { t } from '@/lib/i18n'
@@ -56,6 +57,7 @@ function Form(props: { agent?: Agent; profile?: Profile; engines: Engine[]; envi
   const look = useLook(props.profile, agent?.slug ?? slug)
   const [rules, setRules] = useState(agent?.rules)
   const [environment, setEnvironment] = useState(agent?.environment_slug ?? '')
+  const [service, setService] = useState(agent?.service ?? false)
   const save = useMutation({
     mutationFn: async (fields: Record<string, string>) => {
       const { event_types, workdir, ...rest } = fields
@@ -63,8 +65,9 @@ function Form(props: { agent?: Agent; profile?: Profile; engines: Engine[]; envi
       const body = {
         ...rest,
         rules,
-        environment_slug: environment,
-        workdir: environment ? (workdir ?? '').trim() : '',
+        service,
+        environment_slug: service ? '' : environment,
+        workdir: environment && !service ? (workdir ?? '').trim() : '',
         event_types: event_types.split(/[\s,]+/).filter(Boolean),
       }
       const handle = agent?.slug ?? slug
@@ -154,23 +157,36 @@ function Form(props: { agent?: Agent; profile?: Profile; engines: Engine[]; envi
             ))}
           </NativeSelect>
         </Field>
-        <Field
-          label={t('Environment')}
-          hint={t(
-            "Where it works: only one. Several agents can work in the same one. With no environment, it has only Nexus's files and the environments it is allowed to use.",
-          )}
-        >
-          <NativeSelect className="w-full" value={environment} onChange={(e) => setEnvironment(e.target.value)}>
-            <NativeSelectOption value="">{t('None')}</NativeSelectOption>
-            {environments.map((e) => (
-              <NativeSelectOption key={e.slug} value={e.slug}>
-                {e.name}
-                {!e.enabled && ` ${t('(off)')}`}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        {environment && (
+        <label className="flex items-start justify-between gap-4">
+          <span className="grid gap-1">
+            <span className="text-sm font-medium">{t('Serves customers')}</span>
+            <span className="text-xs text-muted-foreground">
+              {t(
+                "For who talks with strangers, as in Chatwoot: it reads only the memories plugged into it, without writing in them, and speaks only in the conversations that reach it. It has no environment, API, browser, wallet or other file. Turning it on or off starts a new conversation with it. The default rules tell of what it doesn't have: write short ones for serving.",
+              )}
+            </span>
+          </span>
+          <Switch checked={service} onCheckedChange={setService} />
+        </label>
+        {!service && (
+          <Field
+            label={t('Environment')}
+            hint={t(
+              "Where it works: only one. Several agents can work in the same one. With no environment, it has only Nexus's files and the environments it is allowed to use.",
+            )}
+          >
+            <NativeSelect className="w-full" value={environment} onChange={(e) => setEnvironment(e.target.value)}>
+              <NativeSelectOption value="">{t('None')}</NativeSelectOption>
+              {environments.map((e) => (
+                <NativeSelectOption key={e.slug} value={e.slug}>
+                  {e.name}
+                  {!e.enabled && ` ${t('(off)')}`}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+        )}
+        {environment && !service && (
           <Field
             label={t('Working folder')}
             hint={t(

@@ -244,6 +244,52 @@ func (q *Queries) GetChatwoot(ctx context.Context, slug string) (Chatwoot, error
 	return i, err
 }
 
+const heardChatwoots = `-- name: HeardChatwoots :many
+SELECT c.slug, c.integration, c.name, c.inbox_id, c.inbox_name, c.channel, c.bot_id, c.bot_name, c.bot_token, c.bot_secret, c.enabled, c.last_event_at, c.last_error, c.created_at, c.updated_at FROM chatwoots c
+WHERE c.enabled AND EXISTS (
+    SELECT FROM subscriptions s
+    WHERE s.agent_slug = $1 AND hears(s.event_type, 'chatwoot.' || c.slug || '.message', 'chatwoot:' || c.slug, '')
+)
+ORDER BY c.slug
+`
+
+// The inboxes that are on whose customers an agent listens to.
+func (q *Queries) HeardChatwoots(ctx context.Context, agent string) ([]Chatwoot, error) {
+	rows, err := q.db.Query(ctx, heardChatwoots, agent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Chatwoot{}
+	for rows.Next() {
+		var i Chatwoot
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Integration,
+			&i.Name,
+			&i.InboxID,
+			&i.InboxName,
+			&i.Channel,
+			&i.BotID,
+			&i.BotName,
+			&i.BotToken,
+			&i.BotSecret,
+			&i.Enabled,
+			&i.LastEventAt,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChatwoots = `-- name: ListChatwoots :many
 SELECT slug, integration, name, inbox_id, inbox_name, channel, bot_id, bot_name, bot_token, bot_secret, enabled, last_event_at, last_error, created_at, updated_at FROM chatwoots ORDER BY slug
 `

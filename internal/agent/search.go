@@ -40,7 +40,7 @@ func (t *turn) search(ctx context.Context, a searchArgs) (string, error) {
 		}
 		query.Since = &at
 	}
-	found, err := t.index.Search(ctx, query)
+	found, err := t.find(ctx, query)
 	if err != nil {
 		return "", err
 	}
@@ -48,6 +48,31 @@ func (t *turn) search(ctx context.Context, a searchArgs) (string, error) {
 		return "no passage found (" + found.Index + "). Try other words, or fs_list to see what files there are.", nil
 	}
 	return clean(string(llm.JSON(found))), nil
+}
+
+// find searches the files the agent reaches: of one that doesn't reach
+// all, each of its folders.
+func (t *turn) find(ctx context.Context, query index.Query) (index.Found, error) {
+	if !t.files.Bounded {
+		return t.index.Search(ctx, query)
+	}
+	out := index.Found{Index: "in the memories plugged into you"}
+	asked := strings.TrimPrefix(query.Folder, "/")
+	for _, dir := range t.files.Only {
+		if strings.HasPrefix(asked, dir) {
+			query.Folder = asked
+		} else if strings.HasPrefix(dir, asked) {
+			query.Folder = dir
+		} else {
+			continue
+		}
+		found, err := t.index.Search(ctx, query)
+		if err != nil {
+			return out, err
+		}
+		out.Results, out.Index = append(out.Results, found.Results...), found.Index
+	}
+	return out, nil
 }
 
 // maxRecalled is how many notes a turn is reminded of.
@@ -79,7 +104,10 @@ func (run *run) recall(ctx context.Context, events []db.Event) string {
 	if run.r.Index == nil {
 		return ""
 	}
-	scope := []string{skills.Dir}
+	var scope []string
+	if !run.agent.Service {
+		scope = append(scope, skills.Dir)
+	}
 	told := map[string]bool{}
 	for _, f := range run.current {
 		told[f.path] = true // it has them already

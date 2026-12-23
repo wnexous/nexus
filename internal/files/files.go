@@ -132,6 +132,22 @@ type Files struct {
 	// ReadOnly are folders, ending in /, where nothing is written: those of
 	// the memories plugged into the agent to read only.
 	ReadOnly []string
+	// Only are the folders, ending in /, it reaches, if it doesn't reach
+	// all: nothing is there outside them. Bounded with none reaches nothing.
+	Only    []string
+	Bounded bool
+}
+
+// Reaches says why a file can't be reached, or nil.
+func (f Files) Reaches(name string) error {
+	name, err := clean(name)
+	if err != nil {
+		return err
+	}
+	if f.Bounded && !slices.ContainsFunc(f.Only, func(dir string) bool { return strings.HasPrefix(name, dir) }) {
+		return mistake("%s isn't in a memory plugged into you, which is all you reach", name)
+	}
+	return nil
 }
 
 func (f Files) author() string {
@@ -158,7 +174,25 @@ func (f Files) List(ctx context.Context, prefix string) ([]Info, error) {
 	if strings.ContainsRune(prefix, 0) {
 		return nil, mistake("invalid prefix")
 	}
-	return f.Store.List(ctx, strings.TrimPrefix(prefix, "/"), MaxList)
+	prefix = strings.TrimPrefix(prefix, "/")
+	if !f.Bounded {
+		return f.Store.List(ctx, prefix, MaxList)
+	}
+	var out []Info
+	for _, dir := range f.Only {
+		at := dir
+		if strings.HasPrefix(prefix, dir) {
+			at = prefix
+		} else if !strings.HasPrefix(dir, prefix) {
+			continue
+		}
+		list, err := f.Store.List(ctx, at, MaxList)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list...)
+	}
+	return out[:min(len(out), MaxList)], nil
 }
 
 // Dir returns what is right inside a folder, like "files/" or "" for the
@@ -198,7 +232,7 @@ func (f Files) Text(ctx context.Context, name string) (File, error) {
 	if f.Store == nil {
 		return File{}, errNoStore
 	}
-	name, err := clean(name)
+	name, err := f.at(name)
 	if err != nil {
 		return File{}, err
 	}
@@ -217,7 +251,7 @@ func (f Files) Media(ctx context.Context, name string) (File, error) {
 	if f.Store == nil {
 		return File{}, errNoStore
 	}
-	name, err := clean(name)
+	name, err := f.at(name)
 	if err != nil {
 		return File{}, err
 	}
@@ -235,7 +269,7 @@ func (f Files) Open(ctx context.Context, name string) (Reader, error) {
 	if f.Store == nil {
 		return Reader{}, errNoStore
 	}
-	name, err := clean(name)
+	name, err := f.at(name)
 	if err != nil {
 		return Reader{}, err
 	}
@@ -360,7 +394,7 @@ func (f Files) Move(ctx context.Context, from, to string) (string, error) {
 // Copy writes a copy of a file of any kind at another path, as it is: its
 // content and its type, by who copies. It refuses to replace a file there.
 func (f Files) Copy(ctx context.Context, from, to string) (string, error) {
-	from, err := clean(from)
+	from, err := f.at(from)
 	if err != nil {
 		return "", err
 	}
@@ -536,7 +570,7 @@ func (f Files) writable(name string) (string, error) {
 	if f.Store == nil {
 		return "", errNoStore
 	}
-	name, err := clean(name)
+	name, err := f.at(name)
 	if err != nil {
 		return "", err
 	}
@@ -550,6 +584,14 @@ func (f Files) writable(name string) (string, error) {
 		}
 	}
 	return name, nil
+}
+
+// at is clean, of a file that is reached.
+func (f Files) at(name string) (string, error) {
+	if err := f.Reaches(name); err != nil {
+		return "", err
+	}
+	return clean(name)
 }
 
 // clean checks a file's path. It refuses what isn't already clean, like

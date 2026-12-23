@@ -3717,3 +3717,57 @@ func TestChatwoot(t *testing.T) {
 		t.Errorf("what is left: %s", got)
 	}
 }
+
+// An agent that serves customers works in no environment, starts with rules of
+// its own, and what it saw before it served isn't kept in its conversation.
+func TestServiceAgent(t *testing.T) {
+	c, pool := setup(t)
+	c.login()
+	dbtest.Engine(t, db.New(pool), "m", "low")
+	engine := dbtest.Engine(t, db.New(pool), "m", "low")
+	agent := func(more object) object {
+		o := object{"name": "Lia", "prompt": "x", "engine_slug": engine, "event_types": []string{}, "enabled": true}
+		for k, v := range more {
+			o[k] = v
+		}
+		return o
+	}
+	create := agent(object{"slug": "lia", "service": true, "environment_slug": "devbox"})
+	delete(create, "enabled")
+	c.do("POST", "/api/agents", create, 400, nil)
+	delete(create, "environment_slug")
+	var got struct {
+		Service  bool
+		Rules    string
+		Preamble string
+	}
+	c.do("POST", "/api/agents", create, 200, &got)
+	if !got.Service || !strings.HasPrefix(got.Rules, "# Como atender") {
+		t.Errorf("created %+v", got)
+	}
+	session := func() (n int) {
+		if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM agent_sessions WHERE agent_slug = 'lia' AND closed_at IS NULL").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	open := func() {
+		if _, err := pool.Exec(context.Background(), "INSERT INTO agent_sessions (agent_slug, system, tools, provider_slug, model, effort) SELECT 'lia', '', '[]', provider_slug, model, effort FROM engines WHERE slug = $1", engine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open()
+	c.do("PUT", "/api/agents/lia", agent(nil), 200, &got) // not said: as it was
+	if !got.Service || session() != 1 {
+		t.Errorf("after a change of something else: %v, %d sessions", got.Service, session())
+	}
+	c.do("PUT", "/api/agents/lia", agent(object{"environment_slug": "devbox"}), 400, nil)
+	c.do("GET", "/api/agents/lia", nil, 200, &got)
+	if !strings.Contains(got.Preamble, "you serve customers") || strings.Contains(got.Preamble, "nexus_api") {
+		t.Errorf("its preamble: %s", got.Preamble)
+	}
+	c.do("PUT", "/api/agents/lia", agent(object{"service": false}), 200, &got)
+	if got.Service || session() != 0 {
+		t.Errorf("no longer serving: %v, %d sessions", got.Service, session())
+	}
+}

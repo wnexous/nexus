@@ -145,7 +145,9 @@ func (run *run) sdkHead(place *db.Connection, dir string) string {
 	} else {
 		sb.WriteString("Here your Nexus tools have the prefix " + nexusTool + ": where a text says emit, call " + nexusTool + "emit, and the same for the others.\n")
 	}
-	sb.WriteString("What you write as text is shown to who watches you work, as you go, and reaches no one else: speak to people only with " + prefix + "emit, and in a question with " + prefix + "question_say.\n")
+	if !run.agent.Service {
+		sb.WriteString("What you write as text is shown to who watches you work, as you go, and reaches no one else: speak to people only with " + prefix + "emit, and in a question with " + prefix + "question_say.\n")
+	}
 	if place != nil {
 		where := "its home"
 		if dir != "" {
@@ -193,7 +195,7 @@ func (run *run) promptNote(place *db.Connection, dir, instructions string) strin
 
 // place is where the agent works, if it works somewhere it may use now.
 func (run *run) place(ctx context.Context) (*db.Connection, string, error) {
-	if run.agent.EnvironmentSlug == nil {
+	if run.agent.EnvironmentSlug == nil || run.agent.Service {
 		return nil, "", nil
 	}
 	servers, err := run.q.AgentConnections(ctx, db.AgentConnectionsParams{Agent: run.agent.Slug, Kind: "ssh"})

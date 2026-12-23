@@ -28,7 +28,7 @@ type tool struct {
 	name   string
 	def    string
 	effect effect
-	needs  string // "ssh": only for an agent that may use an SSH server
+	needs  string // "ssh": only for an agent that may use an SSH server; "service": that serves customers
 	check  string // for a call that may or may not have happened: how to find out
 	args   any    // a zero value of its arguments, to tell which it takes
 	run    func(ctx context.Context, t *turn, raw string) (string, error)
@@ -323,6 +323,13 @@ var registry = []tool{
 			return t.sshSee(ctx, a.Connection, a.Paths)
 		}),
 	},
+	{
+		name: "conversation", effect: reads, needs: serving, args: conversationArgs{},
+		def: `{"type":"function","function":{"name":"conversation","description":"Read what was said in a conversation with a customer that this turn is about: its last 20 messages, the oldest first, each with its id, when, by whom (customer, robot, which is you, or team), its text and its attachments; a note is one that only the team saw. Use it when you don't have in your own conversation what was said before, as when one comes back from the team.","parameters":{"type":"object","properties":{"conversation":{"type":"integer","description":"its number; not needed when the turn is about only one"},"before":{"type":"integer","description":"the id of a message, to read the 20 before it (optional)"},"see":{"type":"integer","description":"the id of a message whose images you want to see, instead of reading: they enter your conversation (optional)"}}}}}`,
+		run: with(func(ctx context.Context, t *turn, a conversationArgs) (string, error) {
+			return t.conversation(ctx, a)
+		}),
+	},
 }
 
 // effectOf is the effect of a call with these arguments: for most tools the
@@ -379,6 +386,9 @@ func toolsFor(grants ...string) toolset {
 	for i := range registry {
 		t := &registry[i]
 		if t.needs != "" && !slices.Contains(grants, t.needs) {
+			continue
+		}
+		if slices.Contains(grants, serving) && t.needs != serving && !slices.Contains(serves, t.name) {
 			continue
 		}
 		set.tools = append(set.tools, t)

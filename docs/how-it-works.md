@@ -111,6 +111,7 @@ Browsers are real Chromes that agents drive and people watch. They run apart fro
   - A conversation that is pending is the robot's: what the customer writes becomes an event `chatwoot.<slug>.message`. An open one is the team's, and agents don't hear of it, until it comes back as `chatwoot.<slug>.returned`.
   - An event `chatwoot.<slug>.send` answers the customer, leaves a note to the team, hands the conversation over or closes it.
   - If Nexus is out, Chatwoot gives the conversations to the team.
+  - Customers are strangers, so an agent that talks with them should be one that **serves customers**, a switch of the agent. It reaches only the memories plugged into it, to read, and the conversations its turn is about: no API, server, browser, wallet or other file, whatever a customer talks it into.
 
 ## Users
 

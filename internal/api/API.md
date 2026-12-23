@@ -103,7 +103,7 @@ GET /api/agents
   are on).
 
 POST /api/agents
-: {slug, name, prompt, rules, engine_slug, event_types, environment_slug, workdir}.
+: {slug, name, prompt, rules, engine_slug, event_types, environment_slug, workdir, service}.
   engine_slug is one of GET /api/engines: the provider, model and effort are the engine's, and are
   not given here. An empty engine_slug, here or in PUT, leaves the agent unplugged: it has no engine
   (null, as are engine_kind, engine_name, provider_slug, model and effort in GET), starts no turn,
@@ -118,6 +118,13 @@ POST /api/agents
   workdir that isn't on the server fails the command, with words that say so. Nexus writes its
   prompt files from templates, in a new memory plugged into it to read and write: memory/<slug>/, or
   memory/<slug>-2/ and on if that is taken. It is a memory like any other, of no agent.
+  service true makes it one that serves customers, who are strangers: whatever they talk it into, it has
+  only the tools emit, conversation (what was said in a conversation of its turn), fs_list, fs_read,
+  fs_search, fs_see, pending and done. It reads the memories plugged into it, even those it could write
+  in, and no other file, and writes in none. It emits only chatwoot.<slug>.send, in the conversations its turn is about, and the
+  answer to a person who wrote to it in Nexus. It has no environment (400 with one), nor anything it is
+  granted elsewhere, like a server for all agents, a wallet or the API. An empty rules are then rules
+  for serving.
 
 GET /api/agents/{slug}
 : One agent, whole, as GET /api/agents has each.
@@ -127,7 +134,8 @@ PUT /api/agents/{slug}/event-types
   rest of the agent as it is; it answers {event_types}.
 
 PUT /api/agents/{slug}
-: {name, prompt, rules, engine_slug, event_types, enabled, environment_slug, workdir}. An
+: {name, prompt, rules, engine_slug, event_types, enabled, environment_slug, workdir, service}. A null service keeps
+  it, and another one closes the agent's session: what it saw as one isn't for the other. An
   empty rules keeps them; a null environment_slug or workdir keeps it, and an
   empty environment_slug takes the agent out of its environment. A change to the prompt, rules or engine counts at
   the agent's next turn, in the same session: a turn that is running ends as it started, and one that
