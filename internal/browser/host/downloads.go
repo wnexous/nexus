@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 const (
@@ -39,6 +42,64 @@ func (c *chrome) download(dir string) error {
 		"params": map[string]any{"behavior": "allowAndName", "downloadPath": dir, "eventsEnabled": true}})
 	c.mu.Unlock()
 	return c.pipes.Write(context.Background(), raw)
+}
+
+// fetched is a download, in Chrome's words: that it began, and the last that
+// was told of how it goes.
+type fetched struct {
+	id              string
+	began, progress []byte
+}
+
+// fetchedMost are the downloads of a browser that are remembered.
+const fetchedMost = 20
+
+// note keeps what Chrome tells of a download, to tell it again to a Nexus
+// that comes back: it may have been away meanwhile. The caller holds c.mu.
+func (c *chrome) note(raw []byte) {
+	if !bytes.Contains(raw, []byte(`"Browser.download`)) {
+		return
+	}
+	var m struct {
+		Method string         `json:"method"`
+		Params map[string]any `json:"params"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return
+	}
+	id, _ := m.Params["guid"].(string)
+	switch m.Method {
+	case "Browser.downloadWillBegin":
+		m.Params["at"] = time.Now().UnixMilli()
+		began, err := json.Marshal(m)
+		if err != nil {
+			return
+		}
+		c.files = append(c.files, &fetched{id: id, began: began})
+		if len(c.files) > fetchedMost {
+			c.files = slices.Delete(c.files, 0, len(c.files)-fetchedMost)
+		}
+	case "Browser.downloadProgress":
+		for _, f := range c.files {
+			if f.id == id {
+				f.progress = slices.Clone(raw)
+			}
+		}
+	}
+}
+
+// retell tells a Nexus that just came of the downloads so far. The caller
+// holds c.mu.
+func (c *chrome) retell(ctx context.Context, to *websocket.Conn) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for _, f := range c.files {
+		for _, raw := range [][]byte{f.began, f.progress} {
+			if raw != nil && to.Write(ctx, websocket.MessageText, raw) != nil {
+				return
+			}
+		}
+	}
 }
 
 // downloaded gives a file that a page downloaded.

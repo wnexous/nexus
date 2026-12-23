@@ -80,6 +80,7 @@ type chrome struct {
 	client   *websocket.Conn
 	sessions map[string]bool // the tabs Nexus is attached to
 	own      int64
+	files    []*fetched // what its pages downloaded, the oldest first
 }
 
 // Run serves until ctx ends, and then closes the browsers.
@@ -528,6 +529,7 @@ func (c *chrome) read() {
 			continue
 		}
 		c.mu.Lock()
+		c.note(raw)
 		client := c.client
 		c.mu.Unlock()
 		if client == nil {
@@ -573,6 +575,7 @@ func (h *Host) relay(w http.ResponseWriter, r *http.Request) {
 		c.client.Close(websocket.StatusGoingAway, "another connection took over")
 	}
 	c.forget()
+	c.retell(r.Context(), conn) // before anything new, which waits for c.mu
 	c.client = conn
 	c.mu.Unlock()
 	for {

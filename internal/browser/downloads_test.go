@@ -141,6 +141,27 @@ func TestDownload(t *testing.T) {
 	if _, err := m.SaveDownload(ctx, ana, "videos", 0, "files/v/", store); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "300 MB") {
 		t.Errorf("a file over %d MB: %v", host.MaxDownload>>20, err)
 	}
+	// Nexus restarts, and its downloads are still there.
+	m = New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	m.AllowLocal()
+	m.reconnect(ctx)
+	if m.Get("videos") == nil {
+		t.Fatal("the browser didn't come back")
+	}
+	m.Get("videos").mu.Lock()
+	for _, tab := range m.Get("videos").tabs { // ana goes on in her tab
+		if strings.HasPrefix(tab.title, "Vídeos") {
+			m.Get("videos").at[ana] = tab
+		}
+	}
+	m.Get("videos").mu.Unlock()
+	take(ana, 2, "files/v/depois.mp4")
+	has("files/v/depois.mp4", "outro clipe")
+	if d, body, err := m.Downloaded(ctx, ana, "videos", 1); err != nil || d.Tab != 0 || time.Since(d.At) < 3*time.Second {
+		t.Errorf("the first download, after a restart: %+v, %v", d, err)
+	} else {
+		body.Close()
+	}
 	if state := m.Get("videos").State(); len(state.Downloads) != 5 || state.Downloads[4].N != 1 || state.Downloads[4].State != "ready" || state.Downloads[4].Tab == 0 {
 		t.Errorf("state: %+v", state.Downloads)
 	}

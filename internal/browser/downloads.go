@@ -32,10 +32,11 @@ type Download struct {
 	Tab   int       `json:"tab"`   // where it came from, 0 if that tab is gone
 	At    time.Time `json:"at"`
 
-	id  string // Chrome's
-	tab *Tab
-	who string // who drove the tab then
-	why string // why it failed
+	id    string // Chrome's
+	frame string // of the page it came from
+	tab   *Tab
+	who   string // who drove the tab then
+	why   string // why it failed
 }
 
 const (
@@ -50,6 +51,7 @@ func (b *Browser) begun(e cdp.Event) {
 		Frame string `json:"frameId"`
 		ID    string `json:"guid"`
 		Name  string `json:"suggestedFilename"`
+		At    int64  `json:"at"` // of one from before Nexus came back, told again by the host
 	}
 	if json.Unmarshal(e.Params, &p) != nil || p.ID == "" {
 		return
@@ -63,7 +65,10 @@ func (b *Browser) begun(e cdp.Event) {
 		t = b.current
 	}
 	b.downloaded++
-	d := &Download{N: b.downloaded, Name: fileName(p.Name), State: "coming", At: time.Now(), id: p.ID, tab: t}
+	d := &Download{N: b.downloaded, Name: fileName(p.Name), State: "coming", At: time.Now(), id: p.ID, frame: p.Frame, tab: t}
+	if p.At > 0 {
+		d.At = time.UnixMilli(p.At)
+	}
 	if t != nil {
 		d.who = t.driven()
 	}

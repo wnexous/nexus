@@ -378,6 +378,11 @@ func (b *Browser) attach(info targetInfo) {
 	t := &Tab{n: b.last, target: info.TargetID, session: s, url: info.URL, title: info.Title, quiet: true, numbers: map[int64]int{},
 		width: Width, height: Height, opener: b.byTarget(info.OpenerID)}
 	b.tabs = append(b.tabs, t)
+	for _, d := range b.downloads { // from before Nexus came back
+		if d.tab == nil && d.frame == t.target {
+			d.tab = t
+		}
+	}
 	// A tab that a page opened is where who was on that page goes on.
 	if t.opener != nil && info.OpenerID != "" {
 		b.hand(t.opener, t)
