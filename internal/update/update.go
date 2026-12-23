@@ -46,6 +46,7 @@ type Checker struct {
 // Run asks now and every few hours, until ctx is done.
 func (c *Checker) Run(ctx context.Context) error {
 	if c.Off {
+		<-ctx.Done() // Nexus stops when one of its parts ends
 		return nil
 	}
 	tick := time.NewTicker(every)

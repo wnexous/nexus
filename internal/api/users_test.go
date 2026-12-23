@@ -258,6 +258,10 @@ func TestTwoStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The codes of now are made and used in the same period.
+	if left := totpPeriod - time.Now().Unix()%totpPeriod; left < 8 {
+		time.Sleep(time.Duration(left) * time.Second)
+	}
 	code := func(steps int64) string { return totpAt(key, time.Now().Unix()/totpPeriod+steps) }
 	another := "000000"
 	if another == code(0) || another == code(-1) || another == code(1) {

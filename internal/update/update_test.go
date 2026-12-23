@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestNewer(t *testing.T) {
@@ -53,8 +54,22 @@ func TestCheck(t *testing.T) {
 	if s := c.State(); s.Outdated || s.Latest.Version != "" {
 		t.Errorf("with nothing released: %+v", s)
 	}
+}
+
+// Off, it does nothing, and Nexus, which stops when one of its parts ends,
+// goes on.
+func TestOff(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
 	off := &Checker{Current: "0.1.0", Off: true}
-	if err := off.Run(context.Background()); err != nil || off.State().Checking {
+	go func() { done <- off.Run(ctx) }()
+	select {
+	case <-done:
+		t.Fatal("it ended by itself")
+	case <-time.After(50 * time.Millisecond):
+	}
+	stop()
+	if err := <-done; err != nil || off.State().Checking {
 		t.Errorf("an off checker: %v, %+v", err, off.State())
 	}
 }
