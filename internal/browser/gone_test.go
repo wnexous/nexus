@@ -42,3 +42,24 @@ func TestAttended(t *testing.T) {
 		t.Error("she left, and the other watches")
 	}
 }
+
+// A window left open on a browser doesn't keep it open for good.
+func TestUnused(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		watched     bool
+		since, idle time.Duration
+		closes      bool
+	}{
+		{"in use a moment ago", false, time.Minute, 15 * time.Minute, false},
+		{"unused, nobody watches", false, 16 * time.Minute, 15 * time.Minute, true},
+		{"unused, someone watches", true, 59 * time.Minute, 15 * time.Minute, false},
+		{"unused for over an hour, someone watches", true, 61 * time.Minute, 15 * time.Minute, true},
+		{"it may be idle for longer than an hour", true, 2 * time.Hour, 3 * time.Hour, false},
+		{"and that is over", true, 4 * time.Hour, 3 * time.Hour, true},
+	} {
+		if closes := unused(c.watched, c.since, c.idle); closes != c.closes {
+			t.Errorf("%s: closes %v, want %v", c.name, closes, c.closes)
+		}
+	}
+}

@@ -925,7 +925,7 @@ func (b *Browser) tick(ctx context.Context) {
 			rest = append(rest, t)
 		}
 	}
-	unused := len(b.viewers) == 0 && !b.keep && now.Sub(b.used) > b.idle
+	idle := !b.keep && unused(len(b.viewers) > 0, now.Sub(b.used), b.idle)
 	b.mu.Unlock()
 	for _, t := range left {
 		b.give(ctx, t, "")
@@ -938,7 +938,7 @@ func (b *Browser) tick(ctx context.Context) {
 		b.m.changed(b.slug)
 	}
 	b.keepWatched(ctx)
-	if !unused || asked { // someone was asked to come: it waits for them
+	if !idle || asked { // someone was asked to come: it waits for them
 		return
 	}
 	if waits, err := b.m.q.OpenBrowserRequests(ctx, b.slug); err != nil || len(waits) > 0 {
@@ -956,6 +956,15 @@ func gone(watched bool, now, unwatched, drove time.Time) (left, idle bool) {
 	}
 	idle = now.Sub(drove) > driveTime
 	return idle, idle
+}
+
+// unused says whether a browser nobody used for that long closes: after its
+// own idle time, and while someone watches it, not before watchTime.
+func unused(watched bool, since, idle time.Duration) bool {
+	if watched {
+		idle = max(idle, watchTime)
+	}
+	return since > idle
 }
 
 // State is how a browser is now, for the web app.

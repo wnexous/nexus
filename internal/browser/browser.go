@@ -46,6 +46,9 @@ const (
 	// leaveTime is how long after a person stops watching a tab they
 	// drive it is theirs still, as for a page loaded again.
 	leaveTime = 15 * time.Second
+	// watchTime is how long, at least, a browser that is watched stays open
+	// with nobody using it: a window left open isn't use.
+	watchTime = time.Hour
 	// User is a person at the web page, as a driver and as an actor, when it
 	// isn't known which: user:<handle> is one that is.
 	User = caller.User

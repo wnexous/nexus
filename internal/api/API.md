@@ -611,8 +611,9 @@ POST /api/environments/{slug}/engines/{kind}
 Real Chromes that agents drive and people watch and drive, each with its own saved data, so its
 logins stay between uses. They run in a container apart from Nexus, and reach the internet but not
 the local network. Each has up to 8 tabs; one closes by itself after
-its idle_minutes without use, unless someone watches it, an agent's request waits in it, or it has
-keep_open, which also makes Nexus open it again whenever it finds it closed.
+its idle_minutes without use (while someone watches it, or a window shows it, after an hour at
+least), unless an agent's request waits in it, or it has keep_open, which also makes Nexus open it
+again whenever it finds it closed.
 
 Several agents and people use a browser at once, each in a tab of theirs, with the same logins: who
 signs out of an account signs everyone out. A tab has one driver at a time: an agent drives by
