@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { type Agent, api, type Sentinel, type Wallet } from '@/lib/api'
 import { locale, t } from '@/lib/i18n'
 import { matchesType, toggle } from '@/lib/utils'
+import { says as saysIt } from '@/lib/words'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/icon-button'
 import { ask } from '@/components/confirm'
@@ -176,6 +177,10 @@ function SentinelForm(props: { sentinel?: Sentinel; onSaved: () => void; onClose
   // The keys of every wallet, and those chosen that are gone, to let go of.
   const there = wallets.data?.flatMap((w) => w.secrets.map((s) => ({ key: `${w.slug}/${s.key}`, says: `${w.name} · ${s.key}` }))) ?? []
   const keys = [...there, ...(wallets.data ? secrets.filter((s) => !there.some((k) => k.key === s)).map((key) => ({ key, says: t('{name} (deleted)', { name: key }) })) : [])]
+  // With many keys, those chosen are shown, and the others when looked for.
+  const [words, setWords] = useState('')
+  const many = keys.length > 12
+  const shown = many ? keys.filter((k) => secrets.includes(k.key) || (words.trim() && saysIt(`${k.says} ${k.key}`, words))) : keys
   const save = useMutation({
     mutationFn: ({ slug, event_types, ...rest }: Record<string, string>) => {
       const fields = { ...rest, code, secrets, event_types: event_types.split(/[\s,]+/).filter(Boolean) }
@@ -237,13 +242,25 @@ function SentinelForm(props: { sentinel?: Sentinel; onSaved: () => void; onClose
       </Field>
       <div className="grid gap-1.5">
         <span className="text-sm leading-none font-medium">{t('Keys it reads')}</span>
+        {many && (
+          <Input
+            type="search"
+            className="w-full sm:w-72"
+            placeholder={t('Wallet or key')}
+            aria-label={t('Search the keys')}
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+          />
+        )}
         <div role="group" aria-label={t('Keys it reads')} className="flex flex-wrap gap-2">
-          {keys.map(({ key, says }) => (
+          {shown.map(({ key, says }) => (
             <Choice key={key} selected={secrets.includes(key)} onClick={() => setSecrets(toggle(secrets, key))}>
               {says}
             </Choice>
           ))}
           {wallets.data && keys.length === 0 && <p className="text-sm text-muted-foreground">{t('No keys yet: save them in Wallets.')}</p>}
+          {many && words.trim() && !shown.some((k) => !secrets.includes(k.key)) && <p className="text-sm text-muted-foreground">{t('Nothing found.')}</p>}
         </div>
       </div>
       <div className="grid gap-1.5">

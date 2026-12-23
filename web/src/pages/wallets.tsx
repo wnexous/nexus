@@ -12,6 +12,7 @@ import { WalletFace } from '@/components/wallet-card'
 import { type Agent, api, type Wallet, type WalletSecret } from '@/lib/api'
 import { locale, t, tn } from '@/lib/i18n'
 import { useProfiles } from '@/lib/profiles'
+import { says } from '@/lib/words'
 
 // Wallets are where the keys of other services are kept, each with the
 // agents that may use them.
@@ -21,6 +22,9 @@ export default function Wallets() {
   const [key, setKey] = useState<{ wallet: Wallet; secret?: WalletSecret }>()
   const wallets = useQuery({ queryKey: ['wallets'], queryFn: () => api<Wallet[]>('GET', '/wallets'), refetchInterval: 15_000 })
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api<Agent[]>('GET', '/agents') })
+  const [words, setWords] = useState('')
+  const nameOf = (slug: string) => agents.data?.find((a) => a.slug === slug)?.name ?? slug
+  const shown = wallets.data?.filter((w) => says([w.name, w.slug, w.description, ...w.secrets.map((k) => k.key), ...w.agents.map(nameOf)].join(' '), words))
   const refresh = () => client.invalidateQueries({ queryKey: ['wallets'] })
   const remove = useMutation({
     mutationFn: (slug: string) => api('DELETE', '/wallets/' + slug),
@@ -37,8 +41,18 @@ export default function Wallets() {
         </Button>
       </PageTitle>
       {wallets.isError && <p className="text-sm text-destructive">{wallets.error.message}</p>}
+      {(wallets.data?.length ?? 0) > 6 && (
+        <Input
+          type="search"
+          className="mb-6 w-full sm:w-72"
+          placeholder={t('Wallet, key or agent')}
+          aria-label={t('Search the wallets')}
+          value={words}
+          onChange={(e) => setWords(e.target.value)}
+        />
+      )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-x-4 gap-y-6">
-        {wallets.data?.map((w) => (
+        {shown?.map((w) => (
           <WalletFace key={w.slug} wallet={w} agents={agents.data ?? []} onKey={(secret) => setKey({ wallet: w, secret })} onNewKey={() => setKey({ wallet: w })}>
             <IconButton label={t('Edit')} icon={Pencil} disabled={!agents.data} onClick={() => setEditing(w)} />
             <IconButton
@@ -62,6 +76,7 @@ export default function Wallets() {
           </WalletFace>
         ))}
       </div>
+      {!!wallets.data?.length && shown?.length === 0 && <p className="text-sm text-muted-foreground">{t('Nothing found.')}</p>}
       {wallets.data?.length === 0 && (
         <Empty>{t('No wallets yet. A wallet keeps the keys of other services, and you put in it the agents that may use them.')}</Empty>
       )}

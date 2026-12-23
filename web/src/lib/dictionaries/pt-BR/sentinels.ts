@@ -50,6 +50,8 @@ export default async function ({ event, last, secrets }) {
     'Mudar: compara com a última saída; a 1ª vez só guarda. Uma saída vazia nunca dispara.',
   'Type of the event it creates': 'Tipo do evento que ela cria',
   'Keys it reads': 'Chaves que ela lê',
+  'Wallet or key': 'Carteira ou chave',
+  'Search the keys': 'Buscar nas chaves',
   'No keys yet: save them in Wallets.': 'Nenhuma chave ainda: guarde em Carteiras.',
   '{name} (deleted)': '{name} (apagada)',
   Code: 'Código',

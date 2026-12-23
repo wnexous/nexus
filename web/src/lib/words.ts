@@ -78,3 +78,9 @@ export function sayingIn(context: string, words: string[]) {
   }
   return best
 }
+
+// says tells whether a text has every one of the words, whole or in part.
+export const says = (text: string, words: string) => {
+  const has = plain(text)
+  return plain(words).split(/\s+/).every((w) => has.includes(w))
+}

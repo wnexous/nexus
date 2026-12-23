@@ -2,6 +2,8 @@
 export default {
   Wallets: 'Carteiras',
   'New wallet': 'Nova carteira',
+  'Wallet, key or agent': 'Carteira, chave ou agente',
+  'Search the wallets': 'Buscar nas carteiras',
   'Wallet saved': 'Carteira salva',
   'Wallet deleted': 'Carteira apagada',
   'Delete the wallet {name}?': 'Apagar a carteira {name}?',
