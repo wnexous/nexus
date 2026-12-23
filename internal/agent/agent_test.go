@@ -2122,7 +2122,7 @@ func TestSkillsInPrompt(t *testing.T) {
 // that open sessions keep their cache.
 func TestRegistry(t *testing.T) {
 	sum := sha256.Sum256([]byte(allTools.defs))
-	if got := hex.EncodeToString(sum[:]); got != "07a6b6f90f20c3a185e0cacd254d6da4d5fef8c1e37fbb331e0d11f4159a55b8" {
+	if got := hex.EncodeToString(sum[:]); got != "bb9368071ec21581b20422464ae71cb09d56d110921fa56da9cc9c72d9d28379" {
 		t.Errorf("the definitions changed (%s): every open session misses its cache once. If that is meant, update this hash", got)
 	}
 	seen := map[string]bool{}
