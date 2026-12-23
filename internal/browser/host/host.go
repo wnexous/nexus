@@ -98,11 +98,13 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	h.version = fields[len(fields)-1]
 	os.RemoveAll(filepath.Join(cfg.Data, "tmp", "uploads")) // of pages that closed with the host
+	os.RemoveAll(filepath.Join(cfg.Data, "tmp", "downloads"))
 	for _, dir := range []string{"profiles", "cache", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(cfg.Data, dir), 0o700); err != nil {
 			return err
 		}
 	}
+	go h.sweep(ctx)
 	h.sandbox = h.probe(ctx)
 	if !h.sandbox {
 		log.Printf("Chrome's sandbox doesn't start in this container: the browsers run without it, and the container is what holds a page")
@@ -171,6 +173,7 @@ func (h *Host) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/browsers/{slug}", h.remove)
 	mux.HandleFunc("POST /v1/browsers/{slug}/copy", h.copy)
 	mux.HandleFunc("PUT /v1/browsers/{slug}/upload", h.upload)
+	mux.HandleFunc("GET /v1/browsers/{slug}/downloads/{id}", h.downloaded)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(given), []byte(h.cfg.Token)) != 1 {
@@ -436,6 +439,10 @@ func (h *Host) launch(slug string, notifications bool) (*chrome, error) {
 	c := &chrome{slug: slug, cmd: cmd, started: time.Now(), exited: make(chan struct{}), sessions: map[string]bool{}, own: ownIDs,
 		pipes: cdp.NewPipes(fromRead, toWrite, func() error { toWrite.Close(); return fromRead.Close() })}
 	go c.read()
+	os.RemoveAll(h.downloads(slug)) // of the Chrome before, whose names are lost
+	if err := c.download(mkdir(h.downloads(slug))); err != nil {
+		log.Printf("browser %s: its downloads: %v", slug, err)
+	}
 	go func() {
 		cmd.Wait()
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // what it left behind
@@ -623,6 +630,9 @@ func (c *chrome) stop() {
 // MaxUpload is the most a file put in a page may have: a long video.
 const MaxUpload = 300 << 20
 
+// MaxDownload is the most a file taken from a page may have.
+const MaxDownload = MaxUpload
+
 // spareDisk is what a file put in a page leaves free in the disk, which the
 // browsers' logins are in too.
 const spareDisk = 2 << 30
@@ -772,6 +782,7 @@ func (h *Host) remove(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	delete(h.sizes, slug)
 	h.mu.Unlock()
+	err = errors.Join(err, os.RemoveAll(h.downloads(slug)))
 	if err != nil {
 		answer(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

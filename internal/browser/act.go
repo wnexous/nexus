@@ -124,6 +124,16 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 		b.settle(ctx, t, wait)
 	}
 	text, err := b.text(ctx, t, who, a.Start, limit)
+	// A tab that opened only for a moment, as to download a file, may close
+	// while it is read: who was in it is back where it came from.
+	for i := 0; err != nil && ctx.Err() == nil && i < 10; i++ {
+		if now := b.went(who, t); now != t {
+			t = now
+			text, err = b.text(ctx, t, who, a.Start, limit)
+			break
+		}
+		time.Sleep(100 * time.Millisecond) // Chrome tells that it closed a bit later
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1301,6 +1311,9 @@ func (b *Browser) text(ctx context.Context, t *Tab, who string, start, limit int
 		sb.WriteString(" (you are driving)")
 	}
 	fmt.Fprintf(&sb, "\ntabs: %s\nurl: %s\n", b.list(t, who), short(address, 300))
+	if files := b.ofTab(t); files != "" {
+		fmt.Fprintf(&sb, "downloads of this tab: %s. browser_download takes one to the files\n", files)
+	}
 	switch {
 	case crashed:
 		sb.WriteString("The tab crashed, probably out of memory. Open its address again with browser_open.\n")

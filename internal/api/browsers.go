@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -376,6 +378,61 @@ func (s *Server) browserScreenshot(w http.ResponseWriter, r *http.Request) (any,
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(shot)
 	return nil, errWritten
+}
+
+// browserDownload gives a file that a page downloaded, to keep on a computer.
+func (s *Server) browserDownload(w http.ResponseWriter, r *http.Request) (any, error) {
+	m, err := s.managed()
+	if err != nil {
+		return nil, err
+	}
+	slug := r.PathValue("slug")
+	if err := s.allowed(r, slug); err != nil {
+		return nil, err
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 {
+		return nil, fail(http.StatusBadRequest, "a download is named by its number")
+	}
+	d, body, err := m.Downloaded(r.Context(), s.driver(r), slug, n)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Length", strconv.FormatInt(d.Size, 10))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.Name}))
+	h.Set("Cache-Control", "no-store")
+	io.Copy(w, body)
+	return nil, errWritten
+}
+
+// saveBrowserDownload puts a file that a page downloaded in the files.
+func (s *Server) saveBrowserDownload(_ http.ResponseWriter, r *http.Request) (any, error) {
+	m, err := s.managed()
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		File string `json:"file"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	slug := r.PathValue("slug")
+	if err := s.allowed(r, slug); err != nil {
+		return nil, err
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 0 {
+		return nil, fail(http.StatusBadRequest, "a download is named by its number, or 0 for your last one")
+	}
+	text, err := m.SaveDownload(r.Context(), s.driver(r), slug, n, in.File, s.filesFor(r))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"text": text}, nil
 }
 
 // tabOf reads ?tab=<n>, the number of a tab, 0 if it isn't given.

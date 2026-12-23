@@ -304,6 +304,8 @@ func (s *Server) routes() []route {
 		{"POST /api/browsers/{slug}/act", s.actBrowser, all},
 		{"POST /api/browsers/{slug}/go", s.goBrowser, all},
 		{"GET /api/browsers/{slug}/screenshot", s.browserScreenshot, all},
+		{"GET /api/browsers/{slug}/downloads/{n}", s.browserDownload, all},
+		{"POST /api/browsers/{slug}/downloads/{n}", s.saveBrowserDownload, all},
 		{"POST /api/browsers/{slug}/take", s.takeBrowser, all},
 		{"POST /api/browsers/{slug}/give", s.giveBrowser, all},
 		{"GET /api/browsers/{slug}/actions", s.browserActions, all},

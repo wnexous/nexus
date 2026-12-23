@@ -719,6 +719,17 @@ GET /api/browsers/{slug}/screenshot
 : A JPEG of the caller's tab, or of the last one used, at its page's size. ?tab=<n> is that tab: of
   one nobody uses it is the last picture taken, if there is one.
 
+GET /api/browsers/{slug}/downloads/{n}
+: A file that a page downloaded, to keep: n is its number, from downloads in the browser's state,
+  [{n, name, size, got (bytes that came), state (coming, ready, failed), tab (0 if it is gone), at}],
+  the newest first and up to 20. One that is coming is waited for, up to a minute. They are kept for 6
+  hours, up to 300 MB each and 2 GB for a browser, and are gone when it closes.
+
+POST /api/browsers/{slug}/downloads/{n}
+: {file}. Puts it in the files, as the agents' browser_download does, and answers {text}. file is a
+  path, whose file it replaces, or a folder ending in /, where it keeps its name and replaces none. n
+  0 is the caller's last one.
+
 POST /api/browsers/{slug}/take
 : {tab}, or the last one used. The person calling drives that tab from now on. Only for people. It is given back by itself 15 to 45
   seconds after the person stops watching the tab, and after 2 minutes of doing nothing in

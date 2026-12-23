@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Copy, Eraser, Globe, ListCollapse, Loader2, Monitor, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Download, Eraser, Globe, ListCollapse, Loader2, Monitor, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { type Actors, handleOf, isAgent, useActors } from '@/lib/actors'
-import { type Agent, api, type Browser, type BrowserAction, type Browsers, type BrowserState, type BrowserTab, type BrowserWatcher } from '@/lib/api'
+import { type Agent, api, type Browser, type BrowserAction, type BrowserDownload, type Browsers, type BrowserState, type BrowserTab, type BrowserWatcher } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
 import { playsFilm, projector } from '@/lib/film'
 import { painter } from '@/lib/picture'
@@ -103,7 +103,7 @@ export function BrowserList() {
             </p>
             <p>
               {t(
-                "Limits: any number of browsers may be open while there is memory (from 90% of the container's, no other opens until you close one), with up to {tabs} tabs each. Each agent works in a tab of its own, so several use the same browser at once, with the same logins: one that signs out of an account signs everyone out. A browser closes by itself after the idle time you choose (15 minutes if you don't change it), unless someone is watching, a request for help is waiting, or it is marked as always open; the logins stay. Nexus reopens an always-open one by itself within 30 seconds if it crashes or is closed. They only go out to the internet, they can't reach the local network. What you type here is never recorded: the history says you typed, not what. A request for help with no answer closes in 24 hours. The history keeps 30 days. The agent only sees the text of the page's main frame: what is inside frames from other sites (captcha, payment box) it doesn't read. A native list of options (select) doesn't show in the picture: choose with the keyboard arrows. The page size (computer, tablet, phone) is per tab: you change it with the icons beside the address and the agent with the browser_size tool, from 240 to 1920 wide; it goes back to 1280×800 when Nexus restarts. An agent can put one of the files in a page; there is no download through the browser yet. Some sites refuse automated browsers; there is no trick here to get around that, and no captcha solver.",
+                "Limits: any number of browsers may be open while there is memory (from 90% of the container's, no other opens until you close one), with up to {tabs} tabs each. Each agent works in a tab of its own, so several use the same browser at once, with the same logins: one that signs out of an account signs everyone out. A browser closes by itself after the idle time you choose (15 minutes if you don't change it), unless someone is watching, a request for help is waiting, or it is marked as always open; the logins stay. Nexus reopens an always-open one by itself within 30 seconds if it crashes or is closed. They only go out to the internet, they can't reach the local network. What you type here is never recorded: the history says you typed, not what. A request for help with no answer closes in 24 hours. The history keeps 30 days. The agent only sees the text of the page's main frame: what is inside frames from other sites (captcha, payment box) it doesn't read. A native list of options (select) doesn't show in the picture: choose with the keyboard arrows. The page size (computer, tablet, phone) is per tab: you change it with the icons beside the address and the agent with the browser_size tool, from 240 to 1920 wide; it goes back to 1280×800 when Nexus restarts. An agent can put one of the files in a page, and take to the files what a page downloads (browser_download), up to 300 MB; you find it in the list of downloads of the browser. A download is kept for 6 hours, and until the browser closes. Some sites refuse automated browsers; there is no trick here to get around that, and no captcha solver.",
                 { tabs: data?.max_tabs ?? 8 },
               )}
             </p>
@@ -494,6 +494,7 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   const [asking, setAsking] = useState<{ then: () => void } | null>(null) // whether to take control, before doing this
   const [note, setNote] = useState('')
   const [answer, setAnswer] = useState('')
+  const [downloads, setDownloads] = useState(false) // their list is open
   const slug = browser.slug
   // The tab that is watched, to come back to it: first, one where an agent waits.
   const at = useRef(browser.requests[0]?.tab ?? 0)
@@ -725,7 +726,10 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
             </>
           )}
         </div>
-        <span className="flex min-h-8 items-center pointer-coarse:min-h-11">{actions}</span>
+        <span className="flex min-h-8 items-center pointer-coarse:min-h-11">
+          {!!state?.downloads?.length && <IconButton label={t('Downloads')} icon={Download} onClick={() => setDownloads(true)} />}
+          {actions}
+        </span>
       </div>
       {elsewhere && (
         <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">
@@ -913,9 +917,49 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
           </div>
         </div>
       </div>
+      {downloads && <Downloads slug={slug} list={state?.downloads ?? []} onClose={() => setDownloads(false)} />}
     </>
   )
 }
+
+// Downloads are the files that the pages of a browser downloaded, for a
+// person to keep on their computer.
+function Downloads({ slug, list, onClose }: { slug: string; list: BrowserDownload[]; onClose: () => void }) {
+  const says = (d: BrowserDownload) => {
+    if (d.state === 'failed') return t('failed')
+    if (d.state === 'ready') return weight(d.size)
+    return d.size > 0 ? t('coming: {got} of {size}', { got: weight(d.got), size: weight(d.size) }) : t('coming: {got} so far', { got: weight(d.got) })
+  }
+  return (
+    <Modal title={t('Downloads')} description={t('What the pages of this browser downloaded. It is kept for 6 hours, and until the browser closes.')} onClose={onClose}>
+      <ul className="grid grid-cols-1 divide-y">
+        {list.map((d) => (
+          <li key={d.n} className="flex min-h-12 min-w-0 items-center gap-3 py-1.5 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate" title={d.name}>
+                {d.name}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {says(d)} · {new Date(d.at).toLocaleTimeString(locale(), { timeStyle: 'short' })}
+              </span>
+            </span>
+            {d.state === 'coming' && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />}
+            {d.state === 'ready' && (
+              <Button asChild size="sm" variant="outline">
+                <a href={`/api/browsers/${slug}/downloads/${d.n}`} download={d.name}>
+                  <Download /> {t('Download')}
+                </a>
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  )
+}
+
+// weight is the size of a file, as people read it.
+const weight = (bytes: number) => (bytes < 1 << 20 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : megabytes(bytes))
 
 const kinds: Record<string, string> = {
   start: 'opened the browser',
@@ -934,6 +978,8 @@ const kinds: Record<string, string> = {
   forget: 'deleted the saved data',
   size: 'changed the page size:',
   watch: "opened the watcher's page",
+  upload: 'put a file in the page:',
+  download: 'took a download to the files:',
 }
 
 // History is what was done in a browser, the newest first.

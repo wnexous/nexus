@@ -45,6 +45,11 @@ type (
 		Field   int    `json:"field"`
 		File    string `json:"file"`
 	}
+	browserDownloadArgs struct {
+		Browser  string `json:"browser"`
+		File     string `json:"file"`
+		Download int    `json:"download"`
+	}
 	browserKeyArgs struct {
 		Browser string `json:"browser"`
 		Key     string `json:"key"`
@@ -122,6 +127,17 @@ func init() {
 			def:   `{"type":"function","function":{"name":"browser_upload","description":"Put a file of the files in a file field of the page, as if it had been chosen on a computer: a résumé in a job application, a photo, a document, a long video. ref is the number of the field, or of the button or link that chooses the file, which is clicked, and the file goes in the field the page opens; without ref, it goes in the one file field of the page, even a hidden one, or in the one that field says when there are more. Up to 300 MB. It answers with the page as it is then.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"ref":{"type":"integer","description":"the number of the file field or of its button (optional: without it, the one file field of the page)"},"field":{"type":"integer","description":"without ref, which file field of the page, from 1, as the answer lists them when there are several (optional)"},"file":{"type":"string","description":"the path of a file in the files, like files/cv/curriculo.pdf"}},"required":["browser","file"]}}}`,
 			run: with(func(ctx context.Context, t *turn, a browserUploadArgs) (string, error) {
 				return t.browserUpload(ctx, a)
+			}),
+		},
+		tool{
+			name: "browser_download", effect: repeats, needs: "browser", args: browserDownloadArgs{},
+			def: `{"type":"function","function":{"name":"browser_download","description":"Take to the files a file that the page downloaded: click what downloads it first (a button like Baixar), and then call this. It takes the last download of your tab, and waits up to a minute if it is still coming. From the files you can send it, look at it or copy it to a server. Up to 300 MB. What a page downloads is kept only for a few hours, and until the browser closes.","parameters":{"type":"object","properties":{"browser":{"type":"string"},"file":{"type":"string","description":"where it goes in the files: a path, like files/videos/abertura.mp4, which replaces the file there, or a folder ending in /, like files/videos/, where it keeps its own name and replaces none"},"download":{"type":"integer","description":"the number of a download, as the page's text lists them (optional: without it, the last one)"}},"required":["browser","file"]}}}`,
+			run: with(func(ctx context.Context, t *turn, a browserDownloadArgs) (string, error) {
+				if refused, err := t.mine(ctx, a.Browser); refused != "" || err != nil {
+					return refused, err
+				}
+				out, err := t.browsers.SaveDownload(ctx, "agent:"+t.agent, a.Browser, a.Download, a.File, t.files)
+				return browsed(ctx, out, err)
 			}),
 		},
 		tool{

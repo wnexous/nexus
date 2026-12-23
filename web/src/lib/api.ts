@@ -379,6 +379,17 @@ export type BrowserState = {
   open: boolean
   tabs: BrowserTab[]
   viewers: number
+  downloads: BrowserDownload[] // the last files its pages downloaded, the newest first
+}
+
+export type BrowserDownload = {
+  n: number
+  name: string
+  size: number // 0 while it isn't known
+  got: number
+  state: 'coming' | 'ready' | 'failed'
+  tab: number // 0 if it is gone
+  at: string
 }
 
 // A tab: agents and people use a browser at once, each in a tab of theirs.

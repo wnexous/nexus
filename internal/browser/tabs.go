@@ -41,6 +41,11 @@ type Browser struct {
 	films     map[*Tab]*video.Maker // of the tabs that someone watches as video
 	attaching map[string]bool       // the tabs that are being followed right now
 
+	downloads  []*Download     // the last files its pages downloaded, the oldest first
+	downloaded int             // the number of the newest
+	progress   time.Time       // when its viewers were last told how a download goes
+	framed     map[string]*Tab // the frames inside the pages, for what they download
+
 	watchers []db.BrowserWatcher    // the scripts that watch its pages, the ones that are on
 	told     map[string][]time.Time // when each of them last became events, to hold a runaway one
 	closing  bool                   // it is being closed on purpose
@@ -233,6 +238,34 @@ func (b *Browser) on(e cdp.Event) {
 		if was != is {
 			b.changed()
 		}
+	case "Page.frameAttached":
+		var p struct {
+			FrameID string `json:"frameId"`
+		}
+		json.Unmarshal(e.Params, &p)
+		b.mu.Lock()
+		if t := b.bySession(e.Session); t != nil {
+			if b.framed == nil {
+				b.framed = map[string]*Tab{}
+			}
+			b.framed[p.FrameID] = t
+		}
+		b.mu.Unlock()
+	case "Page.frameDetached":
+		var p struct {
+			FrameID string `json:"frameId"`
+			Reason  string `json:"reason"`
+		}
+		json.Unmarshal(e.Params, &p)
+		if p.Reason != "swap" { // it goes on, in another process
+			b.mu.Lock()
+			delete(b.framed, p.FrameID)
+			b.mu.Unlock()
+		}
+	case "Browser.downloadWillBegin":
+		b.begun(e)
+	case "Browser.downloadProgress":
+		b.arrived(e)
 	case "Page.frameNavigated":
 		var p struct {
 			Frame struct {
@@ -398,6 +431,12 @@ func (b *Browser) drop(t *Tab) {
 		b.hand(t, t.opener) // a sign-in's window closed: things go on where it came from
 	}
 	maps.DeleteFunc(b.at, func(_ string, at *Tab) bool { return at == t })
+	maps.DeleteFunc(b.framed, func(_ string, at *Tab) bool { return at == t })
+	for _, d := range b.downloads { // a tab opened only to download goes away by itself
+		if d.tab == t {
+			d.tab = t.opener
+		}
+	}
 	if b.current == t {
 		b.current = nil
 		for _, other := range b.tabs { // the last one used, or else the newest
@@ -919,6 +958,8 @@ type State struct {
 	Open    bool       `json:"open"`
 	Tabs    []TabState `json:"tabs"`
 	Viewers int        `json:"viewers"`
+	// The last files its pages downloaded, the newest first.
+	Downloads []Download `json:"downloads"`
 }
 
 // TabState is a tab, for the web app.
@@ -948,7 +989,14 @@ func (b *Browser) State() State {
 
 // state is how the browser is for who watches a tab. The caller holds b.mu.
 func (b *Browser) state(at *Tab) State {
-	s := State{Open: true, Tabs: []TabState{}, Viewers: len(b.viewers)}
+	s := State{Open: true, Tabs: []TabState{}, Viewers: len(b.viewers), Downloads: []Download{}}
+	for _, d := range slices.Backward(b.downloads) {
+		one := *d
+		if slices.Contains(b.tabs, d.tab) {
+			one.Tab = d.tab.n
+		}
+		s.Downloads = append(s.Downloads, one)
+	}
 	for _, t := range b.tabs {
 		s.Tabs = append(s.Tabs, TabState{N: t.n, URL: t.url, Title: t.title, Current: t == at, Loading: t.loading,
 			Width: t.width, Height: t.height, Mobile: t.mobile, Driver: t.driven(), Agent: t.agent, Waiting: t.waiting,
