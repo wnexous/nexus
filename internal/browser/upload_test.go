@@ -28,7 +28,12 @@ const applyPage = `<!doctype html><html lang=pt><meta charset=utf-8><title>Vaga<
 <div><input type=file id=cv accept=.pdf style=display:none><button type=button onclick="cv.click()">Anexar currículo</button></div>
 <p id=out>nada</p>
 <div><input type=file name=a><input type=file name=b></div><button type=button>Outros documentos</button>
-<script>cv.onchange = () => out.textContent = cv.files[0].name + ' ' + cv.files[0].size</script>
+<section><input type=file name=foto accept=image/* hidden onchange="show('foto', this)"><button type=button onclick="cvs.click()">Enviar no chat</button></section>
+<input type=file id=cvs accept=.pdf,.docx hidden onchange="show('cvs', this)">
+<button type=button onclick="const i = document.createElement('input'); i.type = 'file'; i.onchange = () => show('novo', i); i.click()">Anexo solto</button>
+<script>
+const show = (what, field) => out.textContent = what + ' ' + field.files[0].name + ' ' + field.files[0].type
+cv.onchange = () => out.textContent = cv.files[0].name + ' ' + cv.files[0].size</script>
 </body></html>`
 
 // TestUpload puts a file in a page's file field through the button that
@@ -79,9 +84,24 @@ func TestUpload(t *testing.T) {
 		t.Fatalf("with nothing to put, %v", err)
 	}
 	// Without a number, it goes in the one file field of the page, hidden
-	// behind a drop zone that has no number; with three, it asks which.
-	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))}); !errors.As(err, &mistake) || !strings.Contains(err.Error(), "3 file fields") {
-		t.Fatalf("with three file fields on the page, %v", err)
+	// behind a drop zone that has no number; with more, it asks which.
+	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))}); !errors.As(err, &mistake) || !strings.Contains(err.Error(), `4: takes image/*, named foto`) {
+		t.Fatalf("with five file fields on the page, %v", err)
+	}
+	for _, c := range []struct {
+		what       string
+		ref, field int
+		want       string
+	}{
+		// What the button opens is what counts, not what lies closest to it.
+		{"a button beside another field", ref("Enviar no chat"), 0, "cvs ana.pdf application/pdf"},
+		{"a field made by the click", ref("Anexo solto"), 0, "novo ana.pdf application/pdf"},
+		{"a field by its place", 0, 4, "foto ana.pdf application/pdf"},
+	} {
+		text, err := m.Act(ctx, User, "vagas", Action{Kind: "upload", Ref: c.ref, Field: c.field, File: "files/cv/ana.pdf", Content: bytes.NewReader(cv), Size: int64(len(cv))})
+		if err != nil || !strings.Contains(text, c.want) || !strings.Contains(text, "went in the file field that takes ") {
+			t.Fatalf("%s: %v\n%s", c.what, err, text)
+		}
 	}
 	if _, err := m.Act(ctx, User, "vagas", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(dropPage)}); err != nil {
 		t.Fatal(err)

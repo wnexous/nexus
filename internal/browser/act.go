@@ -47,6 +47,7 @@ type Action struct {
 	// whoever asks opens, since the files are theirs to read. It goes as it
 	// comes: a long video isn't held whole.
 	File    string    `json:"file"`
+	Field   int       `json:"field"` // which file field of the page, from 1, when there is no ref
 	Content io.Reader `json:"-"`
 	Size    int64     `json:"-"`
 }
@@ -96,7 +97,7 @@ func (m *Manager) Act(ctx context.Context, who, slug string, a Action) (string, 
 		err = b.resize(ctx, who, t, a.Width, a.Height, a.Mobile)
 		wait = loadTime
 	case "upload":
-		err = b.upload(ctx, who, t, a)
+		before, err = b.upload(ctx, who, t, a)
 	default:
 		return "", Mistake("action is one of: open, read, click, type, key, mouse, size, upload, close")
 	}
@@ -820,9 +821,12 @@ func (b *Browser) mouse(ctx context.Context, who string, t *Tab, strokes [][]flo
 	})
 }
 
-// fileField finds the file field an element stands for: the field itself,
-// the one of a label, or the only one around a button that opens it, as
-// pages hide the field behind a button of their own.
+// isFileField tells whether an element is a file field itself.
+const isFileField = `function() { return this instanceof HTMLInputElement && this.type === 'file' ? 'yes' : '' }`
+
+// fileField finds the file field an element stands for when no click tells:
+// the one of a label, or the only one around it, as pages hide the field
+// behind a button of their own.
 const fileField = `function() {
 	const field = (e) => e instanceof HTMLInputElement && e.type === 'file'
 	if (field(this)) return this
@@ -835,89 +839,158 @@ const fileField = `function() {
 	return null
 }`
 
-// pageFileField finds the one file field of the page, in open shadow roots
-// too, or says how many there are.
-const pageFileField = `(() => {
+// describeField says what a file field takes and where it is.
+const describeField = `function() {
+	const parts = ['takes ' + (this.accept || 'any file')]
+	if (this.name || this.id) parts.push('named ' + (this.name || this.id).slice(0, 60))
+	for (let e = this; e; e = e.parentElement || (e.getRootNode() instanceof ShadowRoot ? e.getRootNode().host : null)) {
+		const text = (e.innerText || '').trim().replace(/\s+/g, ' ')
+		if (text) { parts.push('by "' + text.slice(0, 60) + '"'); break }
+	}
+	return parts.join(', ')
+}`
+
+// pageFileField finds the file field of the page, in open shadow roots too:
+// the only one, or the one of a number; else it says which there are.
+const pageFileField = `((want) => {
 	const found = []
 	const walk = (root) => root.querySelectorAll('*').forEach((e) => {
 		if (e instanceof HTMLInputElement && e.type === 'file') found.push(e)
 		if (e.shadowRoot) walk(e.shadowRoot)
 	})
 	walk(document)
-	return found.length === 1 ? found[0] : found.length
-})()`
+	if (want ? found[want - 1] : found.length === 1) return found[want ? want - 1 : 0]
+	const describe = ` + describeField + `
+	return found.slice(0, 20).map((e, i) => (i + 1) + ': ' + describe.call(e)).join('; ')
+})`
+
+// chooserTime is how long a page has to ask for a file once its button is
+// clicked.
+const chooserTime = 2 * time.Second
+
+// chosen clicks what chooses a file and gives the field the page opens for
+// it, as a person's click would, or 0 if the page opens none.
+func (b *Browser) chosen(ctx context.Context, t *Tab, e element, ref int, what string) int64 {
+	opened := make(chan int64, 1)
+	b.mu.Lock()
+	t.chooser = opened
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		t.chooser = nil
+		b.mu.Unlock()
+		b.call(ctx, t.session, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": false}, nil)
+	}()
+	if err := b.call(ctx, t.session, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil); err != nil {
+		return 0
+	}
+	if err := b.clickAt(ctx, t, e, ref, what, false); err != nil {
+		return 0
+	}
+	select {
+	case field := <-opened:
+		return field
+	case <-time.After(chooserTime):
+	case <-ctx.Done():
+	}
+	return 0
+}
 
 // upload puts a file of the files in a file field of the page, as if the
-// person had chosen it on their computer.
-func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) error {
+// person had chosen it on their computer, and says which field got it.
+func (b *Browser) upload(ctx context.Context, who string, t *Tab, a Action) (string, error) {
 	t.acting.Lock()
 	defer t.acting.Unlock()
 	if err := b.answered(t); err != nil {
-		return err
+		return "", err
 	}
 	name := path.Base(strings.TrimSpace(a.File))
 	if a.File == "" || a.Content == nil || a.Size == 0 {
-		return Mistake("give file, the path of a file of the files that has something in it")
+		return "", Mistake("give file, the path of a file of the files that has something in it")
 	}
 	if a.Size > host.MaxUpload {
-		return Mistake(fmt.Sprintf("%s has %d MB; a page gets files of up to %d MB", a.File, a.Size>>20, host.MaxUpload>>20))
+		return "", Mistake(fmt.Sprintf("%s has %d MB; a page gets files of up to %d MB", a.File, a.Size>>20, host.MaxUpload>>20))
 	}
 	var found struct {
 		Result struct {
-			Type     string  `json:"type"`
-			Subtype  string  `json:"subtype"`
-			ObjectID string  `json:"objectId"`
-			Value    float64 `json:"value"`
+			Type     string `json:"type"`
+			Subtype  string `json:"subtype"`
+			ObjectID string `json:"objectId"`
+			Value    any    `json:"value"`
 		} `json:"result"`
 	}
-	what := "the file field of the page"
-	if a.Ref == 0 {
-		// Without a number: the one file field of the page, even a hidden
-		// one, as a drop zone hides it and has no number of its own.
-		if err := b.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": pageFileField}, &found); err != nil {
-			return err
-		}
-		if found.Result.Type == "number" {
-			if found.Result.Value == 0 {
-				return Mistake("the page has no file field: click what chooses the file first, or give its number")
-			}
-			return Mistake(fmt.Sprintf("the page has %d file fields: give the number of the one, or of its button", int(found.Result.Value)))
-		}
-	} else {
-		e, err := b.element(t, a.Ref)
-		if err != nil {
-			return err
-		}
-		what = fmt.Sprintf("[%d] %s %q", a.Ref, e.label(), e.name)
-		if e.disabled {
-			return Mistake(what + " is disabled.")
-		}
+	resolve := func(backend int64) (string, error) {
 		var resolved struct {
 			Object struct {
 				ObjectID string `json:"objectId"`
 			} `json:"object"`
 		}
-		if err := b.call(ctx, t.session, "DOM.resolveNode", map[string]any{"backendNodeId": e.backend}, &resolved); err != nil {
-			return staleRef(a.Ref)
+		err := b.call(ctx, t.session, "DOM.resolveNode", map[string]any{"backendNodeId": backend}, &resolved)
+		return resolved.Object.ObjectID, err
+	}
+	what := "the file field of the page"
+	if a.Ref == 0 {
+		// Without a number: the one file field of the page, even a hidden
+		// one, as a drop zone hides it and has no number of its own.
+		if err := b.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": fmt.Sprintf("%s(%d)", pageFileField, a.Field)}, &found); err != nil {
+			return "", err
 		}
-		err = b.call(ctx, t.session, "Runtime.callFunctionOn", map[string]any{"objectId": resolved.Object.ObjectID, "functionDeclaration": fileField}, &found)
+		if fields, ok := found.Result.Value.(string); ok {
+			if fields == "" {
+				return "", Mistake("the page has no file field: click what chooses the file first, or give its number")
+			}
+			return "", Mistake("say which file field of the page, with field, or give in ref the number of the button that chooses the file. They are: " + fields)
+		}
+	} else {
+		e, err := b.element(t, a.Ref)
 		if err != nil {
-			return err
+			return "", err
+		}
+		what = fmt.Sprintf("[%d] %s %q", a.Ref, e.label(), e.name)
+		if e.disabled {
+			return "", Mistake(what + " is disabled.")
+		}
+		backend := e.backend
+		itself, err := b.with(ctx, t, e, isFileField)
+		if err != nil {
+			return "", staleRef(a.Ref)
+		}
+		opened := int64(0)
+		if itself == "" {
+			if opened = b.chosen(ctx, t, e, a.Ref, what); opened != 0 {
+				backend = opened
+			}
+		}
+		object, err := resolve(backend)
+		if err != nil {
+			return "", staleRef(a.Ref)
+		}
+		if itself != "" || opened != 0 {
+			found.Result.ObjectID = object
+		} else if err := b.call(ctx, t.session, "Runtime.callFunctionOn", map[string]any{"objectId": object, "functionDeclaration": fileField}, &found); err != nil {
+			return "", err
 		}
 	}
 	if found.Result.ObjectID == "" || found.Result.Subtype == "null" {
-		return Mistake(what + " isn't a file field, and there isn't one file field around it: give the number of the field, or of the button that chooses the file, or no number for the one file field of the page.")
+		return "", Mistake(what + " opened no file field, and there isn't one file field around it: give the number of the field, or of the button that chooses the file, or no number for the file fields of the page.")
 	}
+	var described struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	b.call(ctx, t.session, "Runtime.callFunctionOn", map[string]any{"objectId": found.Result.ObjectID, "functionDeclaration": describeField}, &described)
 	var kept struct {
 		Path string `json:"path"`
 	}
 	if err := b.m.send(ctx, http.MethodPut, "/v1/browsers/"+b.slug+"/upload?name="+url.QueryEscape(name), a.Content, a.Size, &kept); err != nil {
-		return err
+		return "", err
 	}
 	b.m.record(b.slug, who, "upload", t.url, what+" "+name)
-	return b.unless(ctx, t, func() error {
+	err := b.unless(ctx, t, func() error {
 		return b.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": []string{kept.Path}, "objectId": found.Result.ObjectID}, nil)
 	})
+	return fmt.Sprintf("%s went in the file field that %s. See below whether the page took it.\n", name, described.Result.Value), err
 }
 
 func (b *Browser) typeIn(ctx context.Context, who string, t *Tab, a Action) error {

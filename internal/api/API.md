@@ -700,9 +700,11 @@ POST /api/browsers/{slug}/act
   to press at the first, go through the others and let go at the last (a line drawn, a drag), up to
   60 strokes and 4000 points, with button left, right or none (only going over the points);
   size {width, height, mobile}, which gives the current tab's page another size,
-  as 390 by 844 with mobile for a phone, and loads it again; upload {ref, file}, which puts a file
-  of the files (up to 300 MB) in a file field, ref being the field or the button that chooses the
-  file, or none for the one file field of the page, even a hidden one (behind a drop zone); close {tab; without it, the whole browser}. ref is a number of the last page
+  as 390 by 844 with mobile for a phone, and loads it again; upload {ref, field, file}, which puts a
+  file of the files (up to 300 MB) in a file field and says which got it: ref is the field, or the
+  button that chooses the file, which is clicked, and the field is the one the page opens; without
+  ref it is the one file field of the page, even a hidden one, or, when there are several, the one
+  that field says, from 1; close {tab; without it, the whole browser}. ref is a number of the last page
   you got. It acts in the caller's own tab, and read with tab goes to another. An agent may act only
   in a browser it was given, and gets 409 while a person or another agent uses that tab; it closes
   the whole browser only when nobody else is in it. As a person, it takes the tab.

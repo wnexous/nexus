@@ -90,7 +90,8 @@ type Tab struct {
 	stopped time.Time // when the last page finished coming
 	crashed bool
 	dialog  *Dialog
-	shot    []byte // the last picture of its page, JPEG
+	chooser chan int64 // told the file field the page opens, while a file is being put in it
+	shot    []byte     // the last picture of its page, JPEG
 
 	// The numbers of the page's elements: one stays with its element while
 	// the page lives.
@@ -273,6 +274,19 @@ func (b *Browser) on(e cdp.Event) {
 		}
 		b.mu.Unlock()
 		b.changed()
+	case "Page.fileChooserOpened":
+		var p struct {
+			Field int64 `json:"backendNodeId"`
+		}
+		json.Unmarshal(e.Params, &p)
+		b.mu.Lock()
+		if t := b.bySession(e.Session); t != nil && t.chooser != nil && p.Field != 0 {
+			select {
+			case t.chooser <- p.Field:
+			default:
+			}
+		}
+		b.mu.Unlock()
 	case "Page.screencastFrame":
 		b.frame(e)
 	case "Runtime.bindingCalled":
