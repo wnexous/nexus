@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -287,7 +288,8 @@ func (run *run) told(ctx context.Context) (string, error) {
 // what names what it creates, and whether its result is known.
 type use struct {
 	name, input string
-	nexus       bool // one of Nexus's tools, which Nexus runs; else Claude Code's
+	reply       string // the reply of the model it came in
+	nexus       bool   // one of Nexus's tools, which Nexus runs; else Claude Code's
 	at          int32
 	index       int
 	answered    bool
@@ -725,7 +727,7 @@ func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 			call.Function.Arguments = string(b.Input)
 			calls = append(calls, call)
 			ids = append(ids, b.ID)
-			d.uses[b.ID] = &use{name: call.Function.Name, input: compact(b.Input), nexus: strings.HasPrefix(b.Name, nexusTool), index: len(calls) - 1}
+			d.uses[b.ID] = &use{reply: cmp.Or(m.Message.ID, b.ID), name: call.Function.Name, input: compact(b.Input), nexus: strings.HasPrefix(b.Name, nexusTool), index: len(calls) - 1}
 			d.order = append(d.order, b.ID)
 		}
 	}
@@ -839,7 +841,7 @@ func (d *driven) call(ctx context.Context, f claude.Frame, id string) error {
 	if err := d.sdk.Result(ctx, f.ID, result, images, strings.HasPrefix(result, "error:")); err != nil {
 		return fmt.Errorf("%w: %v", claude.ErrDown, err)
 	}
-	run.repeats(u.name, u.input, result, imagesOf(message))
+	run.repeats(u.reply, u.name, u.input, result, imagesOf(message))
 	if run.same >= sameStop && d.stopped == "" {
 		// Going in circles: the run is told to stop, and the turn ends as one that was stopped.
 		d.stopped = fmt.Sprintf("it made the same call %d times in a row with the same result: %s", run.same, brief(call))

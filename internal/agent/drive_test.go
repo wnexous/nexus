@@ -1033,3 +1033,45 @@ func TestDriveRoundsTellAgain(t *testing.T) {
 		t.Errorf("when the turn went on it was told: %s", again)
 	}
 }
+
+// Many equal calls in one reply aren't an agent going in circles: it had read
+// no result yet. The same call reply after reply is.
+func TestDriveSameCall(t *testing.T) {
+	look := object{"path": "nothing.md"}
+	replies, each := 1, sameStop+2
+	r, q, pool, _ := onSDK(t, func(_ int, run *fakeRun) {
+		run.heard()
+		n := 0
+		for reply := range replies {
+			for range each {
+				n++
+				id := fmt.Sprintf("tu%d", n)
+				run.assistant(fmt.Sprintf("m%d", reply), useBlock(id, "mcp__nexus__fs_read", look))
+				run.call(n, id, "fs_read", look)
+			}
+		}
+		if replies == 1 {
+			run.assistant("end", textBlock("ok"))
+			if _, asked := run.result("ok").(saidText); asked { // that it said nothing to who wrote
+				run.assistant("end2", textBlock("ok"))
+				run.result("ok")
+			}
+			return
+		}
+		if got := run.next(); got != (interrupted{}) {
+			t.Errorf("going in circles, Nexus said %#v to the run, want an interrupt", got)
+		}
+		run.message(object{"type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": "S1", "errors": []string{"interrupted"}})
+	})
+	send(t, q, "ana", "look")
+	turn1(t, r, "ana")
+	if status, reason := lastTurn(t, pool, "ana"); status != "done" {
+		t.Errorf("many calls in one reply: %s, %s", status, reason)
+	}
+	replies, each = sameStop, 1
+	send(t, q, "ana", "look again")
+	turn1(t, r, "ana")
+	if status, reason := lastTurn(t, pool, "ana"); status != "stopped" || !strings.Contains(reason, "the same call 6 times in a row") {
+		t.Errorf("the same call in %d replies: %s, %s", sameStop, status, reason)
+	}
+}

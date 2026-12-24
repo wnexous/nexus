@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -142,23 +143,27 @@ type run struct {
 	preamble string            // what Nexus says in front of the session's prompt, by the agent's grants
 	t        *turn
 
-	same     int    // how many times in a row the last call repeated
-	lastCall string // that call and its result
+	same      int    // how many times in a row the last call repeated
+	lastCall  string // that call and its result
+	lastReply string // the reply of the model that made it
 }
 
 // repeats counts how many times in a row the same call gave the same result.
 // The images a call put in the conversation are part of its result: who
-// looks at a video frame by frame reads the same words every time.
-func (run *run) repeats(name, arguments, result string, images []seenImage) {
+// looks at a video frame by frame reads the same words every time. What one
+// reply of the model asks for many times counts once: it had read no result
+// yet.
+func (run *run) repeats(reply, name, arguments, result string, images []seenImage) {
 	key := name + "\x00" + arguments + "\x00" + result
 	for _, image := range images {
 		key += "\x00" + image.ID
 	}
-	if key == run.lastCall {
-		run.same++
-	} else {
+	if key != run.lastCall {
 		run.lastCall, run.same = key, 1
+	} else if reply != run.lastReply {
+		run.same++
 	}
+	run.lastReply = reply
 }
 
 // begin finds what the agent has to do: its open turn, if it is time to go on
@@ -799,7 +804,7 @@ func (run *run) loop(ctx context.Context) error {
 			if err := run.append(ctx, message, nil, db.AddMessageParams{TookMs: &took}); err != nil {
 				return err
 			}
-			run.repeats(call.Function.Name, call.Function.Arguments, result, imagesOf(message))
+			run.repeats(strconv.Itoa(int(at)), call.Function.Name, call.Function.Arguments, result, imagesOf(message))
 		}
 		if run.same >= sameStop {
 			last := reply.ToolCalls[len(reply.ToolCalls)-1]

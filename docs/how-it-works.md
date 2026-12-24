@@ -21,7 +21,7 @@ An agent is a name, rules, instructions, memory and skills. It runs on an **engi
 - **Saved as it happens.** A turn is saved as it happens, message by message, so it is never lost. A restart of Nexus, or a provider that is down, interrupts it, and it goes on from its last message.
 - **Side effects happen once.** What an agent emits is created once, keyed by where the call sits in the conversation. A call that changes something outside (`ssh`, `fs_append`, the API other than GET) and has no result is not run again: the agent is told it may or may not have happened.
 - **Failures.** A turn that fails for good keeps what it did, and its events wait as pending. Nexus tells people with events `nexus.agent.<slug>.waiting` (waiting for the provider) and `.failed` (failed or stopped).
-- **Loops.** The same call with the same result six times in a row stops a turn.
+- **Loops.** The same call with the same result in six replies in a row stops a turn.
 - **Sessions.** Each agent has one long session. On Nexus's own engine, when the conversation grows past a size (150,000 tokens by default, set per engine), the model writes a summary, and the summary starts the next session. The other engines sum up their conversations themselves.
 - **Rules.** An agent's system prompt starts with its rules. The Settings page holds the default rules, which each new agent copies. Each agent's copy is edited on its own form.
 - **Plans and tasks.** Agents keep a plan of the work at hand (the `plan` tool), drawn on their page. Tasks are work asked of a profile, person or agent, on a board. An agent hears about its tasks with events `task.<agent>.new`, `.changed`, `.note` and `.done`, starts each turn knowing the ones it has, and keeps them with `task_list` and `task_save`.

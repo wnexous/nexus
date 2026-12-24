@@ -76,7 +76,7 @@ interrupts a turn, which goes on at the next start. What an agent emits is creat
 changes something outside (ssh, fs_append, nexus_api other than GET) and was interrupted is not run
 again: the agent is told that it may or may not have happened. A turn that fails for another reason
 keeps what it did, and its events become pending, with the reason, until someone gives them again.
-The same call with the same result 6 times in a row stops the turn.
+The same call with the same result in 6 replies of the model in a row stops the turn.
 
 GET /api/agents
 : Each with slug, name, prompt (its instructions), rules, engine_slug, and, to read only, what its
@@ -112,7 +112,7 @@ POST /api/agents
   and what comes for it waits until it is on an engine again; so does an agent on an engine without
   a provider. An empty rules copies the default rules,
   of the settings. A turn has no limit of calls to the model: what stops one is the same call with
-  the same result 6 times in a row. environment_slug is the environment the agent works in, one of GET
+  the same result in 6 replies in a row. environment_slug is the environment the agent works in, one of GET
   /api/environments, and workdir the folder its commands start in there, as a program opened in a
   folder: an absolute path, or one in the home, with or without ~/; "" is the home. Neither is a
   limit: the agent may go to other folders, and use the other environments it was given. Working in
