@@ -123,7 +123,7 @@ func (s *Server) createPhone(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (s *Server) updatePhone(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		phoneInput
 	}
 	if err := read(r, &in); err != nil {
@@ -158,7 +158,7 @@ func (s *Server) updatePhone(w http.ResponseWriter, r *http.Request) (any, error
 		}
 		return q.AddPhoneAgents(r.Context(), db.AddPhoneAgentsParams{Slug: slug, Agents: in.Agents})
 	})
-	if err == nil && !in.Enabled && s.phones.State(slug).Running {
+	if err == nil && isFalse(in.Enabled) && s.phones.State(slug).Running {
 		err = s.phones.Stop(r.Context(), slug, s.driver(r)) // off, it doesn't run
 	}
 	if err == nil {

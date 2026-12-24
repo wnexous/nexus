@@ -109,7 +109,7 @@ func (q *Queries) ListCrons(ctx context.Context) ([]Cron, error) {
 
 const updateCron = `-- name: UpdateCron :execrows
 UPDATE crons
-SET name = $1, description = $2, expression = $3, event_type = $4, enabled = $5
+SET name = $1, description = $2, expression = $3, event_type = $4, enabled = coalesce($5::boolean, enabled)
 WHERE slug = $6
 `
 
@@ -118,7 +118,7 @@ type UpdateCronParams struct {
 	Description string `json:"description"`
 	Expression  string `json:"expression"`
 	EventType   string `json:"event_type"`
-	Enabled     bool   `json:"enabled"`
+	Enabled     *bool  `json:"enabled"`
 	Slug        string `json:"slug"`
 }
 

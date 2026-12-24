@@ -329,7 +329,7 @@ const updateSentinel = `-- name: UpdateSentinel :execrows
 UPDATE sentinels
 SET name = $1, description = $2, code = $3, fires = $4,
     event_type = coalesce(nullif($5::text, ''), 'sentinel.' || slug), secrets = coalesce($6::text[], '{}'),
-    enabled = $7, updated_at = now()
+    enabled = coalesce($7::boolean, enabled), updated_at = now()
 WHERE slug = $8
 `
 
@@ -340,7 +340,7 @@ type UpdateSentinelParams struct {
 	Fires       string   `json:"fires"`
 	EventType   string   `json:"event_type"`
 	Secrets     []string `json:"secrets"`
-	Enabled     bool     `json:"enabled"`
+	Enabled     *bool    `json:"enabled"`
 	Slug        string   `json:"slug"`
 }
 

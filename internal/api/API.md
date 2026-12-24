@@ -5,7 +5,9 @@ these routes. Events that an agent creates here, in a turn, follow from the turn
 value, 404 for what doesn't exist and 409 for what already exists or changed. Slugs are lowercase
 letters, digits, - and _, and never change. Event types are lowercase letters, digits, dots, - and
 _; where a route takes patterns, * matches a part (pedido.* takes pedido.novo) and * alone takes
-every type. To change something, read it first: PUT replaces all its fields, so send them all.
+every type. To change something, read it first: PUT replaces all its fields, so send them all. Only
+enabled (and a browser's keep_open and notifications), when left out, stays as it is: a PUT turns
+something on or off only when it says so.
 
 ## Docs
 

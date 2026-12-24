@@ -23,7 +23,7 @@ WHERE slug = @slug
 RETURNING *;
 
 -- name: UpdateAccount :one
-UPDATE accounts SET name = @name, enabled = @enabled, updated_at = now()
+UPDATE accounts SET name = @name, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), updated_at = now()
 WHERE slug = @slug
 RETURNING *;
 

@@ -68,7 +68,7 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) (any, 
 
 func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		connectionInput
 	}
 	if err := read(r, &in); err != nil {

@@ -434,7 +434,7 @@ func (q *Queries) SetInstagramToken(ctx context.Context, arg SetInstagramTokenPa
 }
 
 const updateInstagram = `-- name: UpdateInstagram :one
-UPDATE instagrams SET name = $1, kinds = $2, enabled = $3, updated_at = now()
+UPDATE instagrams SET name = $1, kinds = $2, enabled = coalesce($3::boolean, enabled), updated_at = now()
 WHERE slug = $4
 RETURNING slug, integration, name, account_id, username, token, token_at, token_expires_at, kinds, enabled, subscribed, last_event_at, last_error, created_at, updated_at, refused
 `
@@ -442,7 +442,7 @@ RETURNING slug, integration, name, account_id, username, token, token_at, token_
 type UpdateInstagramParams struct {
 	Name    string   `json:"name"`
 	Kinds   []string `json:"kinds"`
-	Enabled bool     `json:"enabled"`
+	Enabled *bool    `json:"enabled"`
 	Slug    string   `json:"slug"`
 }
 

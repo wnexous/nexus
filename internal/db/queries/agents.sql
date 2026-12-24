@@ -13,7 +13,7 @@ RETURNING *;
 -- An empty engine unplugs it.
 UPDATE agents
 SET name = @name, prompt = @prompt, engine_slug = nullif(@engine_slug::text, ''),
-    enabled = @enabled, rules = coalesce(nullif(@rules::text, ''), rules),
+    enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), rules = coalesce(nullif(@rules::text, ''), rules),
     environment_slug = CASE WHEN sqlc.narg('environment_slug')::text IS NULL THEN environment_slug
         ELSE nullif(sqlc.narg('environment_slug')::text, '') END,
     workdir = coalesce(sqlc.narg('workdir')::text, workdir),

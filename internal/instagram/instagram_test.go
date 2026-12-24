@@ -305,7 +305,7 @@ func TestReceive(t *testing.T) {
 	}
 
 	// An account that takes only messages lets the rest go.
-	q.UpdateInstagram(ctx, db.UpdateInstagramParams{Slug: "loja", Name: "Loja", Kinds: []string{"messages"}, Enabled: true})
+	q.UpdateInstagram(ctx, db.UpdateInstagramParams{Slug: "loja", Name: "Loja", Kinds: []string{"messages"}, Enabled: new(true)})
 	again := []byte(strings.ReplaceAll(string(comments), `"c1"`, `"c9"`))
 	post(t, url, again, sign(again))
 	again = []byte(strings.ReplaceAll(string(others), `"timestamp": 1`, `"timestamp": 2`))

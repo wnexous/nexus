@@ -236,7 +236,7 @@ func TestReceive(t *testing.T) {
 		t.Errorf("a person who answered: %v", calls)
 	}
 	// Off, it makes nothing.
-	if _, err := q.UpdateChatwoot(ctx, db.UpdateChatwootParams{Slug: "site", Name: "Site", BotName: "Lia"}); err != nil {
+	if _, err := q.UpdateChatwoot(ctx, db.UpdateChatwootParams{Slug: "site", Name: "Site", BotName: "Lia", Enabled: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	post("/hooks/chatwoot/site", strings.Replace(wrote, `"id": 77`, `"id": 80`, 1), secret)

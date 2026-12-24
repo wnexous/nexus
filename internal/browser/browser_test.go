@@ -477,7 +477,7 @@ setInterval(() => { if (document.title !== last) { last = document.title; nexus.
 	}
 	// Its script changes: the page is loaded again and the new one runs.
 	if _, err := q.UpdateBrowserWatcher(ctx, db.UpdateBrowserWatcherParams{Browser: "vigiado", Slug: "avisos", Name: "Avisos", Url: page,
-		Script: `nexus.emit("novo script")`, OnlyChanges: false, MaxPerHour: 5, Enabled: true}); err != nil {
+		Script: `nexus.emit("novo script")`, OnlyChanges: false, MaxPerHour: 5, Enabled: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	m.Rewatch(ctx, "vigiado")

@@ -10,7 +10,7 @@ VALUES (@slug, @name, @description, @expression, @event_type);
 
 -- name: UpdateCron :execrows
 UPDATE crons
-SET name = @name, description = @description, expression = @expression, event_type = @event_type, enabled = @enabled
+SET name = @name, description = @description, expression = @expression, event_type = @event_type, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled)
 WHERE slug = @slug;
 
 -- name: DeleteCron :execrows

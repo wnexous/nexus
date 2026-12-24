@@ -14,7 +14,7 @@ VALUES (@slug, @integration, @name, @account_id, @username, @token, @token_expir
 RETURNING *;
 
 -- name: UpdateInstagram :one
-UPDATE instagrams SET name = @name, kinds = @kinds, enabled = @enabled, updated_at = now()
+UPDATE instagrams SET name = @name, kinds = @kinds, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), updated_at = now()
 WHERE slug = @slug
 RETURNING *;
 

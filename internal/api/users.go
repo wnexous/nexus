@@ -94,7 +94,7 @@ func (s *Server) updateUser(_ http.ResponseWriter, r *http.Request) (any, error)
 	var in struct {
 		Email   string `json:"email"`
 		Name    string `json:"name"`
-		Enabled bool   `json:"enabled"`
+		Enabled *bool  `json:"enabled"` // left out, it stays as it is
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -104,7 +104,7 @@ func (s *Server) updateUser(_ http.ResponseWriter, r *http.Request) (any, error)
 		return nil, err
 	}
 	handle := r.PathValue("handle")
-	if !in.Enabled && handle == person(r).Handle {
+	if isFalse(in.Enabled) && handle == person(r).Handle {
 		return nil, fail(http.StatusBadRequest, "you can't turn yourself off: someone else does it")
 	}
 	return nil, s.inTx(r.Context(), func(q *db.Queries) error {
@@ -113,7 +113,7 @@ func (s *Server) updateUser(_ http.ResponseWriter, r *http.Request) (any, error)
 			return err
 		}
 		_, err = q.UpdateUser(r.Context(), db.UpdateUserParams{Handle: handle, Email: in.Email, Name: in.Name, Enabled: in.Enabled})
-		if err != nil || in.Enabled {
+		if err != nil || !isFalse(in.Enabled) {
 			return err
 		}
 		return q.DeleteUserSessions(r.Context(), user.ID)

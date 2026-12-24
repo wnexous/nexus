@@ -156,7 +156,7 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) (any, err
 
 func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		webhookInput
 	}
 	if err := read(r, &in); err != nil {

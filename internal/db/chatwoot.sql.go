@@ -349,7 +349,7 @@ func (q *Queries) RetryChatwootSend(ctx context.Context, arg RetryChatwootSendPa
 }
 
 const updateChatwoot = `-- name: UpdateChatwoot :one
-UPDATE chatwoots SET name = $1, bot_name = $2, enabled = $3, last_error = '', updated_at = now()
+UPDATE chatwoots SET name = $1, bot_name = $2, enabled = coalesce($3::boolean, enabled), last_error = '', updated_at = now()
 WHERE slug = $4
 RETURNING slug, integration, name, inbox_id, inbox_name, channel, bot_id, bot_name, bot_token, bot_secret, enabled, last_event_at, last_error, created_at, updated_at
 `
@@ -357,7 +357,7 @@ RETURNING slug, integration, name, inbox_id, inbox_name, channel, bot_id, bot_na
 type UpdateChatwootParams struct {
 	Name    string `json:"name"`
 	BotName string `json:"bot_name"`
-	Enabled bool   `json:"enabled"`
+	Enabled *bool  `json:"enabled"`
 	Slug    string `json:"slug"`
 }
 

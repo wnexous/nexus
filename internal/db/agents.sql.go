@@ -364,7 +364,7 @@ func (q *Queries) StrangersOf(ctx context.Context, listens []string) ([]string, 
 const updateAgent = `-- name: UpdateAgent :one
 UPDATE agents
 SET name = $1, prompt = $2, engine_slug = nullif($3::text, ''),
-    enabled = $4, rules = coalesce(nullif($5::text, ''), rules),
+    enabled = coalesce($4::boolean, enabled), rules = coalesce(nullif($5::text, ''), rules),
     environment_slug = CASE WHEN $6::text IS NULL THEN environment_slug
         ELSE nullif($6::text, '') END,
     workdir = coalesce($7::text, workdir),
@@ -378,7 +378,7 @@ type UpdateAgentParams struct {
 	Name            string  `json:"name"`
 	Prompt          string  `json:"prompt"`
 	EngineSlug      string  `json:"engine_slug"`
-	Enabled         bool    `json:"enabled"`
+	Enabled         *bool   `json:"enabled"`
 	Rules           string  `json:"rules"`
 	EnvironmentSlug *string `json:"environment_slug"`
 	Workdir         *string `json:"workdir"`

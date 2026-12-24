@@ -223,14 +223,14 @@ func (q *Queries) SetConnectionInfo(ctx context.Context, arg SetConnectionInfoPa
 
 const updateConnection = `-- name: UpdateConnection :execrows
 UPDATE connections
-SET name = $1, enabled = $2, config = $3, info = $4, secret = $5, all_agents = $6,
+SET name = $1, enabled = coalesce($2::boolean, enabled), config = $3, info = $4, secret = $5, all_agents = $6,
     updated_at = now()
 WHERE slug = $7
 `
 
 type UpdateConnectionParams struct {
 	Name      string          `json:"name"`
-	Enabled   bool            `json:"enabled"`
+	Enabled   *bool           `json:"enabled"`
 	Config    json.RawMessage `json:"config"`
 	Info      json.RawMessage `json:"info"`
 	Secret    string          `json:"secret"`

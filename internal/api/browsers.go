@@ -135,10 +135,10 @@ type browserInput struct {
 	Agents      []string `json:"agents"`       // that may use it
 	All         bool     `json:"all_agents"`   // every agent may, the new ones too
 	IdleMinutes int32    `json:"idle_minutes"` // without use, it closes by itself; 15 if 0
-	KeepOpen    bool     `json:"keep_open"`    // it never closes by itself, and Nexus opens it again when it finds it closed
+	KeepOpen    *bool    `json:"keep_open"`    // left out, false in a new one and as it is in one there is; it never closes by itself, and Nexus opens it again when it finds it closed
 	// Its sites may show notifications, and each becomes an event
-	// browser.<slug>.notification.
-	Notifications bool `json:"notifications"`
+	// browser.<slug>.notification. Left out, as keep_open.
+	Notifications *bool `json:"notifications"`
 }
 
 func (s *Server) createBrowser(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -172,7 +172,7 @@ func (s *Server) createBrowser(w http.ResponseWriter, r *http.Request) (any, err
 		}
 	}
 	params := db.CreateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, AllAgents: in.All, IdleMinutes: in.IdleMinutes,
-		KeepOpen: in.KeepOpen && in.From == "", Notifications: in.Notifications} // a copy stays shut until it is whole
+		KeepOpen: isTrue(in.KeepOpen) && in.From == "", Notifications: isTrue(in.Notifications)} // a copy stays shut until it is whole
 	err := s.inTx(r.Context(), func(q *db.Queries) error {
 		if err := q.CreateBrowser(r.Context(), params); err != nil {
 			return err
@@ -186,16 +186,16 @@ func (s *Server) createBrowser(w http.ResponseWriter, r *http.Request) (any, err
 		s.q.DeleteBrowser(context.WithoutCancel(r.Context()), in.Slug)
 		return nil, err
 	}
-	if in.KeepOpen {
-		_, err = s.q.UpdateBrowser(r.Context(), db.UpdateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, Enabled: true,
-			AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: true, Notifications: in.Notifications})
+	if isTrue(in.KeepOpen) {
+		_, err = s.q.UpdateBrowser(r.Context(), db.UpdateBrowserParams{Slug: in.Slug, Name: in.Name, Description: in.Description, Enabled: new(true),
+			AllAgents: in.All, IdleMinutes: in.IdleMinutes, KeepOpen: in.KeepOpen, Notifications: in.Notifications})
 	}
 	return nil, err
 }
 
 func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		browserInput
 	}
 	if err := read(r, &in); err != nil {
@@ -234,7 +234,7 @@ func (s *Server) updateBrowser(w http.ResponseWriter, r *http.Request) (any, err
 		return q.AddBrowserAgents(r.Context(), db.AddBrowserAgentsParams{Slug: slug, Agents: in.Agents})
 	})
 	if err == nil && s.browsers != nil {
-		if !in.Enabled {
+		if isFalse(in.Enabled) {
 			err = s.browsers.Close(r.Context(), slug, s.driver(r)) // off, it doesn't stay open
 		} else {
 			s.browsers.Refresh(r.Context(), slug)
@@ -705,7 +705,7 @@ type watcherInput struct {
 	Agents      []string `json:"agents"`       // to direct its events to, besides who subscribes
 	OnlyChanges *bool    `json:"only_changes"` // an event only when it tells something else than last time; true if not given
 	MaxPerHour  int32    `json:"max_per_hour"` // the most events in an hour; 20 if 0
-	Enabled     *bool    `json:"enabled"`      // only to change one; true if not given
+	Enabled     *bool    `json:"enabled"`      // only to change one; left out, it stays as it is
 }
 
 // watched checks a watcher before it is saved: a person may give one to any
@@ -787,7 +787,7 @@ func (s *Server) updateWatcher(_ http.ResponseWriter, r *http.Request) (any, err
 	}
 	err := found(s.q.UpdateBrowserWatcher(r.Context(), db.UpdateBrowserWatcherParams{Browser: slug, Slug: r.PathValue("watcher"), Name: in.Name, Url: in.URL,
 		Script: in.Script, Agents: in.Agents, OnlyChanges: in.OnlyChanges == nil || *in.OnlyChanges, MaxPerHour: in.MaxPerHour,
-		Enabled: in.Enabled == nil || *in.Enabled}))
+		Enabled: in.Enabled}))
 	if err == nil && s.browsers != nil {
 		s.browsers.Rewatch(r.Context(), slug)
 	}

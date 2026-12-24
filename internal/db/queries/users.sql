@@ -29,7 +29,7 @@ SELECT l.user_id::bigint AS user_id, max(l.at)::timestamptz AS at FROM logins l
 WHERE l.ok AND l.user_id IS NOT NULL GROUP BY l.user_id;
 
 -- name: UpdateUser :execrows
-UPDATE users SET email = lower(@email::text), name = @name, enabled = @enabled WHERE handle = @handle;
+UPDATE users SET email = lower(@email::text), name = @name, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled) WHERE handle = @handle;
 
 -- name: EnabledUsers :one
 SELECT count(*) FROM users WHERE enabled;

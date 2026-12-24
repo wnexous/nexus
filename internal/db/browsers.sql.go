@@ -766,19 +766,20 @@ func (q *Queries) SetBrowserTabs(ctx context.Context, arg SetBrowserTabsParams) 
 
 const updateBrowser = `-- name: UpdateBrowser :execrows
 UPDATE browsers
-SET name = $1, description = $2, enabled = $3, all_agents = $4,
-    idle_minutes = $5, keep_open = $6, notifications = $7, updated_at = now()
+SET name = $1, description = $2, enabled = coalesce($3::boolean, enabled), all_agents = $4,
+    idle_minutes = $5, keep_open = coalesce($6::boolean, keep_open),
+    notifications = coalesce($7::boolean, notifications), updated_at = now()
 WHERE slug = $8
 `
 
 type UpdateBrowserParams struct {
 	Name          string `json:"name"`
 	Description   string `json:"description"`
-	Enabled       bool   `json:"enabled"`
+	Enabled       *bool  `json:"enabled"`
 	AllAgents     bool   `json:"all_agents"`
 	IdleMinutes   int32  `json:"idle_minutes"`
-	KeepOpen      bool   `json:"keep_open"`
-	Notifications bool   `json:"notifications"`
+	KeepOpen      *bool  `json:"keep_open"`
+	Notifications *bool  `json:"notifications"`
 	Slug          string `json:"slug"`
 }
 
@@ -802,7 +803,7 @@ func (q *Queries) UpdateBrowser(ctx context.Context, arg UpdateBrowserParams) (i
 const updateBrowserWatcher = `-- name: UpdateBrowserWatcher :execrows
 UPDATE browser_watchers w
 SET name = $1, url = $2, script = $3, agents = coalesce($4::text[], '{}'), only_changes = $5,
-    max_per_hour = $6, enabled = $7, updated_at = now(), last_error = '',
+    max_per_hour = $6, enabled = coalesce($7::boolean, enabled), updated_at = now(), last_error = '',
     last_payload = CASE WHEN w.script = $3 AND w.url = $2 THEN w.last_payload END
 WHERE browser_slug = $8 AND slug = $9
 `
@@ -814,7 +815,7 @@ type UpdateBrowserWatcherParams struct {
 	Agents      []string `json:"agents"`
 	OnlyChanges bool     `json:"only_changes"`
 	MaxPerHour  int32    `json:"max_per_hour"`
-	Enabled     bool     `json:"enabled"`
+	Enabled     *bool    `json:"enabled"`
 	Browser     string   `json:"browser"`
 	Slug        string   `json:"slug"`
 }

@@ -16,7 +16,7 @@ INSERT INTO webhooks (slug, name, url, headers) VALUES (@slug, @name, @url, @hea
 
 -- name: UpdateWebhook :execrows
 UPDATE webhooks
-SET name = @name, url = @url, enabled = @enabled, headers = @headers, updated_at = now()
+SET name = @name, url = @url, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), headers = @headers, updated_at = now()
 WHERE slug = @slug;
 
 -- name: DeleteWebhook :execrows

@@ -12,7 +12,7 @@ INSERT INTO phones (slug, name, description, environment, port, width, height, d
 VALUES (@slug, @name, @description, @environment, @port, @width, @height, @dpi, @all_agents);
 
 -- name: UpdatePhone :execrows
-UPDATE phones SET name = @name, description = @description, enabled = @enabled, all_agents = @all_agents, updated_at = now()
+UPDATE phones SET name = @name, description = @description, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), all_agents = @all_agents, updated_at = now()
 WHERE slug = @slug;
 
 -- name: DeletePhone :execrows

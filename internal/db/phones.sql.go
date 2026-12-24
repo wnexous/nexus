@@ -235,14 +235,14 @@ func (q *Queries) RemoveOtherPhoneAgents(ctx context.Context, arg RemoveOtherPho
 }
 
 const updatePhone = `-- name: UpdatePhone :execrows
-UPDATE phones SET name = $1, description = $2, enabled = $3, all_agents = $4, updated_at = now()
+UPDATE phones SET name = $1, description = $2, enabled = coalesce($3::boolean, enabled), all_agents = $4, updated_at = now()
 WHERE slug = $5
 `
 
 type UpdatePhoneParams struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	Enabled     bool   `json:"enabled"`
+	Enabled     *bool  `json:"enabled"`
 	AllAgents   bool   `json:"all_agents"`
 	Slug        string `json:"slug"`
 }

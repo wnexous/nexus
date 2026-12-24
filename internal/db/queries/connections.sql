@@ -17,7 +17,7 @@ VALUES (@slug, @kind, @name, @config, @info, @secret, @all_agents);
 
 -- name: UpdateConnection :execrows
 UPDATE connections
-SET name = @name, enabled = @enabled, config = @config, info = @info, secret = @secret, all_agents = @all_agents,
+SET name = @name, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), config = @config, info = @info, secret = @secret, all_agents = @all_agents,
     updated_at = now()
 WHERE slug = @slug;
 

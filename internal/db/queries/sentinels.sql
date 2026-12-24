@@ -18,7 +18,7 @@ VALUES (@slug, @name, @description, @code, @fires, coalesce(nullif(@event_type::
 UPDATE sentinels
 SET name = @name, description = @description, code = @code, fires = @fires,
     event_type = coalesce(nullif(@event_type::text, ''), 'sentinel.' || slug), secrets = coalesce(@secrets::text[], '{}'),
-    enabled = @enabled, updated_at = now()
+    enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), updated_at = now()
 WHERE slug = @slug;
 
 -- name: DeleteSentinel :execrows

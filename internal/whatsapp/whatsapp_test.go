@@ -380,7 +380,7 @@ func TestRunner(t *testing.T) {
 	}
 
 	// Turned off, Nexus stops listening, and leaves the instance as it is.
-	if _, err := q.UpdateWhatsapp(ctx, db.UpdateWhatsappParams{Slug: "zap", Name: "Zap", Kinds: []string{"message"}, Enabled: false}); err != nil {
+	if _, err := q.UpdateWhatsapp(ctx, db.UpdateWhatsappParams{Slug: "zap", Name: "Zap", Kinds: []string{"message"}, Enabled: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	for wait.Err() == nil {

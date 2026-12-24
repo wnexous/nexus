@@ -343,7 +343,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) (any, error
 
 func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		agentInput
 	}
 	if err := read(r, &in); err != nil {
@@ -555,7 +555,7 @@ func (s *Server) createCron(_ http.ResponseWriter, r *http.Request) (any, error)
 
 func (s *Server) updateCron(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		cronInput
 	}
 	if err := read(r, &in); err != nil {
@@ -632,7 +632,7 @@ func (s *Server) createSentinel(w http.ResponseWriter, r *http.Request) (any, er
 
 func (s *Server) updateSentinel(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Enabled bool `json:"enabled"`
+		Enabled *bool `json:"enabled"` // left out, it stays as it is
 		sentinelInput
 	}
 	if err := read(r, &in); err != nil {

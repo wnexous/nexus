@@ -309,7 +309,7 @@ func (s *Server) freeSlug(ctx context.Context, email string) (string, error) {
 func (s *Server) updateAccount(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Name    string `json:"name"`
-		Enabled bool   `json:"enabled"`
+		Enabled *bool  `json:"enabled"` // left out, it stays as it is
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err

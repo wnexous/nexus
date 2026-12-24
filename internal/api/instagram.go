@@ -183,8 +183,8 @@ func (s *Server) updateInstagram(_ http.ResponseWriter, r *http.Request) (any, e
 	var in struct {
 		Name    string   `json:"name"`
 		Kinds   []string `json:"kinds"`
-		Enabled bool     `json:"enabled"`
-		Token   string   `json:"token"` // empty keeps the one there is
+		Enabled *bool    `json:"enabled"` // left out, it stays as it is
+		Token   string   `json:"token"`   // empty keeps the one there is
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err

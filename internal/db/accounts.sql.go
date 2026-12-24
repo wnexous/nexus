@@ -364,14 +364,14 @@ func (q *Queries) SetAccountAccess(ctx context.Context, arg SetAccountAccessPara
 }
 
 const updateAccount = `-- name: UpdateAccount :one
-UPDATE accounts SET name = $1, enabled = $2, updated_at = now()
+UPDATE accounts SET name = $1, enabled = coalesce($2::boolean, enabled), updated_at = now()
 WHERE slug = $3
 RETURNING slug, integration, name, email, services, scopes, refresh_token, access_token, access_expires_at, enabled, mail_cursor, mail_checked_at, last_event_at, last_error, created_at, updated_at
 `
 
 type UpdateAccountParams struct {
 	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
+	Enabled *bool  `json:"enabled"`
 	Slug    string `json:"slug"`
 }
 

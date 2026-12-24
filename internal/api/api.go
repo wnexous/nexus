@@ -491,6 +491,10 @@ func (s *Server) inTx(ctx context.Context, f func(q *db.Queries) error) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return f(db.New(tx)) })
 }
 
+// isTrue and isFalse are of what a request may leave out: it is neither then.
+func isTrue(b *bool) bool  { return b != nil && *b }
+func isFalse(b *bool) bool { return b != nil && !*b }
+
 // orEmpty is a text that may be null, with "" for null.
 func orEmpty(s *string) string {
 	if s == nil {

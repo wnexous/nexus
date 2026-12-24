@@ -13,8 +13,9 @@ VALUES (@slug, @name, @description, @all_agents, @idle_minutes, @keep_open, @not
 
 -- name: UpdateBrowser :execrows
 UPDATE browsers
-SET name = @name, description = @description, enabled = @enabled, all_agents = @all_agents,
-    idle_minutes = @idle_minutes, keep_open = @keep_open, notifications = @notifications, updated_at = now()
+SET name = @name, description = @description, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), all_agents = @all_agents,
+    idle_minutes = @idle_minutes, keep_open = coalesce(sqlc.narg(keep_open)::boolean, keep_open),
+    notifications = coalesce(sqlc.narg(notifications)::boolean, notifications), updated_at = now()
 WHERE slug = @slug;
 
 -- name: SetBrowserTabs :exec
@@ -102,7 +103,7 @@ VALUES (@browser, @slug, @name, @url, @script, coalesce(@agents::text[], '{}'), 
 -- A script or a page that changes starts over: what it last told is forgotten.
 UPDATE browser_watchers w
 SET name = @name, url = @url, script = @script, agents = coalesce(@agents::text[], '{}'), only_changes = @only_changes,
-    max_per_hour = @max_per_hour, enabled = @enabled, updated_at = now(), last_error = '',
+    max_per_hour = @max_per_hour, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), updated_at = now(), last_error = '',
     last_payload = CASE WHEN w.script = @script AND w.url = @url THEN w.last_payload END
 WHERE browser_slug = @browser AND slug = @slug;
 

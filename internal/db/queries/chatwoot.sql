@@ -10,7 +10,7 @@ VALUES (@slug, @integration, @name, @inbox_id, @inbox_name, @channel, @bot_id, @
 RETURNING *;
 
 -- name: UpdateChatwoot :one
-UPDATE chatwoots SET name = @name, bot_name = @bot_name, enabled = @enabled, last_error = '', updated_at = now()
+UPDATE chatwoots SET name = @name, bot_name = @bot_name, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), last_error = '', updated_at = now()
 WHERE slug = @slug
 RETURNING *;
 

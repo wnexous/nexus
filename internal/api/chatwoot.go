@@ -209,7 +209,7 @@ func (s *Server) updateChatwoot(_ http.ResponseWriter, r *http.Request) (any, er
 	var in struct {
 		Name    string `json:"name"`
 		BotName string `json:"bot_name"`
-		Enabled bool   `json:"enabled"`
+		Enabled *bool  `json:"enabled"` // left out, it stays as it is
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -220,10 +220,14 @@ func (s *Server) updateChatwoot(_ http.ResponseWriter, r *http.Request) (any, er
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	in.BotName = cmp.Or(strings.TrimSpace(in.BotName), was.BotName)
+	on := was.Enabled
+	if in.Enabled != nil {
+		on = *in.Enabled
+	}
 	if in.Name == "" {
 		return nil, fail(http.StatusBadRequest, "name is required")
 	}
-	if in.BotName != was.BotName || in.Enabled != was.Enabled {
+	if in.BotName != was.BotName || on != was.Enabled {
 		account, err := s.chatwootAccount(r.Context(), was.Integration)
 		if err != nil {
 			return nil, err
@@ -235,9 +239,9 @@ func (s *Server) updateChatwoot(_ http.ResponseWriter, r *http.Request) (any, er
 		if err := account.UpdateBot(r.Context(), was.BotID, in.BotName, hook); err != nil {
 			return nil, chatwootFailed(err)
 		}
-		if in.Enabled != was.Enabled {
+		if on != was.Enabled {
 			bot := was.BotID
-			if !in.Enabled {
+			if !on {
 				bot = 0
 			}
 			if err := account.SetBot(r.Context(), was.InboxID, bot); err != nil {
@@ -245,7 +249,7 @@ func (s *Server) updateChatwoot(_ http.ResponseWriter, r *http.Request) (any, er
 			}
 		}
 	}
-	saved, err := s.q.UpdateChatwoot(r.Context(), db.UpdateChatwootParams{Slug: was.Slug, Name: in.Name, BotName: in.BotName, Enabled: in.Enabled})
+	saved, err := s.q.UpdateChatwoot(r.Context(), db.UpdateChatwootParams{Slug: was.Slug, Name: in.Name, BotName: in.BotName, Enabled: &on})
 	return viewChatwoot(saved), err
 }
 

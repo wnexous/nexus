@@ -30,7 +30,7 @@ VALUES (@slug, @name, @integration, @instance_id, @token, @kinds)
 RETURNING *;
 
 -- name: UpdateWhatsapp :one
-UPDATE whatsapps SET name = @name, kinds = @kinds, enabled = @enabled, updated_at = now()
+UPDATE whatsapps SET name = @name, kinds = @kinds, enabled = coalesce(sqlc.narg(enabled)::boolean, enabled), updated_at = now()
 WHERE slug = @slug
 RETURNING *;
 

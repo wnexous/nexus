@@ -80,7 +80,7 @@ func TestNotifications(t *testing.T) {
 	}
 
 	// On: the browser opens again by itself, with its tab, and every site may.
-	if _, err := q.UpdateBrowser(ctx, db.UpdateBrowserParams{Slug: "avisos", Name: "Avisos", Enabled: true, IdleMinutes: 15, Notifications: true}); err != nil {
+	if _, err := q.UpdateBrowser(ctx, db.UpdateBrowserParams{Slug: "avisos", Name: "Avisos", Enabled: new(true), IdleMinutes: 15, Notifications: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	old := m.Get("avisos")

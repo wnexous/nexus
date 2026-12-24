@@ -375,13 +375,13 @@ func (q *Queries) TurnTotpOn(ctx context.Context, arg TurnTotpOnParams) (int64, 
 }
 
 const updateUser = `-- name: UpdateUser :execrows
-UPDATE users SET email = lower($1::text), name = $2, enabled = $3 WHERE handle = $4
+UPDATE users SET email = lower($1::text), name = $2, enabled = coalesce($3::boolean, enabled) WHERE handle = $4
 `
 
 type UpdateUserParams struct {
 	Email   string `json:"email"`
 	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
+	Enabled *bool  `json:"enabled"`
 	Handle  string `json:"handle"`
 }
 

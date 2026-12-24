@@ -171,7 +171,7 @@ func (s *Server) updateWhatsapp(_ http.ResponseWriter, r *http.Request) (any, er
 	var in struct {
 		Name    string   `json:"name"`
 		Kinds   []string `json:"kinds"`
-		Enabled bool     `json:"enabled"`
+		Enabled *bool    `json:"enabled"` // left out, it stays as it is
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err

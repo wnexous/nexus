@@ -412,7 +412,7 @@ func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationPa
 }
 
 const updateWhatsapp = `-- name: UpdateWhatsapp :one
-UPDATE whatsapps SET name = $1, kinds = $2, enabled = $3, updated_at = now()
+UPDATE whatsapps SET name = $1, kinds = $2, enabled = coalesce($3::boolean, enabled), updated_at = now()
 WHERE slug = $4
 RETURNING slug, name, instance_id, token, kinds, enabled, connected, listening, phone, last_event_at, last_error, created_at, updated_at, integration
 `
@@ -420,7 +420,7 @@ RETURNING slug, name, instance_id, token, kinds, enabled, connected, listening, 
 type UpdateWhatsappParams struct {
 	Name    string   `json:"name"`
 	Kinds   []string `json:"kinds"`
-	Enabled bool     `json:"enabled"`
+	Enabled *bool    `json:"enabled"`
 	Slug    string   `json:"slug"`
 }
 

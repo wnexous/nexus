@@ -192,14 +192,14 @@ func (q *Queries) RemoveOtherWebhookSubscriptions(ctx context.Context, arg Remov
 
 const updateWebhook = `-- name: UpdateWebhook :execrows
 UPDATE webhooks
-SET name = $1, url = $2, enabled = $3, headers = $4, updated_at = now()
+SET name = $1, url = $2, enabled = coalesce($3::boolean, enabled), headers = $4, updated_at = now()
 WHERE slug = $5
 `
 
 type UpdateWebhookParams struct {
 	Name    string          `json:"name"`
 	Url     string          `json:"url"`
-	Enabled bool            `json:"enabled"`
+	Enabled *bool           `json:"enabled"`
 	Headers json.RawMessage `json:"headers"`
 	Slug    string          `json:"slug"`
 }
