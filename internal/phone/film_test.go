@@ -189,44 +189,55 @@ func TestFilm(t *testing.T) {
 	if left := device("pgrep -f com.genymobile.scrcpy.Server"); left != "" {
 		t.Errorf("left running in the phone: %s", left)
 	}
-	if left, _ := exec.Command("adb", "forward", "--list").Output(); strings.Contains(string(left), "scrcpy_") {
-		t.Errorf("left on the environment: %s", left)
+	forwards, _ := exec.Command("adb", "forward", "--list").Output()
+	for left := range strings.Lines(string(forwards)) { // others' phones may be watched meanwhile
+		if strings.HasPrefix(left, "127.0.0.1:"+os.Getenv("NEXUS_TEST_PHONE_PORT")+" ") && strings.Contains(left, "scrcpy_") {
+			t.Errorf("left on the environment: %s", left)
+		}
 	}
 	t.Logf("%d frames in all", filmed)
 }
 
 // A phone's container is made when there is none, even with its volume there,
 // made again if it is of before phones drew at this rate, with the Android it
-// had, and only started if not.
+// had, or of the Android that has nothing to run ARM's apps, and only started
+// if not. The image is built where it isn't yet.
 func TestStarting(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "docker"), []byte(`#!/bin/sh
 echo "$*" | cut -d' ' -f1-2 >> "$LOG"
-[ "$1 $2" = "container inspect" ] && { [ -n "$CMD" ] || exit 1; case "$4" in *Cmd*) echo "$CMD";; *Image*) echo old/android;; esac; exit 0; }
+[ "$1 $2" = "container inspect" ] && { [ -n "$CMD" ] || exit 1; case "$4" in *Cmd*) echo "$CMD";; *Image*) echo "$OF";; esac; exit 0; }
+[ "$1 $2" = "image inspect" ] && { [ -n "$BUILT" ]; exit; }
+[ "$1" = build ] && { grep -c '^COPY --from=arm /' >> "$LOG"; exit "${FAILS:-0}"; }
 [ "$1" = inspect ] && { echo '[]'; exit 0; } # it finds the volume
-[ "$1" = run ] && echo "$*" | grep -o '[^ ]*/[^ ]* androidboot.redroid_width.*' >> "$LOG"
+[ "$1" = run ] && echo "$*" | grep -o '[^ ]* androidboot.redroid_width.*' >> "$LOG"
 exit 0
 `), 0o755)
 	row := db.Phone{Slug: "zap", Port: 15600, Width: 720, Height: 1440, Dpi: 320}
 	args := " androidboot.redroid_width=720 androidboot.redroid_height=1440 androidboot.redroid_dpi=320 androidboot.redroid_fps=30 androidboot.redroid_gpu_mode=guest"
-	for has, want := range map[string]string{
-		"":                                "run -d\n" + Image + args,
-		`["androidboot.redroid_dpi=320"]`: "rm nexus-phone-zap\nrun -d\nold/android" + args,
-		`["androidboot.redroid_fps=30","androidboot.redroid_gpu_mode"]`: "start nexus-phone-zap",
+	const old, now = `["androidboot.redroid_dpi=320"]`, `["androidboot.redroid_fps=30","androidboot.redroid_gpu_mode"]`
+	for name, c := range map[string]struct{ cmd, of, built, fails, want string }{
+		"none":                   {"", "", "yes", "", "run -d\n" + Image + args},
+		"none, nothing built":    {"", "", "", "", "build -q\n7\nrun -d\n" + Image + args},
+		"none, and no build":     {"", "", "", "1", "build -q\n7"},
+		"slow":                   {old, "old/android", "yes", "", "rm nexus-phone-zap\nrun -d\nold/android" + args},
+		"with nothing for ARM":   {now, android, "yes", "", "rm nexus-phone-zap\nrun -d\n" + Image + args},
+		"as it should be":        {now, Image, "yes", "", "start nexus-phone-zap"},
+		"another Android, quick": {now, "old/android", "", "", "start nexus-phone-zap"},
 	} {
 		log := filepath.Join(t.TempDir(), "log")
 		cmd := exec.Command("sh", "-c", starting(row))
-		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "LOG="+log, "CMD="+has)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "LOG="+log, "CMD="+c.cmd, "OF="+c.of, "BUILT="+c.built, "FAILS="+c.fails)
 		said, err := cmd.CombinedOutput()
 		done, _ := os.ReadFile(log)
 		var acted []string
 		for line := range strings.Lines(string(done)) {
-			if !strings.HasPrefix(line, "container inspect") {
+			if !strings.HasPrefix(line, "container inspect") && !strings.HasPrefix(line, "image inspect") {
 				acted = append(acted, line)
 			}
 		}
-		if got := strings.TrimSpace(strings.Join(acted, "")); err != nil || got != want {
-			t.Errorf("with %q: %v %s\ngot  %s\nwant %s", has, err, said, got, want)
+		if got := strings.TrimSpace(strings.Join(acted, "")); (err != nil) != (c.fails != "") || got != c.want {
+			t.Errorf("%s: %v %s\ngot  %s\nwant %s", name, err, said, got, c.want)
 		}
 	}
 }

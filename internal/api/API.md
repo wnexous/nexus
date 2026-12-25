@@ -792,7 +792,8 @@ Real Androids (redroid, Android 15) that agents drive and people watch and touch
 container, nexus-phone-<slug>, on an SSH environment, with a volume of the same name where its apps,
 logins and files stay. Nexus talks to it with adb on that server, where its port is only on the
 loopback: the server needs Docker, adb and the kernel's binder module. The first phone of a server
-downloads Android. A phone uses up to 4 GB of its server's memory while on, and stops by itself
+downloads Android, and builds there the image phones run, nexus-phone, which also runs apps made only
+for ARM. A phone uses up to 4 GB of its server's memory while on, and stops by itself
 after 30 minutes with nobody acting in it or watching it. There is no Play Store: apps come from
 APKs. Typing with act takes only ASCII. Whoever acted last is its driver, until they do nothing for 2
 minutes; a person, until they give it back too, or stop watching it. An agent gets 409 while a person

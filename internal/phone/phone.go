@@ -27,10 +27,16 @@ import (
 )
 
 const (
-	// Image is the Android that a new phone runs: the newest that starts with
-	// no graphics card. 16 doesn't: what draws its screen ends right away with
-	// "output buffer not gpu writeable".
-	Image = "redroid/redroid:15.0.0_64only-latest"
+	// Image is the Android that a phone runs, made on its server by building:
+	// android, with what runs the apps made only for ARM, which are many, on
+	// the processors of servers. The image of 14 has that and the one of 15
+	// doesn't, though it says it does: such an app closed as it opened.
+	Image = "nexus-phone:15"
+	// android is the newest that starts with no graphics card. 16 doesn't:
+	// what draws its screen ends right away with "output buffer not gpu
+	// writeable".
+	android = "redroid/redroid:15.0.0_64only-latest"
+	withARM = "redroid/redroid:14.0.0_64only-latest"
 	// Memory is the most memory a phone takes on its server.
 	Memory = "4g"
 	// User is a person at the web page, as a driver, when it isn't known
@@ -200,16 +206,31 @@ command -v adb >/dev/null || { echo "the server has no adb: install it, like sud
 grep -qw binder /proc/filesystems || { echo "the server's kernel has no binder: load it with sudo modprobe binder_linux devices=binder,hwbinder,vndbinder (on Ubuntu, from the package linux-modules-extra of its kernel)" >&2; exit 3; }
 `
 
+// building makes Image, once on each server.
+var building = "docker image inspect " + Image + " >/dev/null 2>&1 || printf '%s\\n' " + quote("FROM "+withARM+" AS arm") + " " + quote("FROM "+android) + " " +
+	quote("COPY --from=arm /system/bin/arm64 /system/bin/arm64") + " " +
+	quote("COPY --from=arm /system/bin/ndk_translation_program_runner_binfmt_misc_arm64 /system/bin/") + " " +
+	quote("COPY --from=arm /system/etc/binfmt_misc /system/etc/binfmt_misc") + " " +
+	quote("COPY --from=arm /system/etc/ld.config.arm64.txt /system/etc/") + " " +
+	quote("COPY --from=arm /system/etc/init/ndk_translation.rc /system/etc/init/") + " " +
+	quote("COPY --from=arm /system/lib64/arm64 /system/lib64/arm64") + " " +
+	quote("COPY --from=arm /system/lib64/libnb.so /system/lib64/libndk_translation*.so /system/lib64/") +
+	" | docker build -q -t " + Image + " - >/dev/null || exit 1\n"
+
 // starting is the command that starts a phone's container, making it if it
 // isn't there. One made before phones drew at frameRate is made again, of the
-// same Android: all it has is in its volume, which has the same name, so that
-// docker has to be told which of the two is asked for.
+// same Android, and one of android alone is made again of Image: all it has
+// is in its volume, which has the same name, so that docker has to be told
+// which of the two is asked for.
 func starting(row db.Phone) string {
-	return fmt.Sprintf(`make() { docker run -d --privileged --name %[1]s --memory %[2]s -p 127.0.0.1:%[3]d:5555 -v %[1]s:/data "$1" androidboot.redroid_width=%[5]d androidboot.redroid_height=%[6]d androidboot.redroid_dpi=%[7]d androidboot.redroid_fps=%[8]d androidboot.redroid_gpu_mode=guest >/dev/null; }
-if ! docker container inspect %[1]s >/dev/null 2>&1; then make %[4]s
-elif docker container inspect -f '{{json .Config.Cmd}}' %[1]s | grep -q 'redroid_fps=%[8]d"'; then docker start %[1]s >/dev/null
-else image=$(docker container inspect -f '{{.Config.Image}}' %[1]s); if docker rm %[1]s >/dev/null 2>&1; then make "$image"; else docker start %[1]s >/dev/null; fi
-fi`, Container(row.Slug), Memory, row.Port, Image, row.Width, row.Height, row.Dpi, frameRate)
+	return fmt.Sprintf(`make() { [ "$1" != %[4]s ] || { %[9]s}
+docker run -d --privileged --name %[1]s --memory %[2]s -p 127.0.0.1:%[3]d:5555 -v %[1]s:/data "$1" androidboot.redroid_width=%[5]d androidboot.redroid_height=%[6]d androidboot.redroid_dpi=%[7]d androidboot.redroid_fps=%[8]d androidboot.redroid_gpu_mode=guest >/dev/null; }
+if ! docker container inspect %[1]s >/dev/null 2>&1; then make %[4]s; exit; fi
+image=$(docker container inspect -f '{{.Config.Image}}' %[1]s)
+if [ "$image" = %[10]s ]; then image=%[4]s
+elif docker container inspect -f '{{json .Config.Cmd}}' %[1]s | grep -q 'redroid_fps=%[8]d"'; then docker start %[1]s >/dev/null; exit; fi
+if docker rm %[1]s >/dev/null 2>&1; then make "$image"; else docker start %[1]s >/dev/null; fi`,
+		Container(row.Slug), Memory, row.Port, Image, row.Width, row.Height, row.Dpi, frameRate, building, android)
 }
 
 // zoned puts a phone in Nexus's time zone, for its clock to be right. A phone

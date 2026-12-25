@@ -82,7 +82,7 @@ export function PhoneList() {
             </p>
             <p>
               {t(
-                'Limits: there is no Play Store; apps come from APKs, of the files or from an address. Agents only type letters without accents, digits and the signs of an English keyboard; you type anything. Apps that refuse emulators or rooted phones (some banks) may not open. A phone uses up to {memory} of its server memory while on, and stops by itself after 30 minutes with nobody using or watching it. The environment needs Docker, adb and the binder module of the kernel; the first phone of a server downloads Android (about 2 GB).',
+                'Limits: there is no Play Store; apps come from APKs, of the files or from an address. Agents only type letters without accents, digits and the signs of an English keyboard; you type anything. Apps that refuse emulators or rooted phones (some banks) may not open. A phone uses up to {memory} of its server memory while on, and stops by itself after 30 minutes with nobody using or watching it. The environment needs Docker, adb and the binder module of the kernel; the first phone of a server downloads Android (about 4 GB).',
                 { memory: data?.memory ?? '4g' },
               )}
             </p>
