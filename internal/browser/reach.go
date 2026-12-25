@@ -55,3 +55,21 @@ func (b *Browser) reaching(ctx context.Context, t *Tab, press func() error) erro
 	}
 	return nil
 }
+
+// noApps runs in each page: an address that isn't of the web, as tiktok://,
+// is of an app, which there is none of here. Chrome would ask whether to open
+// it, in a window of its own that no picture shows, over the page. Chrome
+// asks nothing of the apps policy.json names, wherever they are asked for:
+// this is for the others.
+const noApps = `(() => {
+	const web = /^(https?|about|blob|data|file|filesystem|javascript|chrome|chrome-error|view-source|mailto):/i
+	globalThis.navigation?.addEventListener('navigate', (e) => {
+		if (e.cancelable && !web.test(e.destination.url)) e.preventDefault()
+	})
+})()`
+
+// keepApps makes the pages of a tab stay when they would open an app.
+func (b *Browser) keepApps(ctx context.Context, t *Tab) {
+	b.call(ctx, t.session, "Page.addScriptToEvaluateOnNewDocument", map[string]string{"source": noApps}, nil)
+	b.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": noApps}, nil) // the page that is there
+}

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Copy, Download, Eraser, Globe, ListCollapse, Loader2, Monitor, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
-import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Mark, Sign, type SignKind } from '@/components/brand'
@@ -18,6 +18,7 @@ import { type Actors, handleOf, isAgent, useActors } from '@/lib/actors'
 import { type Agent, api, type Browser, type BrowserAction, type BrowserDownload, type Browsers, type BrowserState, type BrowserTab, type BrowserWatcher } from '@/lib/api'
 import { locale, T, t, tn } from '@/lib/i18n'
 import { playsFilm, projector } from '@/lib/film'
+import { finger, type Hand } from '@/lib/finger'
 import { painter } from '@/lib/picture'
 import { cn, toggle } from '@/lib/utils'
 import { ask } from '@/components/confirm'
@@ -98,7 +99,7 @@ export function BrowserList() {
           <>
             <p>
               {t(
-                "Each browser is a real Chrome, with its data kept: the login you make here keeps working after closing, restarting and a deploy. The agent drives by the page's text, with the elements numbered, so it works with a model that can't see images. You see the screen live and take over the mouse and keyboard by clicking on it, right away, to sign in to an account, type a code or solve a captcha. The agent that needs this asks and ends its turn: waiting for you costs nothing, and it is told when you give it back.",
+                "Each browser is a real Chrome, with its data kept: the login you make here keeps working after closing, restarting and a deploy. The agent drives by the page's text, with the elements numbered, so it works with a model that can't see images. You see the screen live and take over the mouse and keyboard by clicking on it, right away, to sign in to an account, type a code or solve a captcha. With a finger, a tap clicks, going up or down scrolls, and going sideways, or holding still first, drags. The agent that needs this asks and ends its turn: waiting for you costs nothing, and it is told when you give it back.",
               )}
             </p>
             <p>
@@ -607,6 +608,25 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
     }
     send({ t: 'mouse', type, ...point(e), button: type === 'mouseMoved' ? 'none' : buttons[e.button], buttons: e.buttons, clicks: e.detail || 1, mods: mods(e) })
   }
+  // A finger, or a pen, while the person drives. Before that a tap comes as a
+  // mouse's, which asks whether to take control.
+  const hand: Hand = {
+    point,
+    move: (at, pressed) => send({ t: 'mouse', type: 'mouseMoved', ...at, button: 'none', buttons: pressed ? 1 : 0 }),
+    press: (at, clicks) => send({ t: 'mouse', type: 'mousePressed', ...at, button: 'left', buttons: 1, clicks }),
+    release: (at, clicks) => send({ t: 'mouse', type: 'mouseReleased', ...at, button: 'left', buttons: 0, clicks }),
+    scroll: (at, dx, dy) => send({ t: 'mouse', type: 'mouseWheel', ...at, dx, dy }),
+    tapped: () => keys.current?.focus({ preventScroll: true }),
+  }
+  const [fingers] = useState(finger)
+  const touch = (does: 'down' | 'move' | 'up' | 'lost') => (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'mouse' || (does === 'down' && !mine)) return
+    if (does === 'down') {
+      e.preventDefault() // no mouse events after it
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+    fingers[does](e.nativeEvent, hand)
+  }
   // The wheel must not scroll the Nexus page too, and React listens to it in a
   // way that can't say so. While the person doesn't drive, it scrolls the
   // Nexus page.
@@ -829,7 +849,11 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
               ref={canvas}
               width={width}
               height={height}
-              className={cn('block h-auto w-full', mine ? 'cursor-default' : 'cursor-pointer')}
+              className={cn('block h-auto w-full', mine ? 'cursor-default touch-none' : 'cursor-pointer')}
+              onPointerDown={touch('down')}
+              onPointerMove={touch('move')}
+              onPointerUp={touch('up')}
+              onPointerCancel={touch('lost')}
               onMouseDown={mouse('mousePressed')}
               onMouseUp={mouse('mouseReleased')}
               onMouseMove={mouse('mouseMoved')}

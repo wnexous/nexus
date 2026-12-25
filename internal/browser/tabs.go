@@ -399,6 +399,7 @@ func (b *Browser) attach(info targetInfo) {
 		b.changed()
 	}
 	b.listen(ctx, t)
+	b.keepApps(ctx, t)
 	b.hearNotices(ctx, t)
 	b.startWatchers(ctx, t, "")
 }

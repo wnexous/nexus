@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -92,4 +93,60 @@ func TestReach(t *testing.T) {
 		}
 		m.Act(ctx, User, "alcance", Action{Kind: "close", Tab: tab.n})
 	}
+}
+
+// TestOwnWindows does what makes Chrome open a window of its own over the
+// page, and clicks: the page must get it. It needs a browsers' host that
+// reaches the internet: most of them need a secure origin.
+func TestOwnWindows(t *testing.T) {
+	where := os.Getenv("NEXUS_TEST_BROWSER_URL")
+	if where == "" {
+		t.Skip("NEXUS_TEST_BROWSER_URL is not set")
+	}
+	pool := dbtest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
+	defer cancel()
+	m := New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	var all sync.WaitGroup
+	for slug, js := range map[string]string{
+		"app":            `location.href = 'umappqualquer://x'`,
+		"app-link":       `(() => { const a = document.createElement('a'); a.href = 'umappqualquer://x'; document.body.append(a); a.click() })()`,
+		"app-frame":      `(() => { const f = document.createElement('iframe'); f.src = 'tiktok://x'; document.body.append(f) })()`,
+		"screen":         `navigator.mediaDevices.getDisplayMedia()`,
+		"payment":        `new PaymentRequest([{supportedMethods: 'https://google.com/pay', data: {}}], {total: {label: 'a', amount: {currency: 'BRL', value: '1'}}}).show()`,
+		"wallet":         `navigator.credentials.get({mediation: 'required', digital: {requests: [{protocol: 'openid4vp-v1-unsigned', data: {response_type: 'vp_token', nonce: 'n', dcql_query: {credentials: [{id: 'c', format: 'mso_mdoc', meta: {doctype_value: 'org.iso.18013.5.1.mDL'}}]}}}]}})`,
+		"wallet-keeping": `navigator.credentials.create({digital: {requests: [{protocol: 'openid4vci-v1', data: {credential_issuer: 'https://example.com', credential_configuration_ids: ['a']}}]}})`,
+	} {
+		if err := db.New(pool).CreateBrowser(ctx, db.CreateBrowserParams{Slug: slug, Name: slug, IdleMinutes: 15}); err != nil {
+			t.Fatal(err)
+		}
+		all.Go(func() {
+			m.Forget(ctx, slug, User)
+			defer m.Forget(context.Background(), slug, User)
+			if _, err := m.Act(ctx, User, slug, Action{Kind: "open", URL: "https://example.com/"}); err != nil {
+				t.Errorf("%s: %v", slug, err)
+				return
+			}
+			b := m.Get(slug)
+			do := func(expression string) any {
+				var out struct {
+					Result struct {
+						Value any `json:"value"`
+					} `json:"result"`
+				}
+				b.call(ctx, b.tab(0).session, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true, "userGesture": true}, &out)
+				return out.Result.Value
+			}
+			do(`window.got = 0; addEventListener('mousedown', () => got++, true); (async () => (` + js + `))().catch(() => {}); 1`)
+			time.Sleep(2 * time.Second)
+			// Not by its own check, which takes the page as used just before.
+			if _, err := m.Act(ctx, User, slug, Action{Kind: "mouse", Strokes: [][]float64{{600, 700}}}); err != nil {
+				t.Errorf("%s: %v", slug, err)
+			}
+			if got := do(`got`); got != 1.0 {
+				t.Errorf("%s: the page got %v clicks of 1: a window of Chrome's own is over it", slug, got)
+			}
+		})
+	}
+	all.Wait()
 }
