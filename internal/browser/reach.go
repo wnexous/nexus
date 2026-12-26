@@ -73,3 +73,37 @@ func (b *Browser) keepApps(ctx context.Context, t *Tab) {
 	b.call(ctx, t.session, "Page.addScriptToEvaluateOnNewDocument", map[string]string{"source": noApps}, nil)
 	b.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": noApps}, nil) // the page that is there
 }
+
+// writes tells whether what has the focus in the page takes text. Of a frame
+// of another site it can't tell, and says no.
+const writes = `(() => {
+	let e = document.activeElement
+	for (let i = 0; e && i < 20; i++) {
+		const inner = e.shadowRoot?.activeElement ?? e.contentDocument?.activeElement
+		if (!inner) break
+		e = inner
+	}
+	if (!e) return false
+	if (e.isContentEditable || e.ownerDocument.designMode === 'on') return true
+	if (e.disabled || e.readOnly) return false
+	return e.localName === 'textarea' ||
+		e.localName === 'input' && /^(text|search|email|password|tel|url|number)$/.test(e.type)
+})()`
+
+// tapped tells who watches a tab, once a person's click in it ended, whether
+// the page waits for text now: a phone opens its keyboard only then.
+func (b *Browser) tapped(ctx context.Context, t *Tab) {
+	var told struct {
+		Result struct {
+			Value any `json:"value"`
+		} `json:"result"`
+	}
+	ask, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	err := b.call(ask, t.session, "Runtime.evaluate", map[string]any{"expression": writes, "returnByValue": true}, &told)
+	b.mu.Lock()
+	t.taps++
+	t.field = err == nil && told.Result.Value == true
+	b.mu.Unlock()
+	b.changed()
+}

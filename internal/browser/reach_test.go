@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -149,4 +150,57 @@ func TestOwnWindows(t *testing.T) {
 		})
 	}
 	all.Wait()
+}
+
+// TestTapped tells whether a person's click left the page waiting for text,
+// which is when a phone opens its keyboard. It needs a browsers' host.
+func TestTapped(t *testing.T) {
+	where := os.Getenv("NEXUS_TEST_BROWSER_URL")
+	if where == "" {
+		t.Skip("NEXUS_TEST_BROWSER_URL is not set")
+	}
+	pool := dbtest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := db.New(pool).CreateBrowser(ctx, db.CreateBrowserParams{Slug: "toque", Name: "Toque", IdleMinutes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(pool, where, os.Getenv("NEXUS_TEST_BROWSER_TOKEN"))
+	m.AllowLocal()
+	m.Forget(ctx, "toque", User)
+	defer m.Forget(context.Background(), "toque", User)
+	at := func(y int, html string) string {
+		return strings.Replace(html, " ", ` style="position:absolute;left:0;width:200px;height:30px;border:0;top:`+strconv.Itoa(y)+`px" `, 1)
+	}
+	kinds := []struct {
+		html   string
+		writes bool
+	}{
+		{`<input type=text>`, true}, {`<div >nada</div>`, false}, {`<input type=password>`, true}, {`<button type=button>Ok</button>`, false},
+		{`<textarea rows=1></textarea>`, true}, {`<input type=checkbox>`, false}, {`<div contenteditable>oi</div>`, true},
+		{`<input readonly>`, false}, {`<iframe id=frame></iframe>`, true},
+		{`<select ><option>a</select>`, false}, {`<div id=shadow></div>`, true},
+	}
+	body := ""
+	for i, k := range kinds {
+		body += at(i*40, k.html)
+	}
+	body += `<script>for (const inner of [shadow.attachShadow({mode: 'open'}), frame.contentDocument.body]) inner.innerHTML = '<input style="position:absolute;top:0;left:0;width:200px;height:30px">'</script>`
+	if _, err := m.Act(ctx, User, "toque", Action{Kind: "open", URL: "data:text/html," + url.PathEscape(`<!doctype html><title>Toque</title><body style="margin:0">`+body)}); err != nil {
+		t.Fatal(err)
+	}
+	b := m.Get("toque")
+	v := b.Watch(ctx, User, 0, false)
+	defer b.Unwatch(v)
+	for i, k := range kinds {
+		for _, in := range []Input{{T: "mouse", Type: "mouseMoved"}, {T: "mouse", Type: "mousePressed", Button: "left", Buttons: 1, Clicks: 1}, {T: "mouse", Type: "mouseReleased", Button: "left", Clicks: 1}} {
+			in.X, in.Y = 100, float64(i*40+15)
+			if err := b.Input(ctx, v, in); err != nil {
+				t.Fatal(k.html, err)
+			}
+		}
+		if s := b.State().Tabs[0]; s.Taps != i+1 || s.Field != k.writes {
+			t.Errorf("%s: after %d clicks, %d told, and it waits for text: %v", k.html, i+1, s.Taps, s.Field)
+		}
+	}
 }

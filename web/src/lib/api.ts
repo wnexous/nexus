@@ -409,6 +409,8 @@ export type BrowserTab = {
   request?: string // the id of what an agent asked a person to do in it
   dialog?: { type: string; message: string }
   cursor?: { x: number; y: number; label: string } // where an agent last clicked
+  taps: number // the clicks of people that ended in it
+  field: boolean // the last one left the page waiting for text, as in a field
 }
 
 // A script that runs in the pages of a site and tells Nexus what happens

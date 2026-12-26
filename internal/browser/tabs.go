@@ -76,6 +76,8 @@ type Tab struct {
 	asked     string    // the request an agent made to a person here, that waits
 	did       did       // what the person did since taking it
 	cursor    *Cursor   // where an agent last clicked, to draw its pointer
+	taps      int       // the clicks of people that ended
+	field     bool      // the last one left the page waiting for text
 	opener    *Tab      // the tab whose page opened this one
 	awake     bool      // Chrome draws it even if it isn't the one in front
 	casting   bool      // Chrome sends its picture, which keeps it drawn
@@ -990,6 +992,8 @@ type TabState struct {
 	Request string  `json:"request,omitempty"` // the id of what an agent asked a person to do in it
 	Dialog  *Dialog `json:"dialog,omitempty"`
 	Cursor  *Cursor `json:"cursor,omitempty"`
+	Taps    int     `json:"taps"`  // the clicks of people that ended in it
+	Field   bool    `json:"field"` // the last one left the page waiting for text, as in a field
 }
 
 // State tells how the browser is.
@@ -1012,7 +1016,7 @@ func (b *Browser) state(at *Tab) State {
 	for _, t := range b.tabs {
 		s.Tabs = append(s.Tabs, TabState{N: t.n, URL: t.url, Title: t.title, Current: t == at, Loading: t.loading,
 			Width: t.width, Height: t.height, Mobile: t.mobile, Driver: t.driven(), Agent: t.agent, Waiting: t.waiting,
-			Request: t.asked, Dialog: t.dialog, Cursor: t.cursor})
+			Request: t.asked, Dialog: t.dialog, Cursor: t.cursor, Taps: t.taps, Field: t.field})
 	}
 	return s
 }

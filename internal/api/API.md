@@ -662,7 +662,8 @@ GET /api/browsers
   and state, null if it is closed: {open, viewers, tabs: [{n, url, title, current, loading, width,
   height, mobile, driver ("", user:<handle> or agent:<slug>), agent (the last one that worked in it), waiting
   (the agent that is told when the person gives it back), request (the id of the one that waits in
-  it), dialog, cursor}]}. owners is whose each tab was, as Nexus keeps it for when it restarts. Each also has keep_open, notifications and watchers: [{slug, name, url, script, agents,
+  it), dialog, cursor, taps (the clicks of people that ended in it), field (whether the last one left
+  the page waiting for text)}]}. owners is whose each tab was, as Nexus keeps it for when it restarts. Each also has keep_open, notifications and watchers: [{slug, name, url, script, agents,
   only_changes, max_per_hour, enabled, last_payload (what it last told), last_event_at,
   last_error}]. host
   is how the browsers' container is: {chrome (its version), sandbox (whether Chrome's own sandbox

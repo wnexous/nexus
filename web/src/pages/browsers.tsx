@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Copy, Download, Eraser, Globe, ListCollapse, Loader2, Monitor, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, Download, Eraser, Globe, Keyboard as KeyboardIcon, ListCollapse, Loader2, Monitor, Pencil, Play, Plus, Power, Radar, RotateCw, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -19,6 +19,7 @@ import { type Agent, api, type Browser, type BrowserAction, type BrowserDownload
 import { locale, T, t, tn } from '@/lib/i18n'
 import { playsFilm, projector } from '@/lib/film'
 import { finger, type Hand } from '@/lib/finger'
+import { soft, useCovered } from '@/lib/keyboard'
 import { painter } from '@/lib/picture'
 import { cn, toggle } from '@/lib/utils'
 import { ask } from '@/components/confirm'
@@ -99,7 +100,7 @@ export function BrowserList() {
           <>
             <p>
               {t(
-                "Each browser is a real Chrome, with its data kept: the login you make here keeps working after closing, restarting and a deploy. The agent drives by the page's text, with the elements numbered, so it works with a model that can't see images. You see the screen live and take over the mouse and keyboard by clicking on it, right away, to sign in to an account, type a code or solve a captcha. With a finger, a tap clicks, going up or down scrolls, and going sideways, or holding still first, drags. The agent that needs this asks and ends its turn: waiting for you costs nothing, and it is told when you give it back.",
+                "Each browser is a real Chrome, with its data kept: the login you make here keeps working after closing, restarting and a deploy. The agent drives by the page's text, with the elements numbered, so it works with a model that can't see images. You see the screen live and take over the mouse and keyboard by clicking on it, right away, to sign in to an account, type a code or solve a captcha. With a finger, a tap clicks, going up or down scrolls, and going sideways, or holding still first, drags. On a phone, the keyboard opens when you tap a field to write in, or by its button. The agent that needs this asks and ends its turn: waiting for you costs nothing, and it is told when you give it back.",
               )}
             </p>
             <p>
@@ -499,6 +500,16 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   const slug = browser.slug
   // The tab that is watched, to come back to it: first, one where an agent waits.
   const at = useRef(browser.requests[0]?.tab ?? 0)
+  // On a phone the keyboard takes half of the screen: it opens when a tap
+  // leaves the page waiting for text, or by its button, and then the page
+  // takes the rest of it.
+  const area = useRef<HTMLDivElement>(null)
+  const covered = useCovered(area)
+  const [writing, setWriting] = useState(false) // what is typed goes to the page
+  const byFinger = useRef(false) // the last touch on the picture wasn't a mouse's
+  const last = useRef(0) // where the last tap was, down the page, from 0 to 1
+  const [tapped, setTapped] = useState(0) // the same, once the keyboard opens: a page that moves under a finger isn't tapped
+  const [whole, setWhole] = useState(true) // what an agent asked for is all shown, where there is little room
 
   useEffect(() => {
     let ws: WebSocket
@@ -565,6 +576,23 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   useEffect(() => {
     driving.current = mine
   }, [mine])
+  const covering = writing && covered > 0 && !current?.dialog
+  const write = () => {
+    setTapped(last.current)
+    keys.current?.blur() // closed by the phone's own button, its keyboard opens only for a new focus
+    keys.current?.focus({ preventScroll: true })
+  }
+  const taps = current?.taps ?? 0
+  const field = !!current?.field
+  const seen = useRef({ tab: 0, taps: 0 })
+  useEffect(() => {
+    const before = seen.current
+    seen.current = { tab: current?.n ?? 0, taps }
+    if (before.tab !== seen.current.tab || before.taps === taps || !byFinger.current || !driving.current || !soft()) return
+    if (!field) keys.current?.blur()
+    else if (document.activeElement !== keys.current || !covered) write()
+    else setTapped(last.current)
+  }, [taps, field, current?.n, covered])
   const send = (input: Record<string, unknown>) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(input))
   }
@@ -601,7 +629,7 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
     } else {
       e.preventDefault()
       if (!may) {
-        if (type === 'mousePressed') guard(() => keys.current?.focus({ preventScroll: true }))
+        if (type === 'mousePressed') guard(() => (byFinger.current && soft()) || keys.current?.focus({ preventScroll: true }))
         return
       }
       keys.current?.focus({ preventScroll: true })
@@ -614,12 +642,16 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
     point,
     move: (at, pressed) => send({ t: 'mouse', type: 'mouseMoved', ...at, button: 'none', buttons: pressed ? 1 : 0 }),
     press: (at, clicks) => send({ t: 'mouse', type: 'mousePressed', ...at, button: 'left', buttons: 1, clicks }),
-    release: (at, clicks) => send({ t: 'mouse', type: 'mouseReleased', ...at, button: 'left', buttons: 0, clicks }),
+    release: (at, clicks) => {
+      last.current = at.y / height
+      send({ t: 'mouse', type: 'mouseReleased', ...at, button: 'left', buttons: 0, clicks })
+    },
     scroll: (at, dx, dy) => send({ t: 'mouse', type: 'mouseWheel', ...at, dx, dy }),
-    tapped: () => keys.current?.focus({ preventScroll: true }),
+    tapped: () => soft() || keys.current?.focus({ preventScroll: true }),
   }
   const [fingers] = useState(finger)
   const touch = (does: 'down' | 'move' | 'up' | 'lost') => (e: PointerEvent<HTMLCanvasElement>) => {
+    if (does === 'down') byFinger.current = e.pointerType !== 'mouse'
     if (e.pointerType === 'mouse' || (does === 'down' && !mine)) return
     if (does === 'down') {
       e.preventDefault() // no mouse events after it
@@ -696,26 +728,32 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   const takeOver = async () => {
     const then = asking?.then
     setAsking(null)
+    setWhole(false)
     await take.mutateAsync()
     then?.()
   }
 
   return (
     <>
-      <div className="flex shrink-0 items-start gap-2 border-b py-1 pr-2 pl-3 text-sm">
+      <div className={cn('@container flex shrink-0 items-start gap-2 border-b py-1 pr-2 pl-3 text-sm', covering && 'hidden')}>
         <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pointer-coarse:min-h-11" role="status">
           {request ? (
             <>
               <Sign kind="waiting" />
-              <span className="min-w-0">
+              <button
+                type="button"
+                className={cn('min-w-0 cursor-default text-left @max-xl:cursor-pointer', !whole && '@max-xl:flex-1 @max-xl:truncate')}
+                aria-expanded={whole}
+                onClick={() => setWhole(!whole)}
+              >
                 <span className="font-medium text-ocre">{t('{name} asked for help:', { name: actors.named(request.agent_slug) })}</span> {request.reason}
-              </span>
+              </button>
               <span className="ml-auto flex flex-wrap items-center gap-2">
-                {noteField(t('Note (optional)'))}
+                <span className={cn(!whole && '@max-xl:hidden')}>{noteField(t('Note (optional)'))}</span>
                 <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate(true)}>
                   {t('Done')}
                 </Button>
-                <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate(false)}>
+                <Button size="sm" variant="outline" className={cn(!whole && '@max-xl:hidden')} disabled={decide.isPending} onClick={() => decide.mutate(false)}>
                   {t('Decline')}
                 </Button>
               </span>
@@ -752,7 +790,7 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
         </span>
       </div>
       {elsewhere && (
-        <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm" role="status">
+        <div className={cn('flex shrink-0 items-center gap-2 border-b py-1 pr-2 pl-3 text-sm', covering && 'hidden')} role="status">
           <Sign kind="waiting" />
           <span className="min-w-0 truncate">
             <span className="font-medium text-ocre">{t('{name} asked for help in another tab:', { name: actors.named(elsewhere.agent_slug) })}</span> {elsewhere.reason}
@@ -762,9 +800,9 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
           </Button>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col bg-ink-1">
+      <div ref={area} className="flex min-h-0 flex-1 flex-col bg-ink-1">
         {/* The tabs, as Chrome's: the one seen joins the bar under it, and many get narrow. */}
-        <div className="flex shrink-0 items-end gap-px px-2 pt-2" role="tablist" aria-label={t('Tabs')}>
+        <div className={cn('flex shrink-0 items-end gap-px px-2 pt-2', covering && 'hidden')} role="tablist" aria-label={t('Tabs')}>
           {state?.tabs.map((tab) => (
             <div
               key={tab.n}
@@ -830,7 +868,18 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
             onBlur={() => setTyping(false)}
             onChange={(e) => setAddress(e.target.value)}
           />
-          {sizes.map((sz) => (
+          {mine && (
+            <IconButton
+              type="button"
+              label={t('Keyboard')}
+              icon={KeyboardIcon}
+              className={cn('hidden pointer-coarse:inline-flex', covering && 'bg-ink-1 text-ocre')}
+              aria-pressed={covering}
+              onMouseDown={(e) => e.preventDefault()} // it doesn't take the focus, which would close the keyboard
+              onClick={() => (covering ? keys.current?.blur() : write())}
+            />
+          )}
+          {!covering && sizes.map((sz) => (
             <IconButton
               key={sz.name}
               type="button"
@@ -842,9 +891,31 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
             />
           ))}
         </form>
-        {/* The picture is as large as it fits whole in the window. */}
-        <div className="grid min-h-0 flex-1 place-items-center overflow-hidden [container-type:size]">
-          <div className="relative" style={{ width: `min(100cqw, calc(100cqh * ${width / height}))` }}>
+        {/* The picture is as large as it fits whole in the window. Over a phone's
+            keyboard it is as wide as the window, at where the person tapped. */}
+        <div className={cn('relative grid min-h-0 flex-1 overflow-hidden [container-type:size]', covering ? 'place-items-start' : 'place-items-center')}>
+          <textarea
+            ref={keys}
+            className="pointer-events-none absolute top-0 left-0 size-px text-base opacity-0"
+            aria-label={t('Browser keyboard')}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            onFocus={() => setWriting(true)}
+            onBlur={() => setWriting(false)}
+            onKeyDown={key('keyDown')}
+            onKeyUp={key('keyUp')}
+            onInput={typed}
+            onCompositionEnd={typed}
+          />
+          <div
+            className="relative"
+            style={
+              covering
+                ? { width: '100cqw', transform: `translateY(calc(-1 * clamp(0px, ${(100 * tapped * height) / width}cqw - 40cqh, max(0px, ${(100 * height) / width}cqw - 100cqh))))` }
+                : { width: `min(100cqw, calc(100cqh * ${width / height}))` }
+            }
+          >
             <canvas
               ref={canvas}
               width={width}
@@ -858,18 +929,6 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
               onMouseUp={mouse('mouseReleased')}
               onMouseMove={mouse('mouseMoved')}
               onContextMenu={(e) => e.preventDefault()}
-            />
-            <textarea
-              ref={keys}
-              className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
-              aria-label={t('Browser keyboard')}
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              onKeyDown={key('keyDown')}
-              onKeyUp={key('keyUp')}
-              onInput={typed}
-              onCompositionEnd={typed}
             />
             {current?.cursor && isAgent(driver) && (
               <span
@@ -940,6 +999,7 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
             )}
           </div>
         </div>
+        <div className="shrink-0" style={{ height: covered }} aria-hidden />
       </div>
       {downloads && <Downloads slug={slug} list={state?.downloads ?? []} onClose={() => setDownloads(false)} />}
     </>

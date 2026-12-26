@@ -346,7 +346,11 @@ func (b *Browser) Input(ctx context.Context, v *Viewer, in Input) error {
 			b.mu.Unlock()
 			return b.reaching(ctx, t, do)
 		}
-		return do()
+		err := do()
+		if in.Type == "mouseReleased" {
+			b.tapped(ctx, t)
+		}
+		return err
 	case "key":
 		kind := "rawKeyDown"
 		if in.Type == "keyUp" {
