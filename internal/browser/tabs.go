@@ -839,7 +839,7 @@ func (b *Browser) give(ctx context.Context, t *Tab, note string) {
 	b.mu.Unlock()
 	b.m.record(b.slug, who, "give", "", note)
 	if agent != "" {
-		b.m.tell(agent, b.slug, "returned", nil, b.handover(ctx, t, who, note, what))
+		b.m.tell(agent, b.slug, "returned", nil, handover(b.slug, t.n, who, note, what))
 	}
 	b.tend(ctx, t, false)
 	b.changed()
@@ -847,11 +847,11 @@ func (b *Browser) give(ctx context.Context, t *Tab, note string) {
 }
 
 // handover is what an agent is told when who, a person, is done in a tab:
-// what they did, in kinds and counts, and the page as it is. What they typed
-// is never told, since it is never kept.
-func (b *Browser) handover(ctx context.Context, t *Tab, who, note string, what did) map[string]any {
-	out := map[string]any{"browser": b.slug, "tab": t.n,
-		"what": caller.Named(who) + " is done in the tab. That doesn't prove that what you needed happened: check the page before going on."}
+// what they did, in kinds and counts. An event is kept and people see it, so
+// the page isn't in it: it may show what they typed, in a field or after it.
+func handover(slug string, tab int, who, note string, what did) map[string]any {
+	out := map[string]any{"browser": slug, "tab": tab,
+		"what": caller.Named(who) + " is done in the tab. That doesn't prove that what you needed happened: read the page with browser_read before going on."}
 	if note != "" {
 		out["note"] = note
 	}
@@ -867,9 +867,6 @@ func (b *Browser) handover(ctx context.Context, t *Tab, who, note string, what d
 	}
 	if owner != nil {
 		out["the_owner"] = owner
-	}
-	if text, err := b.text(ctx, t, "", 0, 3000); err == nil {
-		out["page"] = text
 	}
 	return out
 }

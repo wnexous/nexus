@@ -231,7 +231,8 @@ func TestBrowsers(t *testing.T) {
 		told += ev.EventType + " "
 		if ev.EventType == "browser.apiteste.returned" {
 			if ev.Source != "browser:apiteste" || !strings.Contains(ev.Context, "entrei") || !strings.Contains(ev.Context, "Digitar a senha da loja") ||
-				!strings.Contains(ev.Context, "typed (what they typed is never recorded)") || strings.Contains(ev.Context, "senha-do-joao") {
+				!strings.Contains(ev.Context, "typed (what they typed is never recorded)") || strings.Contains(ev.Context, "senha-do-joao") ||
+				strings.Contains(ev.Context, "ana@example.com") { // nor what the page's fields have
 				t.Errorf("the event: %+v", ev)
 			}
 		}

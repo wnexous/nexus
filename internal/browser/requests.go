@@ -21,7 +21,7 @@ func (m *Manager) Ask(ctx context.Context, agent, slug, reason string, parents [
 		return "", Mistake("reason is required: what the owner must do")
 	}
 	answer := fmt.Sprintf("The owner was told. End your turn now: don't wait and don't try again. When they finish you get an event browser.%s.returned "+
-		"directed to you, with the page as it is then; if they refuse, browser.%s.declined.", slug, slug)
+		"directed to you: read the page with browser_read then; if they refuse, browser.%s.declined.", slug, slug)
 	waits, err := m.q.OpenBrowserRequests(ctx, slug)
 	if err != nil {
 		return "", err
@@ -132,7 +132,7 @@ func (b *Browser) settled(id string) (*Tab, did) {
 }
 
 // Answer closes a request: who, a person, did what was asked, or declined.
-// The agent is told, with the page as it is.
+// The agent is told.
 func (m *Manager) Answer(ctx context.Context, who, id string, done bool, note string) (db.BrowserRequest, error) {
 	status := "declined"
 	if done {
@@ -150,7 +150,7 @@ func (m *Manager) Answer(ctx context.Context, who, id string, done bool, note st
 			t, _ = b.mine(ctx, "agent:"+r.AgentSlug, false)
 		}
 		if t != nil && done {
-			told = b.handover(ctx, t, who, note, what)
+			told = handover(b.slug, t.n, who, note, what)
 			told["asked"] = r.Reason
 		}
 		if t != nil {

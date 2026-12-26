@@ -183,7 +183,7 @@ func TestTabs(t *testing.T) {
 	b.Take(ctx, "user:bia", 1)
 	b.Give(ctx, "user:bia", 1, "pronto")
 	events, err := q.ListEvents(ctx, db.ListEventsParams{MaxEvents: 10})
-	if err != nil || len(events) != 1 || events[0].EventType != "browser.abas.returned" || !strings.Contains(events[0].Context, `"tab":1`) || !strings.Contains(events[0].Context, "bia is done in the tab.") || !strings.Contains(events[0].Context, "Loja") {
+	if err != nil || len(events) != 1 || events[0].EventType != "browser.abas.returned" || !strings.Contains(events[0].Context, `"tab":1`) || !strings.Contains(events[0].Context, "bia is done in the tab.") || strings.Contains(events[0].Context, "Loja") {
 		t.Fatalf("giving one tab back: %+v %v", events, err)
 	}
 	// wolf goes back to it, and who watched its other tab would go along.

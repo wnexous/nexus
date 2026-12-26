@@ -624,7 +624,7 @@ while the others go on. An agent that
 has no tab yet gets the last one used, if no agent worked in it, or else a new one; a tab is its
 while it acts there, and nobody's 2 minutes after. A window that a page opens belongs to who was on
 that page. What a person types is never recorded. Events about a browser have the source browser:<slug>:
-browser.<slug>.returned (a person is done, with the page as it is), .declined (they declined what
+browser.<slug>.returned (a person is done; the page isn't in it, since it may show what they typed), .declined (they declined what
 an agent asked), .unanswered (nobody answered a request in 24 hours) and .crashed (it stopped by
 itself), directed to the agent they are for. An agent asks with the tool browser_ask, which also
 creates browser.<slug>.help.
@@ -750,7 +750,7 @@ POST /api/browsers/{slug}/give
 : {tab, note}; without tab, every one they drive. The person is done: the agent that asked for the
   tab, or that was driving when the
   person took it, gets browser.<slug>.returned with the note, what the person did in kinds and
-  counts, the tab's number and the page. An open request in it is closed as done. Only for people.
+  counts, and the tab's number. An open request in it is closed as done. Only for people.
 
 GET /api/browsers/{slug}/actions
 : What was done in it, the newest 100 first: {id, at, actor (agent:<slug>, user:<handle> or nexus; user
