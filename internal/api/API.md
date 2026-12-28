@@ -1133,7 +1133,9 @@ of the message in its reason; one that fails is tried again after 1 and 2 minute
 pending; one that can't go as it is (no chat to answer, no such file, a wrong type) is pending at
 once, and so is one that Evolution Go took without answering in time (504, 524, or none in 15
 minutes): it may still go, and trying again could send it twice, so the send_failed says it may
-have been sent. Each number sends its events in order, apart from the others. An agent's emit refuses what can't go, creating nothing; and when an event an agent created
+have been sent. A number sends one text and one file at a time, and those of a chat go in order: a
+file that takes long holds the other files of its number and what comes after it in its chat, and
+nothing else. An agent's emit refuses what can't go, creating nothing; and when an event an agent created
 ends pending, the agent gets an event whatsapp.<slug>.send_failed, directed to it, with the reason. For anything else, like polls, stickers or reactions, use the call route below.
 
 GET /api/integrations

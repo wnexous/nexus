@@ -340,46 +340,6 @@ func (r *Runner) handle(ctx context.Context, q *db.Queries, e Evolution, nums *n
 // clean drops NUL, which Postgres text can't hold.
 func clean(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-// sendAll sends the events whatsapp.<slug>.send, as they come: those of a
-// number in order, and each number apart, so a long video of one doesn't
-// hold the messages of another.
-func (r *Runner) sendAll(ctx context.Context) {
-	q := db.New(r.Pool)
-	for {
-		due, err := q.DueWhatsappSends(ctx)
-		if err != nil && ctx.Err() == nil {
-			log.Printf("whatsapp: %v", err)
-		}
-		var numbers []string
-		queue := map[string][]db.DueWhatsappSendsRow{}
-		for _, d := range due {
-			if queue[d.Slug] == nil {
-				numbers = append(numbers, d.Slug)
-			}
-			queue[d.Slug] = append(queue[d.Slug], d)
-		}
-		var wg sync.WaitGroup
-		for _, slug := range numbers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for _, d := range queue[slug] {
-					if ctx.Err() != nil {
-						return
-					}
-					r.sendOne(ctx, q, d)
-				}
-			}()
-		}
-		wg.Wait()
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(sendEvery):
-		}
-	}
-}
-
 // sendOne sends an event and keeps how it went.
 func (r *Runner) sendOne(ctx context.Context, q *db.Queries, d db.DueWhatsappSendsRow) {
 	reason, err := r.send(ctx, q, d)
@@ -497,9 +457,13 @@ func sendFailed(err error) error {
 func gaveUpText(d db.DueWhatsappSendsRow, why error, was string) string {
 	var unsure Unsure
 	if errors.As(why, &unsure) {
+		// The number tells what it sent only if it listens to that kind.
+		check := "Before you emit it again, ask whether it arrived."
+		if slices.Contains(d.Kinds, "sent") {
+			check = fmt.Sprintf("If it arrives, an event whatsapp.%s.sent with it comes. Before you emit it again, wait for that, or ask whether it arrived.", d.Slug)
+		}
 		return fmt.Sprintf("Your WhatsApp message of event %s may or may not have been sent: %s. It was: %q. "+
-			"Nexus doesn't try it again, so it doesn't go twice: if it arrives, an event whatsapp.%s.sent with it comes. "+
-			"Before you emit it again, wait for that, or ask whether it arrived.", d.EventID, why, was, d.Slug)
+			"Nexus doesn't try it again, so it doesn't go twice. %s", d.EventID, why, was, check)
 	}
 	return fmt.Sprintf("Your WhatsApp message of event %s was NOT sent, and nobody received it: %s. It was: %q. "+
 		"If it still matters, emit whatsapp.%s.send again, fixing what that says; if you told someone it was sent, it wasn't.",

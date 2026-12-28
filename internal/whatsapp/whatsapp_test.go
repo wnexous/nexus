@@ -580,7 +580,12 @@ func TestSendUnsure(t *testing.T) {
 	if !errors.As(err, &u) || !strings.Contains(err.Error(), "may still send it") || calls != 1 {
 		t.Errorf("524: %v after %d calls", err, calls)
 	}
-	if text := gaveUpText(d, err, d.Context); !strings.Contains(text, "may or may not have been sent") || !strings.Contains(text, "whatsapp.zap.sent") {
+	if text := gaveUpText(d, err, d.Context); !strings.Contains(text, "may or may not have been sent") || strings.Contains(text, "whatsapp.zap.sent") {
+		t.Errorf("told, by a number that doesn't tell what it sent: %s", text)
+	}
+	tells := d
+	tells.Kinds = []string{"message", "sent"}
+	if text := gaveUpText(tells, err, d.Context); !strings.Contains(text, "an event whatsapp.zap.sent with it comes") {
 		t.Errorf("told: %s", text)
 	}
 	if text := gaveUpText(d, Mistake("no"), d.Context); !strings.Contains(text, "was NOT sent") {

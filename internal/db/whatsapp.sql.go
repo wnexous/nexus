@@ -123,14 +123,14 @@ func (q *Queries) DeleteWhatsapp(ctx context.Context, slug string) (int64, error
 }
 
 const dueWhatsappSends = `-- name: DueWhatsappSends :many
-SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, w.slug, w.token, i.url, i.api_key
+SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, w.slug, w.token, w.kinds, i.url, i.api_key
 FROM whatsapp_deliveries d
 JOIN events e ON e.id = d.event_id
 JOIN whatsapps w ON w.slug = d.whatsapp_slug
 JOIN integrations i ON i.slug = w.integration
 WHERE d.status = 'new' AND (d.retry_at IS NULL OR d.retry_at <= now())
 ORDER BY e.seq
-LIMIT 20
+LIMIT 200
 `
 
 type DueWhatsappSendsRow struct {
@@ -141,6 +141,7 @@ type DueWhatsappSendsRow struct {
 	Source    string   `json:"source"`
 	Slug      string   `json:"slug"`
 	Token     string   `json:"token"`
+	Kinds     []string `json:"kinds"`
 	Url       string   `json:"url"`
 	ApiKey    string   `json:"api_key"`
 }
@@ -163,6 +164,7 @@ func (q *Queries) DueWhatsappSends(ctx context.Context) ([]DueWhatsappSendsRow, 
 			&i.Source,
 			&i.Slug,
 			&i.Token,
+			&i.Kinds,
 			&i.Url,
 			&i.ApiKey,
 		); err != nil {

@@ -55,14 +55,14 @@ UPDATE whatsapps SET connected = @connected WHERE slug = @slug;
 
 -- name: DueWhatsappSends :many
 -- Events to send, with their number and its server, oldest first.
-SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, w.slug, w.token, i.url, i.api_key
+SELECT d.event_id, d.attempts, e.context, e.parent_ids, e.source, w.slug, w.token, w.kinds, i.url, i.api_key
 FROM whatsapp_deliveries d
 JOIN events e ON e.id = d.event_id
 JOIN whatsapps w ON w.slug = d.whatsapp_slug
 JOIN integrations i ON i.slug = w.integration
 WHERE d.status = 'new' AND (d.retry_at IS NULL OR d.retry_at <= now())
 ORDER BY e.seq
-LIMIT 20;
+LIMIT 200;
 
 -- name: WhatsappSent :exec
 UPDATE whatsapp_deliveries SET status = 'done', reason = @reason, retry_at = NULL, updated_at = now()
