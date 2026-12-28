@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -299,10 +300,16 @@ func (x *Index) embedMissing(ctx context.Context, q *db.Queries) error {
 			texts[i] = m.Header + "\n\n" + m.Body
 		}
 		vecs, err := x.Embed.Embed(ctx, texts, false)
-		if err != nil {
+		if errors.Is(err, embed.ErrRefused) {
+			vecs, err = embed.Each(ctx, x.Embed, texts)
+		}
+		if err != nil && !slices.ContainsFunc(vecs, func(v []float32) bool { return v != nil }) {
 			return err // the passages are found by words meanwhile
 		}
 		for i, m := range missing {
+			if vecs[i] == nil {
+				continue
+			}
 			if err := q.AddVector(ctx, db.AddVectorParams{Hash: m.Hash, Model: x.Embed.Model(), Vec: pack(vecs[i])}); err != nil {
 				return err
 			}

@@ -686,6 +686,26 @@ func KeepLimit(ctx context.Context, q *db.Queries, provider string, l claude.Lim
 	return q.SetLimit(ctx, set)
 }
 
+// refusal is what went wrong with a call to the model, by the name the engine
+// gives it and what it says of it; nil for what is no refusal.
+func refusal(name, says string) error {
+	text := "the model's provider answered " + name
+	switch name {
+	case "rate_limit":
+		return &llm.StatusError{Status: "429 rate limit (the plan's or the key's limit was reached)", Code: http.StatusTooManyRequests, Body: text}
+	case "overloaded", "server_error", "unreachable":
+		// Claude Code has one name for its servers failing and for not reaching them.
+		if name == "unreachable" || strings.Contains(says, "Can't reach the API server") {
+			return &llm.StatusError{Status: "no connection", Code: http.StatusServiceUnavailable,
+				Body: "the model's provider can't be reached: the server of Nexus's engines may be without internet"}
+		}
+		return &llm.StatusError{Status: "529 " + name, Code: 529, Body: text}
+	case "max_output_tokens", "unknown":
+		return nil
+	}
+	return errors.New(text + ": check the provider's token or key, and its account")
+}
+
 // assistant keeps what the model said and called, and counts the call to it.
 func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 	run := d.run
@@ -701,15 +721,12 @@ func (d *driven) assistant(ctx context.Context, m sdkMessage) error {
 	}
 	if m.Error != "" {
 		// The model's account or its servers refused: some of it passes.
-		text := "the model's provider answered " + m.Error
-		switch m.Error {
-		case "rate_limit":
-			return &llm.StatusError{Status: "429 rate limit (the plan's or the key's limit was reached)", Code: http.StatusTooManyRequests, Body: text}
-		case "overloaded", "server_error":
-			return &llm.StatusError{Status: "529 " + m.Error, Code: 529, Body: text}
-		case "max_output_tokens", "unknown":
-		default:
-			return errors.New(text + ": check the provider's token or key, and its account")
+		var says strings.Builder
+		for _, b := range blocks {
+			says.WriteString(b.Text)
+		}
+		if err := refusal(m.Error, says.String()); err != nil {
+			return err
 		}
 	}
 	var text []string

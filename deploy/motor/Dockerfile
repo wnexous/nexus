@@ -51,13 +51,13 @@ ADD https://registry.npmjs.org/@opencode/sdk/latest /tmp/newest/opencode.json
 RUN mkdir /app/opencode && cd /app/opencode && echo '{"private":true,"type":"module"}' > package.json \
  && npm install --omit=dev --no-audit --no-fund @opencode/sdk@latest \
  && npm cache clean --force && rm -rf /tmp/newest
-COPY deploy/motor/opencode.mjs ./opencode/
+COPY deploy/motor/opencode.mjs deploy/motor/network.mjs ./opencode/
 # Antigravity is Google's agy command, a program of its own: the newest
 # there is, as its installer takes it, checked against the manifest's sum.
 COPY deploy/motor/install-agy.mjs /tmp/
 ADD https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json /tmp/newest/agy.json
 RUN node /tmp/install-agy.mjs /tmp/newest/agy.json /app/antigravity && rm -rf /tmp/newest /tmp/install-agy.mjs
-COPY deploy/motor/server.mjs deploy/motor/codex.mjs deploy/motor/antigravity.mjs deploy/motor/claude-account.mjs ./
+COPY deploy/motor/server.mjs deploy/motor/codex.mjs deploy/motor/antigravity.mjs deploy/motor/claude-account.mjs deploy/motor/network.mjs ./
 USER 10001
 ENV NODE_ENV=production TZ=America/Sao_Paulo NEXUS_ENGINE_PORT=9444 NEXUS_ENGINE_DATA=/data
 VOLUME /data

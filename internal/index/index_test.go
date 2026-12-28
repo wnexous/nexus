@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -123,4 +124,48 @@ func TestWatchDropsEmpty(t *testing.T) {
 	if _, ok := x.Watch().(interface{ DropEmpty(context.Context, string) }); !ok {
 		t.Error("the watched store hides DropEmpty")
 	}
+}
+
+// A passage that the model finds too long doesn't keep the others without a
+// vector: it has one of its beginning.
+func TestTooLongForTheModel(t *testing.T) {
+	pool := dbtest.New(t)
+	x := New(pool, &files.Memory{}, embed.Fake{Most: 900})
+	store := x.Watch()
+	put(t, store, "files/longo.md", "# Receita\n\nbolo de cenoura "+strings.Repeat("xis ", 400), "ana")
+	for i := range 12 {
+		put(t, store, fmt.Sprintf("files/curto-%d.md", i), fmt.Sprintf("# Curto\n\nnota de número %d", i), "ana")
+	}
+	if err := x.Catch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := x.Status(ctx); err != nil || status.Chunks < 13 || status.WithVector != status.Chunks {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
+	// One that it refuses even short has none, and the rest still do.
+	x = New(pool, &files.Memory{}, refuses{word: "proibido"})
+	store = x.Watch()
+	put(t, store, "files/proibido.md", "proibido", "ana")
+	put(t, store, "files/aceito.md", "aceito", "ana")
+	if err := x.Catch(ctx); !errors.Is(err, embed.ErrRefused) {
+		t.Errorf("a refused passage is told as %v", err)
+	}
+	if status, err := x.Status(ctx); err != nil || status.WithVector != status.Chunks-1 {
+		t.Errorf("with one refused: %+v, %v", status, err)
+	}
+}
+
+// refuses is a model that takes no text with a word.
+type refuses struct {
+	embed.Fake
+	word string
+}
+
+func (r refuses) Embed(ctx context.Context, texts []string, query bool) ([][]float32, error) {
+	for _, t := range texts {
+		if strings.Contains(t, r.word) {
+			return nil, fmt.Errorf("%w: %s", embed.ErrRefused, r.word)
+		}
+	}
+	return r.Fake.Embed(ctx, texts, query)
 }

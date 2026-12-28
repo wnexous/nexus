@@ -13,6 +13,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -24,6 +25,35 @@ type Embedder interface {
 	Embed(ctx context.Context, texts []string, query bool) ([][]float32, error)
 	// Model names the model: vectors of different models can't be compared.
 	Model() string
+}
+
+// ErrRefused is the model taking none of the texts it got: one that is too
+// long is enough.
+var ErrRefused = errors.New("the texts were refused")
+
+// Each makes the vectors of passages, when the model refuses them together:
+// one at a time, and of one that is too long, its beginning. A passage that
+// is refused even short has none, and is told in the error.
+func Each(ctx context.Context, e Embedder, texts []string) ([][]float32, error) {
+	vecs := make([][]float32, len(texts))
+	var failed error
+	for i, text := range texts {
+		for runes := []rune(text); ; runes = runes[:len(runes)/2] {
+			got, err := e.Embed(ctx, []string{string(runes)}, false)
+			if err == nil {
+				vecs[i] = got[0]
+				break
+			}
+			if !errors.Is(err, ErrRefused) {
+				return vecs, err
+			}
+			if len(runes) < 200 {
+				failed = err
+				break
+			}
+		}
+	}
+	return vecs, failed
 }
 
 // Client is an Embedder that asks a server.
@@ -95,7 +125,12 @@ func (c *Client) Embed(ctx context.Context, texts []string, query bool) ([][]flo
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		return nil, fmt.Errorf("embeddings: %s: %s", resp.Status, bytes.TrimSpace(msg))
+		err := fmt.Errorf("embeddings: %s: %s", resp.Status, bytes.TrimSpace(msg))
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusInternalServerError: // llama.cpp says 500 of a text too long
+			err = fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		return nil, err
 	}
 	var out struct {
 		Data []struct {
@@ -149,13 +184,19 @@ func Dot(a, b []float32) float32 {
 
 // Fake is an Embedder for tests: a text's vector has its words, so texts
 // with words in common are close. It knows nothing of meaning.
-type Fake struct{ Err error }
+type Fake struct {
+	Err  error
+	Most int // the longest text it takes, in bytes; 0 for any
+}
 
 func (Fake) Model() string { return "fake" }
 
 func (f Fake) Embed(_ context.Context, texts []string, _ bool) ([][]float32, error) {
 	if f.Err != nil {
 		return nil, f.Err
+	}
+	if f.Most > 0 && slices.ContainsFunc(texts, func(t string) bool { return len(t) > f.Most }) {
+		return nil, fmt.Errorf("%w: too long", ErrRefused)
 	}
 	vecs := make([][]float32, len(texts))
 	for i, text := range texts {

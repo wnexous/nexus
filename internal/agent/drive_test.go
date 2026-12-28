@@ -1075,3 +1075,27 @@ func TestDriveSameCall(t *testing.T) {
 		t.Errorf("the same call in %d replies: %s, %s", sameStop, status, reason)
 	}
 }
+
+// A turn waits for what passes, and says which it is: a server that failed
+// isn't a machine without internet.
+func TestRefusal(t *testing.T) {
+	for _, c := range []struct {
+		name, says, want string
+		passes           bool
+	}{
+		{"server_error", "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)", "no connection", true},
+		{"unreachable", "", "no connection", true},
+		{"server_error", "API Error: 500 Internal server error", "529 server_error", true},
+		{"overloaded", "", "529 overloaded", true},
+		{"rate_limit", "", "429 rate limit", true},
+		{"authentication_failed", "", "check the provider's token or key", false},
+	} {
+		err := refusal(c.name, c.says)
+		if err == nil || !strings.Contains(err.Error(), c.want) || llm.Passing(err) != c.passes {
+			t.Errorf("%s, %q: %v", c.name, c.says, err)
+		}
+	}
+	if err := refusal("max_output_tokens", ""); err != nil {
+		t.Errorf("what isn't a refusal: %v", err)
+	}
+}

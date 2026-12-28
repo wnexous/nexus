@@ -21,6 +21,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Codex } from '@openai/codex-sdk'
+import { cut } from './network.mjs'
 
 const data = process.env.NEXUS_ENGINE_DATA ?? '/data'
 const sdkDir = dirname(fileURLToPath(import.meta.resolve('@openai/codex-sdk')))
@@ -124,6 +125,7 @@ export async function codexModels() {
 // it passes, and the turn then waits and tries again.
 function why(text) {
   if (/usage limit|rate limit|too many requests|\b429\b|quota/i.test(text)) return 'rate_limit'
+  if (cut(text)) return 'unreachable'
   if (/\b5\d\d\b|overloaded|stream disconnected|timed? ?out|connection (reset|closed|refused)|temporarily/i.test(text)) return 'server_error'
   return ''
 }

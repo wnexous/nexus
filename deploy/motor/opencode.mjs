@@ -17,6 +17,7 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cut } from './network.mjs'
 
 const data = process.env.NEXUS_ENGINE_DATA ?? '/data'
 const root = join(data, 'opencode')
@@ -367,7 +368,8 @@ export function opencodeRun(ws) {
           const text = `${error.type ?? 'error'}: ${error.message ?? ''}${error.response?.body ? ' ' + String(error.response.body).slice(0, 600) : ''}`.trim()
           // What passes is told as the Claude Agent SDK tells it: Nexus then waits and tries again.
           if (error.type === 'provider.rate-limit') message({ ...assistant('refused', []), error: 'rate_limit' })
-          else if (error.type === 'provider.internal') message({ ...assistant('refused', []), error: 'server_error' })
+          else if (cut(text)) message({ ...assistant('refused', []), error: 'unreachable' })
+          else if (error.type === 'provider.internal' || error.type === 'provider.transport') message({ ...assistant('refused', []), error: 'server_error' })
           else result('error_during_execution', [text], typeof error.status === 'number' ? error.status : undefined)
           finish()
           break

@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { cut, online } from './network.mjs'
 
 const data = process.env.NEXUS_ENGINE_DATA ?? '/data'
 // The command, which the image installs; another for whoever tests the motor.
@@ -308,6 +309,7 @@ const listening = new Promise((ready) => tools.listen(0, '127.0.0.1', () => read
 // it passes, and the turn then waits and tries again.
 function why(text) {
   if (/quota|rate.?limit|resource.?exhausted|too many requests|\b429\b|usage limit/i.test(text)) return 'rate_limit'
+  if (cut(text)) return 'unreachable'
   if (/\b5\d\d\b|overloaded|unavailable|timed? ?out|connection (reset|closed|refused)|temporarily/i.test(text)) return 'server_error'
   return ''
 }
@@ -537,7 +539,11 @@ export function antigravityRun(ws) {
     }
     busy = true
     go(waiting.splice(0))
-      .catch((error) => {
+      .catch(async (error) => {
+        // Off the internet, agy can't renew its sign-in and says it has none.
+        if (cut(String(error?.message)) || (unsigned(error) && !(await online('oauth2.googleapis.com')))) {
+          return send({ type: 'message', message: { ...assistant('refused', []), error: 'unreachable' } })
+        }
         if (unsigned(error)) return fail(new Error('the provider is not signed in to Google: sign in again on the Providers page'))
         fail(error)
       })
