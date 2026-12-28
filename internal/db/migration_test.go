@@ -600,3 +600,47 @@ func TestEnglishTypesMigration(t *testing.T) {
 		t.Errorf("kinds = %q", kinds)
 	}
 }
+
+// The page goes from the events that gave a browser's tab back, and nothing
+// else does, in them or in the others.
+func TestReturnedPagesMigration(t *testing.T) {
+	pool := dbtest.New(t)
+	conn := stdlib.OpenDBFromPool(pool)
+	defer conn.Close()
+	migrations, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.DownTo(ctx, 89); err != nil {
+		t.Fatal(err)
+	}
+	const rest = `{"tab": 2, "note": "the \"page\" is open", "what": "Ana is done", "browser": "loja", "the_owner": {"typed": 1}}`
+	cases := []struct{ kind, before, after string }{
+		{"browser.loja.returned", `{"browser":"loja","note":"the \"page\" is open","page":"Name\n[1] field \"123\"","tab":2,"the_owner":{"typed":1},"what":"Ana is done"}`, rest},
+		{"browser.loja.returned", `{"browser":"loja","page":"a \u0000 and \\u0000 123"}`, `{"browser": "loja"}`},
+		{"browser.loja.returned", `{"browser":"loja","note":"the \"page\" is open"}`, `{"browser":"loja","note":"the \"page\" is open"}`},
+		{"browser.loja.returned", `{"browser":"loja","tab":3}`, `{"browser":"loja","tab":3}`},
+		{"browser.loja.returned", `not JSON "page"`, `not JSON "page"`},
+		{"browser.loja.returned", `"page"`, `"page"`},
+		{"browser.loja.declined", `{"page":"123"}`, `{"page":"123"}`},
+		{"chat", `{"page":"123"}`, `{"page":"123"}`},
+	}
+	for _, c := range cases {
+		if _, err := pool.Exec(ctx, "INSERT INTO events (event_type, context, source, status) VALUES ($1, $2, 'user', 'done')", c.kind, c.before); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := migrations.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, "SELECT context FROM events ORDER BY seq")
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(got) != len(cases) {
+		t.Fatalf("%d events, %v", len(got), err)
+	}
+	for i, c := range cases {
+		if got[i] != c.after {
+			t.Errorf("%s %s\n got %s\nwant %s", c.kind, c.before, got[i], c.after)
+		}
+	}
+}
