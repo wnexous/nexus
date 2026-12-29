@@ -7,6 +7,7 @@ import { Picture } from '@/components/viewer'
 import { type Pending, pending, type Sent, typeOf } from '@/lib/attachments'
 import { t } from '@/lib/i18n'
 import { rawURL, saveFile } from '@/lib/viewer'
+import { fileSize, type Upload, useUploads } from '@/lib/uploads'
 import { cn } from '@/lib/utils'
 
 // How the chat shows files: in a message, waiting to be sent, and while a
@@ -37,7 +38,7 @@ export function Attachment({ file }: { file: Sent }) {
     <>
       <FileText className="size-4 shrink-0" />
       <span className="truncate">{name}</span>
-      {file.file_size ? <span className="shrink-0 text-xs text-muted-foreground">{size(file.file_size)}</span> : null}
+      {file.file_size ? <span className="shrink-0 text-xs text-muted-foreground">{fileSize(file.file_size)}</span> : null}
     </>
   )
   // Text is read in Files; what Nexus doesn't show is saved.
@@ -58,14 +59,17 @@ export function Attachment({ file }: { file: Sent }) {
 
 const isText = (path: string, type: string) => type.startsWith('text/') || /\.(md|txt|csv|json|log|ya?ml|toml|xml|html?|css|jsx?|tsx?|py|go|sh|sql)$/i.test(path)
 
-function size(bytes: number) {
-  return bytes >= 1 << 20 ? (bytes / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB'
-}
-
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+// Went is how much of a file went, once it goes.
+function Went({ upload }: { upload?: Upload }) {
+  if (!upload) return null
+  return <span className="shrink-0 tabular-nums text-paper-dim">{Math.floor((100 * upload.sent) / upload.size)}%</span>
+}
 
 // Chips are the files waiting to go, each with a way out.
 export function Chips({ list, onRemove }: { list: Pending[]; onRemove: (id: string) => void }) {
+  const uploads = useUploads()
   if (list.length === 0) return null
   return (
     <ul data-unsent className="flex flex-wrap gap-1.5" aria-label={t('Files to send')}>
@@ -79,6 +83,7 @@ export function Chips({ list, onRemove }: { list: Pending[]; onRemove: (id: stri
             <FileText className="size-4 shrink-0 text-paper-dim" />
           )}
           <span className="min-w-0 flex-1 truncate">{p.seconds !== undefined ? t('Voice message {time}', { time: clock(p.seconds) }) : p.name}</span>
+          <Went upload={uploads.find((u) => u.id === p.id)} />
           <IconButton label={t('Remove {name}', { name: p.name })} icon={X} className="size-7" onClick={() => onRemove(p.id)} />
         </li>
       ))}

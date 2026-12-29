@@ -113,7 +113,7 @@ function About() {
       <p>
         <strong>{t('Limits.')}</strong>{' '}
         {t(
-          'Each text file can be up to 100 KB, and a file of any type up to 20 MB. Search finds files by what they say, in chunks of up to about 1,200 characters, and agents use the same search (tool fs_search). Left out of search: what is not text, the folder files/tmp/, names that look like secrets, files over 1 MB and data (.json, .csv, .log) over 20 KB.',
+          'Each text file can be up to 100 KB, and a file of any type up to 5 GB. Search finds files by what they say, in chunks of up to about 1,200 characters, and agents use the same search (tool fs_search). Left out of search: what is not text, the folder files/tmp/, names that look like secrets, files over 1 MB and data (.json, .csv, .log) over 20 KB.',
         )}
       </p>
     </>

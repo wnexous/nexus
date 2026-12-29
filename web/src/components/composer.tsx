@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { type Pending, pending, send } from '@/lib/attachments'
 import { t } from '@/lib/i18n'
 import { keepKept, readKept } from '@/lib/kept'
+import { cancelUpload } from '@/lib/uploads'
 import { cn } from '@/lib/utils'
 
 // Where a person writes a message, the same in the chat and in a question:
@@ -52,17 +53,19 @@ export function useDraft(key: string) {
     files,
     add,
     push: (p: Pending) => setFiles((was) => [...was, p]),
-    remove: (id: string) =>
+    remove: (id: string) => {
+      cancelUpload(id) // if it is on its way
       setFiles((was) =>
         was.filter((p) => {
           if (p.id === id) URL.revokeObjectURL(p.preview)
           return p.id !== id
         }),
-      ),
+      )
+    },
     // The files go to Arquivos first, and the message names them.
     keep: async () => {
       const sent = []
-      for (const p of files) sent.push(await send(p))
+      for (const p of files) sent.push((p.sent ??= await send(p)))
       return sent
     },
     // Once it was sent, even if the conversation was left meanwhile.

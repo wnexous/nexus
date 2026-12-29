@@ -798,11 +798,16 @@ func (s *Server) writeFile(_ http.ResponseWriter, r *http.Request) (any, error) 
 
 // uploadFile keeps a file of any kind, sent as it is in the body: media,
 // which the JSON of writeFile can't carry. It replaces the file at that path.
+// With ?upload and ?part it is a part of a larger one, which beginUpload
+// started.
 func (s *Server) uploadFile(_ http.ResponseWriter, r *http.Request) (any, error) {
-	data, err := io.ReadAll(r.Body)
+	// All of it at once, and not a buffer that doubles as it comes.
+	body := bytes.NewBuffer(make([]byte, 0, min(max(r.ContentLength, 0), files.MaxMedia)+bytes.MinRead))
+	_, err := body.ReadFrom(r.Body)
+	data := body.Bytes()
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) || len(data) > files.MaxMedia {
-		return nil, fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("the file has more than %d bytes, the most a file may have", files.MaxMedia))
+		return nil, fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("the body has more than %d bytes, the most that goes at once: send the file in parts, as POST /api/uploads/{path} starts", files.MaxMedia))
 	} else if err != nil {
 		return nil, fail(http.StatusBadRequest, "reading the file: "+err.Error())
 	}
@@ -810,8 +815,39 @@ func (s *Server) uploadFile(_ http.ResponseWriter, r *http.Request) (any, error)
 		return nil, fail(http.StatusBadRequest, "the body is empty: send the file's bytes as the body")
 	}
 	path := r.PathValue("path")
+	if upload := r.URL.Query().Get("upload"); upload != "" {
+		part, err := strconv.Atoi(r.URL.Query().Get("part"))
+		if err != nil {
+			return nil, fail(http.StatusBadRequest, "part is the number of the part, from 1")
+		}
+		return map[string]any{"part": part, "size": len(data)}, s.filesFor(r).Part(r.Context(), path, upload, part, data)
+	}
 	version, err := s.filesFor(r).Save(r.Context(), path, data, files.TypeOf(path, data))
 	return map[string]any{"path": path, "version": version, "size": len(data)}, err
+}
+
+// beginUpload starts a file that is sent in parts, or, with the upload it
+// answered, makes the file of the parts that were sent.
+func (s *Server) beginUpload(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Size   int64  `json:"size"`
+		Upload string `json:"upload"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	path := r.PathValue("path")
+	if in.Upload != "" {
+		version, err := s.filesFor(r).Finish(r.Context(), path, in.Upload, in.Size)
+		return map[string]any{"path": path, "version": version, "size": in.Size}, err
+	}
+	upload, err := s.filesFor(r).Begin(r.Context(), path, in.Size)
+	return map[string]any{"upload": upload, "part_size": files.PartSize}, err
+}
+
+// abandonUpload forgets an upload in parts, and what was sent of it.
+func (s *Server) abandonUpload(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return nil, s.filesFor(r).Abandon(r.Context(), r.PathValue("path"), r.URL.Query().Get("upload"))
 }
 
 // moveFile takes a file to another path, or a folder, ending in /, with all

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -113,7 +115,65 @@ func (s *S3) Open(ctx context.Context, path string) (Reader, error) {
 	} else if err != nil {
 		return Reader{}, err
 	}
-	return Reader{ReadCloser: out.Body, Size: aws.ToInt64(out.ContentLength), Type: aws.ToString(out.ContentType)}, nil
+	size := aws.ToInt64(out.ContentLength)
+	return Reader{&object{ctx: ctx, s: s, path: path, version: out.ETag, size: size, body: out.Body}, size, aws.ToString(out.ContentType)}, nil
+}
+
+// object reads a file from anywhere in it: it asks for the rest again from
+// where it is taken to, if that isn't where it is.
+type object struct {
+	ctx     context.Context
+	s       *S3
+	path    string
+	version *string
+	size    int64
+	body    io.ReadCloser // nil until it is read again
+	at      int64         // where body is
+	next    int64         // where to read
+}
+
+func (o *object) Read(p []byte) (int, error) {
+	if o.next >= o.size {
+		return 0, io.EOF
+	}
+	if o.body == nil || o.at != o.next {
+		o.Close()
+		out, err := o.s.client.GetObject(o.ctx, &s3.GetObjectInput{
+			Bucket: &o.s.bucket, Key: &o.path, Range: aws.String(fmt.Sprintf("bytes=%d-", o.next)),
+			IfMatch: o.version, // not half of a file and half of another
+		})
+		if err != nil {
+			return 0, err
+		}
+		o.body, o.at = out.Body, o.next
+	}
+	n, err := o.body.Read(p)
+	o.at += int64(n)
+	o.next = o.at
+	return n, err
+}
+
+func (o *object) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		offset += o.next
+	case io.SeekEnd:
+		offset += o.size
+	}
+	if offset < 0 {
+		return 0, errors.New("before the start of the file")
+	}
+	o.next = offset
+	return offset, nil
+}
+
+func (o *object) Close() error {
+	if o.body == nil {
+		return nil
+	}
+	body := o.body
+	o.body = nil
+	return body.Close()
 }
 
 func (s *S3) Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f File) (string, error) {
@@ -126,6 +186,127 @@ func (s *S3) Write(ctx context.Context, path string, body io.ReadSeeker, size in
 		return "", err
 	}
 	return aws.ToString(out.ETag), nil
+}
+
+// abandonedAfter is how long an upload in parts may take: what is left of an
+// older one is deleted when another begins.
+const abandonedAfter = 24 * time.Hour
+
+func (s *S3) Begin(ctx context.Context, path string, f File) (string, error) {
+	s.tidyUploads(ctx)
+	out, err := s.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+		Bucket: &s.bucket, Key: &path,
+		ContentType: aws.String(cmp.Or(f.Type, "text/plain; charset=utf-8")), // as Put
+		Metadata:    map[string]string{"author": f.Author},
+	})
+	if err != nil {
+		return "", err
+	}
+	return aws.ToString(out.UploadId), nil
+}
+
+// tidyUploads deletes the parts of uploads nobody finished, like those of a
+// page that was closed. What fails is left for the next time.
+func (s *S3) tidyUploads(ctx context.Context) {
+	out, err := s.client.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: &s.bucket})
+	if err != nil {
+		return
+	}
+	for _, u := range out.Uploads {
+		if u.Initiated != nil && time.Since(*u.Initiated) > abandonedAfter {
+			s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &s.bucket, Key: u.Key, UploadId: u.UploadId})
+		}
+	}
+}
+
+func (s *S3) Part(ctx context.Context, path, upload string, number int, data []byte) error {
+	_, err := s.client.UploadPart(ctx, &s3.UploadPartInput{
+		Bucket: &s.bucket, Key: &path, UploadId: &upload, PartNumber: aws.Int32(int32(number)), Body: bytes.NewReader(data),
+	})
+	return uploadError(err)
+}
+
+func (s *S3) Finish(ctx context.Context, path, upload string, size int64) (string, error) {
+	var parts []types.CompletedPart
+	var sizes []int64
+	pages := s3.NewListPartsPaginator(s.client, &s3.ListPartsInput{Bucket: &s.bucket, Key: &path, UploadId: &upload})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return "", uploadError(err)
+		}
+		for _, p := range page.Parts {
+			if n := aws.ToInt32(p.PartNumber); int(n) != len(parts)+1 {
+				return "", mistake("part %d is missing: send it", len(parts)+1)
+			}
+			parts = append(parts, types.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
+			sizes = append(sizes, aws.ToInt64(p.Size))
+		}
+	}
+	if err := whole(sizes, size); err != nil {
+		return "", err
+	}
+	out, err := s.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+		Bucket: &s.bucket, Key: &path, UploadId: &upload, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
+	})
+	if err != nil {
+		return "", uploadError(err)
+	}
+	return aws.ToString(out.ETag), nil
+}
+
+func (s *S3) Abandon(ctx context.Context, path, upload string) error {
+	_, err := s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &s.bucket, Key: &path, UploadId: &upload})
+	return uploadError(err)
+}
+
+func uploadError(err error) error {
+	if code(err) == "NoSuchUpload" {
+		return ErrNoUpload
+	}
+	return err
+}
+
+// Copy holds a file that can be read whole, to write it only if there is
+// none at to; a larger one is copied by the store, after looking.
+func (s *S3) Copy(ctx context.Context, from, to, author string) (string, int64, error) {
+	head, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &from})
+	switch code(err) {
+	case "NotFound", "NoSuchKey":
+		return "", 0, ErrNotFound
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	size := aws.ToInt64(head.ContentLength)
+	if size <= MaxMedia {
+		f, err := s.Get(ctx, from)
+		if err != nil {
+			return "", 0, err
+		}
+		version, err := s.Put(ctx, to, File{Content: f.Content, Author: cmp.Or(author, f.Author), Type: f.Type})
+		return version, int64(len(f.Content)), err
+	}
+	_, err = s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &to})
+	switch code(err) {
+	case "NotFound", "NoSuchKey":
+	case "":
+		if err == nil {
+			err = ErrChanged
+		}
+		return "", 0, err
+	default:
+		return "", 0, err
+	}
+	out, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket: &s.bucket, Key: &to, CopySource: aws.String((&url.URL{Path: s.bucket + "/" + from}).EscapedPath()), CopySourceIfMatch: head.ETag,
+		MetadataDirective: types.MetadataDirectiveReplace, ContentType: head.ContentType,
+		Metadata: map[string]string{"author": cmp.Or(author, head.Metadata["author"])},
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	return aws.ToString(out.CopyObjectResult.ETag), size, nil
 }
 
 func (s *S3) Put(ctx context.Context, path string, f File) (string, error) {

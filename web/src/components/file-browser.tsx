@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, type Dir, type PublicFile } from '@/lib/api'
 import { locale, t, tn } from '@/lib/i18n'
 import { saveFile } from '@/lib/viewer'
+import { Cancelled, fileSize, maxUpload, upload as send, useUploads } from '@/lib/uploads'
 import { cn } from '@/lib/utils'
 import { ask } from '@/components/confirm'
 
@@ -55,12 +56,6 @@ function name(path: string) {
 // parent is the folder a path is in: "" for the top.
 function parent(path: string) {
   return path.replace(/[^/]*\/?$/, '')
-}
-
-function size(bytes: number) {
-  if (bytes < 1000) return `${bytes} B`
-  if (bytes < 1_000_000) return `${(bytes / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} KB`
-  return `${(bytes / 1_000_000).toLocaleString(locale(), { maximumFractionDigits: 1 })} MB`
 }
 
 function time(iso: string) {
@@ -126,22 +121,21 @@ export function FileBrowser(props: {
   const upload = useMutation({
     mutationFn: async ({ picked, to }: { picked: File[]; to: string }) => {
       for (const one of picked) {
-        if (one.size > 20 << 20) throw new Error(t('{name} is over 20 MB, the most a file can have', { name: one.name }))
+        if (one.size > maxUpload) throw new Error(t('{name} is over 5 GB, the most a file can have', { name: one.name }))
       }
+      let sent = 0
       for (const one of picked) {
-        const response = await fetch('/api/uploads/' + (to + one.name).split('/').map(encodeURIComponent).join('/'), { method: 'PUT', body: one })
-        if (!response.ok) {
-          throw new Error(
-            await response.json().then(
-              (e: { error: string }) => `${one.name}: ${e.error}`,
-              () => t('{name}: error {status}', { name: one.name, status: response.status }),
-            ),
-          )
+        try {
+          await send(to + one.name, one, { name: one.name })
+          sent++
+          changed()
+        } catch (e) {
+          if (!(e instanceof Cancelled)) throw new Error(`${one.name}: ${e instanceof Error ? e.message : e}`)
         }
       }
-      return picked.length
+      return sent
     },
-    onSuccess: (n) => toast.success(tn(n, 'File uploaded', '{n} files uploaded')),
+    onSuccess: (n) => n > 0 && toast.success(tn(n, 'File uploaded', '{n} files uploaded')),
     onSettled: changed,
   })
   const act = useMutation({
@@ -285,7 +279,7 @@ export function FileBrowser(props: {
           return ''
         }),
     })
-  const busy = act.isPending || upload.isPending
+  const busy = act.isPending // files go on their own, and don't hold the rest
   return (
     <PlaceContext.Provider value={place}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
@@ -307,10 +301,9 @@ export function FileBrowser(props: {
           <IconButton
             label={t('Upload files to this folder')}
             hint={t(
-              'Uploads files from the computer to this folder, or drag them onto the list: image, video, PDF, anything, up to 20 MB each. Replaces what has the same name.',
+              'Uploads files from the computer to this folder, or drag them onto the list: image, video, PDF, anything, up to 5 GB each. Replaces what has the same name.',
             )}
             icon={Upload}
-            disabled={busy}
             onClick={() => picker.current?.click()}
           />
           <Button variant="outline" onClick={() => setCreating(true)}>
@@ -319,6 +312,7 @@ export function FileBrowser(props: {
         </div>
       </div>
       <Path dir={dir} />
+      <Uploads />
       {creating && <NewFile dir={dir} taken={list.data?.files.map((f) => f.path) ?? []} onClose={() => setCreating(false)} />}
       {asking && <Ask question={asking} onClose={() => setAsking(undefined)} />}
       <div className={cn('grid gap-4', file && !props.narrow && 'lg:grid-cols-2')}>
@@ -384,7 +378,7 @@ export function FileBrowser(props: {
                         </Link>
                       </TableCell>
                       <TableCell className="text-right text-muted-foreground">
-                        {size(f.size)}
+                        {fileSize(f.size)}
                       </TableCell>
                       <TableCell className="hidden text-right text-muted-foreground sm:table-cell">{time(f.modified)}</TableCell>
                       <TableCell className="text-right">
@@ -403,6 +397,37 @@ export function FileBrowser(props: {
         {file && <FileView key={file + params.has('new')} path={file} dir={dir} isNew={params.has('new')} />}
       </div>
     </PlaceContext.Provider>
+  )
+}
+
+// Uploads are the files on their way, each with how much went and a way to
+// give it up. data-unsent keeps the window from being put to rest.
+function Uploads() {
+  const list = useUploads()
+  if (list.length === 0) return null
+  return (
+    <div data-unsent className="glass mb-3 grid gap-2.5 px-3 py-2.5 text-sm">
+      {list.map((u) => {
+        const percent = Math.floor((100 * u.sent) / u.size)
+        return (
+          <div key={u.id} className="flex items-center gap-2">
+            <div className="grid min-w-0 flex-1 gap-1.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate">{u.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {t('{sent} of {size}', { sent: fileSize(u.sent), size: fileSize(u.size) })} · {percent}%
+                </span>
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-ink-3" role="progressbar" aria-label={u.name} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-paper" style={{ width: `${percent}%` }} />
+              </div>
+            </div>
+            <IconButton label={t('Cancel {name}', { name: u.name })} icon={X} onClick={u.cancel} />
+          </div>
+        )
+      })}
+      <p className="text-xs text-muted-foreground">{t('Keep this window open until it ends.')}</p>
+    </div>
   )
 }
 
@@ -708,8 +733,8 @@ function FileView({ path, dir, isNew }: { path: string; dir: string; isNew: bool
           {file.data && <p className="text-xs text-muted-foreground">{t('Last changed by: {name}', { name: file.data.author || t('unknown') })}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {media && <IconButton label={t('Download')} icon={Download} onClick={() => saveFile({ file: path })} />}
-          {draft === undefined && (file.data || media) && (
+          {(media || file.isError) && <IconButton label={t('Download')} icon={Download} onClick={() => saveFile({ file: path })} />}
+          {draft === undefined && (file.data || file.isError || media) && (
             <>
               {file.data && <IconButton label={t('Edit')} icon={Pencil} onClick={() => setDraft(file.data.content)} />}
               <IconButton

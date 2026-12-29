@@ -79,6 +79,22 @@ func (w *watched) Write(ctx context.Context, path string, body io.ReadSeeker, si
 	return version, err
 }
 
+func (w *watched) Finish(ctx context.Context, path, upload string, size int64) (string, error) {
+	version, err := w.Store.Finish(ctx, path, upload, size)
+	if err == nil {
+		w.x.changed(ctx, path, "written "+version, size)
+	}
+	return version, err
+}
+
+func (w *watched) Copy(ctx context.Context, from, to, author string) (string, int64, error) {
+	version, size, err := w.Store.Copy(ctx, from, to, author)
+	if err == nil {
+		w.x.changed(ctx, to, "written "+version, size)
+	}
+	return version, size, err
+}
+
 func (w *watched) Delete(ctx context.Context, path string) error {
 	err := w.Store.Delete(ctx, path)
 	if err == nil {

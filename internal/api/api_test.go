@@ -672,6 +672,31 @@ func TestFiles(t *testing.T) {
 	c.raw("PUT", "/api/uploads/big.bin", strings.Repeat("x", files.MaxMedia+1), 413, nil)
 	c.raw("PUT", "/api/uploads/a%5Cb", "abc", 400, nil)
 
+	// A larger one goes in parts.
+	large := strings.Repeat("0123456789abcdef", files.MaxMedia/16) + "the end"
+	const film = "/api/uploads/files/dnp/A%C3%A7%C3%A3o%201.mp4"
+	var begun struct {
+		Upload   string
+		PartSize int `json:"part_size"`
+	}
+	c.do("POST", film, object{"size": int64(files.MaxUpload) + 1}, 400, nil)
+	c.do("POST", film, object{"size": len(large)}, 200, &begun)
+	query := "?upload=" + begun.Upload + "&part="
+	c.raw("PUT", film+query+"2", large[begun.PartSize:], 200, nil)
+	c.do("POST", film, object{"upload": begun.Upload, "size": len(large)}, 400, nil)
+	c.raw("PUT", film+query+"x", "abc", 400, nil)
+	c.raw("PUT", film+query+"1", large[:begun.PartSize+1], 400, nil)
+	c.raw("PUT", film+query+"1", large[:begun.PartSize], 200, nil)
+	c.do("GET", "/api/files/files/dnp/A%C3%A7%C3%A3o%201.mp4?raw", nil, 404, nil)
+	c.do("POST", film, object{"upload": begun.Upload, "size": len(large)}, 200, &up)
+	if got := c.do("GET", "/api/files/files/dnp/A%C3%A7%C3%A3o%201.mp4?raw", nil, 200, nil); up.Size != len(large) || got != large {
+		t.Errorf("sent in parts %+v, read %d bytes", up, len(got))
+	}
+	c.raw("PUT", film+query+"1", "abc", 404, nil)
+	c.do("POST", film, object{"size": 3}, 200, &begun)
+	c.do("DELETE", film+"?upload="+begun.Upload, nil, 204, nil)
+	c.do("DELETE", film+"?upload="+begun.Upload, nil, 404, nil)
+
 	// A file of any kind moves as it is, to a path that has none.
 	var moved struct{ Path string }
 	c.do("POST", "/api/file-moves", object{"from": "files/binary", "to": "files/tmp/old/binary"}, 200, &moved)

@@ -917,8 +917,9 @@ agent, plugged into agents. files/ has
 the rest, Arquivos: work, deliverables, files/skills/, files/perfis/ (the profiles' photos) and
 files/whatsapp/<slug>/ (the media that arrives on WhatsApp). Nothing is written outside the two
 folders. Everyone reads and writes everywhere else, except an agent in a memory plugged into it to
-read only. A text file has up to 100,000 bytes, and media up to 20 MB, except what an agent brings
-from a server with ssh_download, up to 300 MB. Until 2026-12-15 the folders
+read only. A text file has up to 100,000 bytes to be read and written as text. A file of any kind has
+up to 5 GB, sent in parts; what an agent brings from a server with ssh_download, up to 300 MB; and
+what looks at a file whole, like fs_look, takes up to 20 MB. Until 2026-12-15 the folders
 were agents/, cards/, shared/, skills/ and whatsapp/: Nexus moved them when it started, and an old
 path that isn't found says where it went.
 
@@ -928,8 +929,7 @@ GET /api/files
 
 GET /api/files/{path}
 : {content, author, version}, for a text file. With ?raw, the file as it is, of any kind, like the
-  media that arrives on WhatsApp, of any size: one larger than 20 MB, like a long video, goes as it
-  comes, without ranges. Agents look at images and PDFs with the fs_look tool instead.
+  media that arrives on WhatsApp, of any size and with ranges, as a video player asks. Agents look at images and PDFs with the fs_look tool instead.
 
 PUT /api/files/{path}
 : {content, version}: creates the file with an empty version, or replaces it with the version that
@@ -948,7 +948,20 @@ PUT /api/uploads/{path}
   is kept at that path, replacing the file there, with its type by its name or else its content.
   Answers {path, version, size}. 413 if it is larger. For text that people and agents edit, use
   PUT /api/files/{path}, which checks the version. An agent brings a file from a server with the
-  ssh_download tool: nexus_api sends JSON only.
+  ssh_download tool: nexus_api sends JSON only. With ?upload=<id>&part=<n>, the body is a part of a
+  larger file, as POST /api/uploads/{path} starts one: it answers {part, size}, and one sent again
+  replaces itself.
+
+POST /api/uploads/{path}
+: {size}: starts a file larger than what goes at once, up to 5 GB, and answers {upload, part_size}.
+  Send its parts with PUT, numbered from 1, in any order and some at once, each with part_size bytes
+  but the last, which has the rest. Then {upload, size} makes the file of them, replacing the one at
+  that path, and answers {path, version, size}: 400 says which part is missing. Until then nothing is
+  at the path. 404 if there is no such upload: one left for more than a day is deleted. A restart of
+  Nexus doesn't lose it.
+
+DELETE /api/uploads/{path}
+: Gives up an upload in parts, ?upload=<id>, and deletes what was sent of it.
 
 POST /api/file-moves
 : {from, to}: takes a file of any kind to another path, with its content, author and type. Answers

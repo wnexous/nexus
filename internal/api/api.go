@@ -279,6 +279,8 @@ func (s *Server) routes() []route {
 		{"POST /api/file-copies", s.copyFile, all},
 		{"DELETE /api/folders/{path...}", s.deleteFolder, all},
 		{"PUT /api/uploads/{path...}", s.uploadFile, all},
+		{"POST /api/uploads/{path...}", s.beginUpload, all},
+		{"DELETE /api/uploads/{path...}", s.abandonUpload, all},
 
 		{"GET /api/canvas", s.getCanvas, all},
 		{"POST /api/canvas/items", s.createCanvasItem, all},
@@ -447,6 +449,8 @@ func explain(err error) failure {
 		return failure{http.StatusConflict, phoning.Error()}
 	case errors.As(err, &f):
 		return f
+	case errors.Is(err, files.ErrNoUpload):
+		return failure{http.StatusNotFound, files.ErrNoUpload.Error()}
 	case errors.Is(err, files.ErrNotFound):
 		return failure{http.StatusNotFound, "not found"}
 	case errors.As(err, &mistake):

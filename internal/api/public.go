@@ -1,17 +1,14 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -142,19 +139,8 @@ func (s *Server) publicFile(w http.ResponseWriter, r *http.Request) {
 	serve(w, r, f)
 }
 
-// serve sends a file as it comes. One that can be held whole is served with
-// its ranges, as a video player asks; a bigger one goes from its start.
+// serve sends a file as it comes, with its ranges, as a video player asks.
 func serve(w http.ResponseWriter, r *http.Request, f files.Reader) {
 	defer f.Close()
-	if f.Size <= files.MaxMedia {
-		content, err := io.ReadAll(io.LimitReader(f, files.MaxMedia+1))
-		if err == nil {
-			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(content))
-		}
-		return
-	}
-	w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
-	if r.Method != http.MethodHead {
-		io.Copy(w, f)
-	}
+	http.ServeContent(w, r, "", time.Time{}, f)
 }

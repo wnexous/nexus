@@ -1,9 +1,11 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -74,12 +76,128 @@ func TestS3(t *testing.T) {
 		}
 	}
 	testStore(t, store)
+	// An upload nobody finished goes when it is old: not one of now.
+	left, err := store.Begin(ctx, "files/left.bin", File{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.tidyUploads(ctx)
+	if err := store.Part(ctx, "files/left.bin", left, 1, []byte("x")); err != nil {
+		t.Errorf("an upload of now is gone: %v", err)
+	}
+	list, err := store.client.ListMultipartUploads(ctx, &s3api.ListMultipartUploadsInput{Bucket: &store.bucket})
+	if err != nil || len(list.Uploads) != 1 || time.Since(aws.ToTime(list.Uploads[0].Initiated)) > time.Minute {
+		t.Errorf("uploads there are = %+v, %v", list, err)
+	}
 	if _, err := NewS3(ctx, config[0], bucket, config[1], "wrong"); err == nil {
 		t.Error("connected with a wrong key")
 	}
 }
 
+// testLarge sends a file in parts, larger than what is read whole, reads it
+// from its middle, copies it and moves it.
+func testLarge(t *testing.T, store Store) {
+	f := Files{Store: store, Agent: "ana"}
+	const path = "files/grandes/vídeo 1.mp4"
+	content := make([]byte, PartSize*2+1234)
+	for i := range content {
+		content[i] = byte(i * 7 >> 8)
+	}
+	size := int64(len(content))
+	upload, err := f.Begin(ctx, path, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(n int) {
+		t.Helper()
+		if err := f.Part(ctx, path, upload, n, content[(n-1)*PartSize:min(n*PartSize, len(content))]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(3)
+	send(1)
+	if _, err := f.Finish(ctx, path, upload, size); !isMistake(err) || !strings.Contains(err.Error(), "part 2") {
+		t.Errorf("finished without part 2: %v", err)
+	}
+	send(2)
+	send(2) // again, as after an answer that was lost
+	if _, err := f.Finish(ctx, path, upload, size+1); !isMistake(err) {
+		t.Errorf("finished with a byte missing: %v", err)
+	}
+	if _, err := f.Open(ctx, path); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a file is there before it is finished: %v", err)
+	}
+	if _, err := f.Finish(ctx, path, upload, size); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Part(ctx, path, upload, 1, content[:9]); !errors.Is(err, ErrNoUpload) || !isMistake(err) {
+		t.Errorf("a part of what is finished: %v", err)
+	}
+	same := func(path string) {
+		t.Helper()
+		r, err := f.Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		if r.Size != size || r.Type != "video/mp4" {
+			t.Errorf("%s has %d bytes, of type %s", path, r.Size, r.Type)
+		}
+		for _, at := range []int64{0, PartSize - 5, size - 10, 3} {
+			got := make([]byte, 10)
+			if _, err := r.Seek(at, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.ReadFull(r, got); err != nil || !bytes.Equal(got, content[at:at+10]) {
+				t.Errorf("%s at %d = %v, %v", path, at, got, err)
+			}
+		}
+		r.Seek(0, io.SeekStart)
+		if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, content) {
+			t.Errorf("%s read whole has %d bytes, %v", path, len(got), err)
+		}
+	}
+	same(path)
+	if _, err := f.Copy(ctx, path, "files/grandes/cópia+1.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	same("files/grandes/cópia+1.mp4")
+	if _, err := f.Copy(ctx, path, "files/grandes/cópia+1.mp4"); !isMistake(err) || !strings.Contains(err.Error(), "already") {
+		t.Errorf("a copy over a file: %v", err)
+	}
+	if _, err := f.Move(ctx, path, "files/grandes/b.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	same("files/grandes/b.mp4")
+	if _, err := f.Open(ctx, path); !errors.Is(err, ErrNotFound) {
+		t.Errorf("what moved is still there: %v", err)
+	}
+
+	gone, err := f.Begin(ctx, path, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Abandon(ctx, path, gone); err != nil {
+		t.Error(err)
+	}
+	if err := f.Part(ctx, path, gone, 1, []byte("12345")); !errors.Is(err, ErrNoUpload) {
+		t.Errorf("a part of what was abandoned: %v", err)
+	}
+	for _, size := range []int64{0, -1, MaxUpload + 1} {
+		if _, err := f.Begin(ctx, path, size); !isMistake(err) {
+			t.Errorf("began a file of %d bytes: %v", size, err)
+		}
+	}
+	if _, err := f.Begin(ctx, "outside.bin", 5); !isMistake(err) {
+		t.Errorf("began outside the folders: %v", err)
+	}
+	if _, err := f.DeleteFolder(ctx, "files/grandes/"); err != nil {
+		t.Error(err)
+	}
+}
+
 func testStore(t *testing.T, store Store) {
+	testLarge(t, store)
 	// A folder whose files are all deleted is gone: it isn't listed empty.
 	f := Files{Store: store, Agent: "ana"}
 	for _, p := range []string{"files/pasta/a/b/x.md", "files/pasta/a/y.md", "files/pasta/z.md"} {

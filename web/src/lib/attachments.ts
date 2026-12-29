@@ -1,15 +1,15 @@
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { Cancelled, maxUpload, upload } from '@/lib/uploads'
 
 // What the chat sends besides text: files of any kind, kept in Arquivos
 // first, under files/chat/<date>/, and named in the event, for the agents to
 // look at with their fs tools. A voice message goes with what it says.
 
-export const maxUpload = 20 << 20 // what /api/uploads takes
-
-// Pending is a file chosen, pasted, dropped or recorded, not sent yet.
-export type Pending = { id: string; blob: Blob; name: string; type: string; preview: string; seconds?: number }
+// Pending is a file chosen, pasted, dropped or recorded, not sent yet: sent
+// is set if it is in the files and the message that names it didn't go.
+export type Pending = { id: string; blob: Blob; name: string; type: string; preview: string; seconds?: number; sent?: Sent }
 
 // Sent is a file as an event names it: its path in the files, and what
 // helps to show it and to use it.
@@ -25,7 +25,7 @@ export type Sent = {
 
 export function pending(blob: Blob, name: string, seconds?: number): Pending | null {
   if (blob.size > maxUpload) {
-    toast.error(t('{name} is over 20 MB, the most a file can have', { name }))
+    toast.error(t('{name} is over 5 GB, the most a file can have', { name }))
     return null
   }
   const type = blob.type || typeOf(name)
@@ -56,16 +56,10 @@ const safe = (name: string) =>
 export async function send(p: Pending): Promise<Sent> {
   const day = new Date().toLocaleDateString('sv-SE') // 2026-12-18
   const path = `files/chat/${day}/${crypto.randomUUID().slice(0, 8)}-${safe(p.name)}`
-  const response = await fetch('/api/uploads/' + path.split('/').map(encodeURIComponent).join('/'), {
-    method: 'PUT',
-    body: p.blob,
-    headers: p.type ? { 'Content-Type': p.type } : undefined,
-  })
-  if (!response.ok) {
-    const why = await response.json().then(
-      (e: { error: string }) => e.error,
-      () => t('Error {status}', { status: response.status }),
-    )
+  try {
+    await upload(path, p.blob, { id: p.id, name: p.name })
+  } catch (e) {
+    const why = e instanceof Cancelled ? t('the upload was cancelled') : e instanceof Error ? e.message : String(e)
     throw new Error(t("{name} wasn't sent: {why}", { name: p.name, why }))
   }
   const out: Sent = { file: path, name: p.name, file_type: p.type || undefined, file_size: p.blob.size }

@@ -29,6 +29,11 @@ const (
 	// MaxLarge is the largest file kept as it comes, without holding it
 	// whole: a long video brought from a server.
 	MaxLarge = 300 << 20
+	// MaxUpload is the largest file a person sends, in parts of PartSize:
+	// what comes before Nexus may refuse a long body, as Cloudflare does
+	// from 100 MB on.
+	MaxUpload = 5 << 30
+	PartSize  = 16 << 20
 	// MaxList is the most files a list shows.
 	MaxList = 500
 	// appendTries is how many times to append while others change the file.
@@ -66,6 +71,7 @@ func moved(name string) string {
 var (
 	ErrNotFound = errors.New("there is no such file")
 	ErrChanged  = errors.New("the file changed or already exists: read it and try again with its version")
+	ErrNoUpload = errors.New("there is no such upload: it was finished, abandoned or left for more than a day; start again")
 )
 
 // File is a file's content and what is known about it.
@@ -76,9 +82,9 @@ type File struct {
 	Type    string // the media type; empty for text
 }
 
-// Reader is a file read as it comes. Close it.
+// Reader is a file read as it comes, from anywhere in it. Close it.
 type Reader struct {
-	io.ReadCloser
+	io.ReadSeekCloser
 	Size int64
 	Type string // the media type, as written
 }
@@ -114,6 +120,21 @@ type Store interface {
 	// Write keeps a file of size bytes as it comes, replacing the one there,
 	// whatever its version, and returns the new version.
 	Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f File) (string, error)
+	// Begin starts a file that comes in parts, and returns the upload's id.
+	// Nothing is at the path until Finish, which replaces what is there.
+	Begin(ctx context.Context, path string, f File) (string, error)
+	// Part keeps a part, numbered from 1: all of PartSize but the last. One
+	// that is sent again replaces itself.
+	Part(ctx context.Context, path, upload string, number int, data []byte) error
+	// Finish makes the file of its parts, if they are size bytes in all, and
+	// returns its version.
+	Finish(ctx context.Context, path, upload string, size int64) (string, error)
+	// Abandon forgets an upload and its parts.
+	Abandon(ctx context.Context, path, upload string) error
+	// Copy copies a file of any size as it is, by author or, without one, by
+	// who wrote it. If there is a file at the new path, it is ErrChanged. It
+	// returns the copy's version and size.
+	Copy(ctx context.Context, from, to, author string) (string, int64, error)
 	// Put writes the file only if it still has that version or, when the
 	// version is empty, only if it doesn't exist. If not, it is ErrChanged.
 	// It checks and writes at once, and returns the new version.
@@ -342,6 +363,75 @@ func (f Files) Keep(ctx context.Context, name string, body io.ReadSeeker, size i
 	return version, known(err)
 }
 
+// Begin starts a file of size bytes that comes in parts, up to MaxUpload, and
+// returns the upload's id. Its parts are sent with Part, in any order, and
+// Finish makes the file, replacing the one there.
+func (f Files) Begin(ctx context.Context, name string, size int64) (string, error) {
+	name, err := f.writable(name)
+	if err != nil {
+		return "", err
+	}
+	if size <= 0 {
+		return "", mistake("size is how many bytes the file has, at least 1")
+	}
+	if size > MaxUpload {
+		return "", mistake("the file has %d bytes, and the limit is %d", size, int64(MaxUpload))
+	}
+	kind := TypeOf(name, nil)
+	if kind == "" && mime.TypeByExtension(strings.ToLower(path.Ext(name))) == "" {
+		kind = "application/octet-stream" // not known, and too big to be text to edit
+	}
+	upload, err := f.Store.Begin(ctx, name, File{Author: f.author(), Type: kind})
+	return upload, known(err)
+}
+
+func (f Files) Part(ctx context.Context, name, upload string, number int, data []byte) error {
+	name, err := f.writable(name)
+	if err != nil {
+		return err
+	}
+	if number < 1 || number > (MaxUpload+PartSize-1)/PartSize {
+		return mistake("there is no part %d: the first is 1, and each has %d bytes but the last", number, PartSize)
+	}
+	if len(data) == 0 || len(data) > PartSize {
+		return mistake("the part has %d bytes: each has %d, but the last, which has the rest", len(data), PartSize)
+	}
+	return known(f.Store.Part(ctx, name, upload, number, data))
+}
+
+func (f Files) Finish(ctx context.Context, name, upload string, size int64) (string, error) {
+	name, err := f.writable(name)
+	if err != nil {
+		return "", err
+	}
+	version, err := f.Store.Finish(ctx, name, upload, size)
+	return version, known(err)
+}
+
+func (f Files) Abandon(ctx context.Context, name, upload string) error {
+	name, err := f.writable(name)
+	if err != nil {
+		return err
+	}
+	return known(f.Store.Abandon(ctx, name, upload))
+}
+
+// whole says if the parts, by their sizes in order from the first, make a
+// file of size bytes.
+func whole(parts []int64, size int64) error {
+	var sum int64
+	for i, n := range parts {
+		if n != PartSize && i < len(parts)-1 {
+			return mistake("part %d has %d bytes, not %d: send it again", i+1, n, PartSize)
+		}
+		sum += n
+	}
+	if sum != size {
+		return mistake("the parts have %d bytes, not %d: send what is missing", sum, size)
+	}
+	return nil
+}
+
 // TypeOf is the media type of a file, by its name's extension or else by its
 // content, if given; "" for text of any kind or what isn't known.
 func TypeOf(name string, data []byte) string {
@@ -378,15 +468,9 @@ func (f Files) Move(ctx context.Context, from, to string) (string, error) {
 	if from == to {
 		return "", mistake("%s is where the file already is", to)
 	}
-	file, err := f.Store.Get(ctx, from)
+	version, err := f.copy(ctx, from, to, "")
 	if err != nil {
-		return "", knownAt(from, err)
-	}
-	version, err := f.Store.Put(ctx, to, File{Content: file.Content, Author: file.Author, Type: file.Type})
-	if errors.Is(err, ErrChanged) {
-		return "", mistake("there is a file at %s already: choose another path, or delete it first", to)
-	} else if err != nil {
-		return "", known(err)
+		return "", err
 	}
 	return version, known(f.Store.Delete(ctx, from))
 }
@@ -401,15 +485,15 @@ func (f Files) Copy(ctx context.Context, from, to string) (string, error) {
 	if to, err = f.writable(to); err != nil {
 		return "", err
 	}
-	file, err := f.Store.Get(ctx, from)
-	if err != nil {
-		return "", knownAt(from, err)
-	}
-	version, err := f.Store.Put(ctx, to, File{Content: file.Content, Author: f.author(), Type: file.Type})
+	return f.copy(ctx, from, to, f.author())
+}
+
+func (f Files) copy(ctx context.Context, from, to, author string) (string, error) {
+	version, _, err := f.Store.Copy(ctx, from, to, author)
 	if errors.Is(err, ErrChanged) {
 		return "", mistake("there is a file at %s already: choose another path, or delete it first", to)
 	}
-	return version, known(err)
+	return version, knownAt(from, err)
 }
 
 // maxFolder is the most files a folder may have to be moved, copied or
@@ -616,7 +700,7 @@ func knownAt(name string, err error) error {
 }
 
 func known(err error) error {
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrChanged) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrChanged) || errors.Is(err, ErrNoUpload) {
 		return Mistake{err}
 	}
 	return err

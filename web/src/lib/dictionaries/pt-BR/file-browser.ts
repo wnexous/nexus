@@ -1,7 +1,5 @@
 // components/file-browser.tsx
 export default {
-  '{name} is over 20 MB, the most a file can have': '{name} tem mais de 20 MB, o máximo de um arquivo',
-  '{name}: error {status}': '{name}: erro {status}',
   'File uploaded': 'Arquivo enviado',
   '{n} files uploaded': '{n} arquivos enviados',
   Open: 'Abrir',
@@ -43,8 +41,11 @@ export default {
   'Just one name, without /': 'Um nome só, sem /',
   'It already exists': 'Já existe',
   'Upload files to this folder': 'Enviar arquivos pra esta pasta',
-  'Uploads files from the computer to this folder, or drag them onto the list: image, video, PDF, anything, up to 20 MB each. Replaces what has the same name.':
-    'Envia arquivos do computador pra esta pasta, ou arraste-os pra lista: imagem, vídeo, PDF, o que for, até 20 MB cada. Substitui o que tiver o mesmo nome.',
+  'Uploads files from the computer to this folder, or drag them onto the list: image, video, PDF, anything, up to 5 GB each. Replaces what has the same name.':
+    'Envia arquivos do computador pra esta pasta, ou arraste-os pra lista: imagem, vídeo, PDF, o que for, até 5 GB cada. Substitui o que tiver o mesmo nome.',
+  '{sent} of {size}': '{sent} de {size}',
+  'Cancel {name}': 'Cancelar {name}',
+  'Keep this window open until it ends.': 'Deixe esta janela aberta até terminar.',
   Size: 'Tamanho',
   'Changed on': 'Mudou em',
   'in the prompt': 'no prompt',

@@ -1,5 +1,8 @@
-// components/attachments.tsx and lib/attachments.ts
+// components/attachments.tsx, lib/attachments.ts and lib/uploads.ts
 export default {
+  '{name} is over 5 GB, the most a file can have': '{name} tem mais de 5 GB, o máximo de um arquivo',
+  'no connection to Nexus': 'sem conexão com o Nexus',
+  'the upload was cancelled': 'o envio foi cancelado',
   'Not transcribed: {why}': 'Não transcrito: {why}',
   'Files to send': 'Arquivos pra enviar',
   'Voice message {time}': 'Áudio {time}',

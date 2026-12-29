@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -18,7 +19,87 @@ type Memory struct {
 	files map[string]File
 	times map[string]time.Time
 	count int
+	// uploads are those that come in parts, by id.
+	uploads map[string]*upload
 }
+
+type upload struct {
+	path  string
+	file  File
+	parts map[int][]byte
+}
+
+func (m *Memory) Begin(_ context.Context, path string, f File) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.uploads == nil {
+		m.uploads = map[string]*upload{}
+	}
+	m.count++
+	id := fmt.Sprintf("u%d", m.count)
+	m.uploads[id] = &upload{path, f, map[int][]byte{}}
+	return id, nil
+}
+
+func (m *Memory) Part(_ context.Context, path, id string, number int, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u := m.uploads[id]
+	if u == nil || u.path != path {
+		return ErrNoUpload
+	}
+	u.parts[number] = bytes.Clone(data)
+	return nil
+}
+
+func (m *Memory) Finish(ctx context.Context, path, id string, size int64) (string, error) {
+	m.mu.Lock()
+	u := m.uploads[id]
+	m.mu.Unlock()
+	if u == nil || u.path != path {
+		return "", ErrNoUpload
+	}
+	var content []byte
+	var sizes []int64
+	for n := 1; n <= len(u.parts); n++ {
+		if u.parts[n] == nil {
+			return "", mistake("part %d is missing: send it", n)
+		}
+		content = append(content, u.parts[n]...)
+		sizes = append(sizes, int64(len(u.parts[n])))
+	}
+	if err := whole(sizes, size); err != nil {
+		return "", err
+	}
+	if err := m.Abandon(ctx, path, id); err != nil {
+		return "", err
+	}
+	return m.Write(ctx, path, bytes.NewReader(content), size, u.file)
+}
+
+func (m *Memory) Abandon(_ context.Context, path, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if u := m.uploads[id]; u == nil || u.path != path {
+		return ErrNoUpload
+	}
+	delete(m.uploads, id)
+	return nil
+}
+
+func (m *Memory) Copy(ctx context.Context, from, to, author string) (string, int64, error) {
+	f, err := m.Get(ctx, from)
+	if err != nil {
+		return "", 0, err
+	}
+	version, err := m.Put(ctx, to, File{Content: f.Content, Author: cmp.Or(author, f.Author), Type: f.Type})
+	return version, int64(len(f.Content)), err
+}
+
+// held is a file in memory, read as one that comes.
+type held struct{ *bytes.Reader }
+
+func (held) Close() error { return nil }
 
 func (m *Memory) List(_ context.Context, prefix string, limit int) ([]Info, error) {
 	m.mu.Lock()
@@ -70,7 +151,7 @@ func (m *Memory) Open(ctx context.Context, path string) (Reader, error) {
 	if err != nil {
 		return Reader{}, err
 	}
-	return Reader{ReadCloser: io.NopCloser(bytes.NewReader(f.Content)), Size: int64(len(f.Content)), Type: f.Type}, nil
+	return Reader{ReadSeekCloser: held{bytes.NewReader(f.Content)}, Size: int64(len(f.Content)), Type: f.Type}, nil
 }
 
 func (m *Memory) Write(ctx context.Context, path string, body io.ReadSeeker, size int64, f File) (string, error) {
