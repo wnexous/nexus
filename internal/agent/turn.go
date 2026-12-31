@@ -815,7 +815,7 @@ func (run *run) loop(ctx context.Context) error {
 		// that the agent sees them while it works.
 		var note strings.Builder
 		if run.same >= sameWarn {
-			fmt.Fprintf(&note, "%sYou made the same call %d times in a row and got the same result. Calling it again will not change it: do something else, or end your turn.\n\n", nexus, run.same)
+			fmt.Fprintf(&note, "%sYou made the same call %d times in a row and got the same result. Calling it again will not change it, and stops your turn after %d: do something else, or end your turn. If you wait for something, set a wake before you end it, to look again later.\n\n", nexus, run.same, sameStop)
 		}
 		var ids []string
 		if more := maxEvents - len(run.t.events); more > 0 {

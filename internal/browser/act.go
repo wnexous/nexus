@@ -373,7 +373,7 @@ func (b *Browser) read(ctx context.Context, t *Tab, a Action) (string, error) {
 		case ctx.Err() != nil:
 			return "", ctx.Err()
 		case time.Now().After(deadline):
-			return fmt.Sprintf("the page doesn't say %q after %d seconds. What it says:\n", a.WaitFor, int(loadTime.Seconds())), nil
+			return fmt.Sprintf("the page doesn't say %q after %d seconds. If it may take minutes, set a wake and end your turn, instead of reading it over and over. What it says:\n", a.WaitFor, int(loadTime.Seconds())), nil
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

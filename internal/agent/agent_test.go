@@ -747,7 +747,7 @@ func TestCalls(t *testing.T) {
 	if len(reqs) != sameStop {
 		t.Fatalf("%d model calls, want %d", len(reqs), sameStop)
 	}
-	if warned := texts(reqs[3].Messages); !strings.Contains(warned[len(warned)-1], "[Nexus] You made the same call 3 times in a row") {
+	if warned := texts(reqs[3].Messages); !strings.Contains(warned[len(warned)-1], "[Nexus] You made the same call 3 times in a row") || !strings.Contains(warned[len(warned)-1], "set a wake") {
 		t.Errorf("the warning: %q", warned[len(warned)-1])
 	}
 	if status, reason := lastTurn(t, pool, "ana"); status != "stopped" || !strings.Contains(reason, "the same call 6 times in a row with the same result: fs_read nothing.md") {
