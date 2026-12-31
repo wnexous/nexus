@@ -314,6 +314,11 @@ function why(text) {
   return ''
 }
 
+// agy tells that the plan's quota is over as if the model had said it, in the
+// last line of an answer that ends well: "⚠ Individual quota reached. Please
+// upgrade your subscription to increase your limits. Resets in 1h18m30s."
+const spent = /(?:^|\n)[ \t]*⚠[^\n]*\bquota (?:reached|exceeded|exhausted)\b[^\n]*\s*$/i
+
 // tokens reads the use of a turn, as agy tells it, in the words Nexus knows.
 function tokens(answer) {
   const u = answer?.usage ?? answer?._meta?.antigravity?.turnUsage ?? answer?.turnUsage ?? answer?._meta?.turnUsage ?? {}
@@ -569,6 +574,13 @@ export function antigravityRun(ws) {
       const kind = why(error.message)
       if (kind) send({ type: 'message', message: { ...assistant('refused', []), error: kind } })
       else result('error_during_execution', [error.message])
+      return
+    }
+    if (spent.test(text)) {
+      // What the model wrote before it stays; the turn waits, and goes on when there is quota.
+      text = text.replace(spent, '')
+      flush(tokens(answer))
+      send({ type: 'message', message: { ...assistant('refused', []), error: 'rate_limit' } })
       return
     }
     flush(tokens(answer))

@@ -162,6 +162,7 @@ export DATABASE_URL=postgres://user:password@localhost:5432/nexus
 go run ./cmd/nexus user add you@example.com "Your Name"
 go run ./cmd/nexus                  # http://127.0.0.1:8080
 go test ./...                       # starts its own Postgres
+(cd deploy/motor && npm ci && node --test)  # the engines' own
 ```
 
 For the web app with live reload, run `npm run dev` in `web/`. It sends `/api` to the server.
