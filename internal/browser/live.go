@@ -336,6 +336,18 @@ func (b *Browser) Input(ctx context.Context, v *Viewer, in Input) error {
 		if button != "left" && button != "right" && button != "middle" {
 			button = "none"
 		}
+		if in.Type == "mouseMoved" && button == "none" {
+			// A drag: Chrome tells the page which button is down only if it
+			// is named in each move too, and many sliders ask that.
+			switch {
+			case in.Buttons&1 != 0:
+				button = "left"
+			case in.Buttons&2 != 0:
+				button = "right"
+			case in.Buttons&4 != 0:
+				button = "middle"
+			}
+		}
 		do := func() error {
 			return b.call(ctx, t.session, "Input.dispatchMouseEvent", map[string]any{"type": in.Type, "x": in.X, "y": in.Y, "button": button,
 				"buttons": in.Buttons, "clickCount": in.Clicks, "modifiers": in.Mods, "deltaX": in.DX, "deltaY": in.DY}, nil)

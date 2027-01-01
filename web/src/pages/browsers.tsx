@@ -465,6 +465,7 @@ const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0)
 
 const buttons = ['left', 'middle', 'right']
+const held = [1, 4, 2] // the same buttons, as what a mouse holds tells them
 
 // destination is what the address bar opens: an address as it is, and other
 // text as a Google search, as Chrome does.
@@ -620,7 +621,9 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   // Where on the page a point of the picture is, whatever size it is shown at.
   const point = (e: { clientX: number; clientY: number }) => {
     const box = canvas.current!.getBoundingClientRect()
-    return { x: ((e.clientX - box.left) * width) / box.width, y: ((e.clientY - box.top) * height) / box.height }
+    // What is dragged out of the picture stays at the page's edge.
+    const within = (at: number, side: number) => Math.min(Math.max(at, 0), side - 1)
+    return { x: within(((e.clientX - box.left) * width) / box.width, width), y: within(((e.clientY - box.top) * height) / box.height, height) }
   }
   const mouse = (type: string) => (e: MouseEvent) => {
     if (type === 'mouseMoved') {
@@ -634,6 +637,8 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
       }
       keys.current?.focus({ preventScroll: true })
     }
+    // The moves are sent at a pace: where it lets go is told as a move too, or what is dragged stops short of it.
+    if (type === 'mouseReleased') send({ t: 'mouse', type: 'mouseMoved', ...point(e), button: 'none', buttons: held[e.button] ?? 0, mods: mods(e) })
     send({ t: 'mouse', type, ...point(e), button: type === 'mouseMoved' ? 'none' : buttons[e.button], buttons: e.buttons, clicks: e.detail || 1, mods: mods(e) })
   }
   // A finger, or a pen, while the person drives. Before that a tap comes as a
@@ -652,6 +657,7 @@ function Live({ browser, actions }: { browser: Browser; actions: ReactNode }) {
   const [fingers] = useState(finger)
   const touch = (does: 'down' | 'move' | 'up' | 'lost') => (e: PointerEvent<HTMLCanvasElement>) => {
     if (does === 'down') byFinger.current = e.pointerType !== 'mouse'
+    if (does === 'down' && mine && e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId) // it may let go out of the picture
     if (e.pointerType === 'mouse' || (does === 'down' && !mine)) return
     if (does === 'down') {
       e.preventDefault() // no mouse events after it
